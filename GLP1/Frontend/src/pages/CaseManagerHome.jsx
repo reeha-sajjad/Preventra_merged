@@ -257,7 +257,10 @@ export default function CaseManagerHome() {
                     <tr key={p.patient_idx} className="cursor-pointer group" onClick={() => open(p.patient_idx)}>
                       <td className="font-mono text-xs font-semibold text-gray-700">#{p.patient_idx}</td>
                       <td>{p.dropout_prob != null && <RiskBadge prob={p.dropout_prob} />}</td>
-                      <td className="text-gray-700">{p.title}{p.simulated ? ' (simulated)' : ''}</td>
+                      <td className="text-gray-700">
+                        {p.urgent && <span className="risk-critical mr-2 inline-flex rounded px-1.5 py-0.5 text-[11px] font-semibold">Same day</span>}
+                        {p.title}{p.simulated ? ' (simulated)' : ''}
+                      </td>
                       <td className="text-xs text-gray-600">{answeredOn(p.answered_on)}</td>
                       <td className="text-right">
                         <ChevronRight size={16} className="inline text-gray-300 group-hover:text-gray-500 transition-colors" />

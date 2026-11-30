@@ -1,8 +1,8 @@
 """
 The mood screen the patient answers every 2 weeks. FLAG ONLY.
 
-The patient answers the PHQ-2 (and, when it is positive, the rest of the PHQ-8)
-and the GAD-2. Twin of Readmissions/models/mood_screen.py: the questions,
+The patient answers the PHQ-2 (and, when it is positive, the rest of the PHQ-8
+and PHQ-9 item 9) and the GAD-2. Twin of Readmissions/models/mood_screen.py: the questions,
 options, totals, bands and thresholds are the same and must be edited together
 (the services deploy separately, so this is a copy, not an import). What differs:
 
@@ -19,6 +19,13 @@ A screen never touches the dropout score or any model input. A flag says low moo
 and trouble with treatment went together, not that one caused the other, and a
 screen is not a diagnosis. The form always carries a plain safety line (`SAFETY`).
 
+PHQ-9 item 9 (thoughts of self-harm) is asked with the follow-up questions and is
+never in the PHQ-8 total, the bands or the rise / "first time" rules. Any answer of
+1 or more shows the patient `CRISIS` at once (the form computes it from
+`crisis_from`; `core/mood.submit` returns it for that submission only, never from a
+stored screen) and raises `phq9_item9`, the only critical mood flag: it rings the
+bell as urgent. The plain `SAFETY` line is always shown as well.
+
 A skipped item is nothing, never a 0, and a total exists only when every item in
 it was answered. The PHQ's two-week recall means the same low mood can show in two
 consecutive screens; the "first time" and "change" rules are written with that in mind.
@@ -31,6 +38,10 @@ from typing import Optional
 
 STEM = "Over the last 2 weeks, how often have you been bothered by any of the following problems?"
 SAFETY = "If you feel unwell or unsafe, contact your care team, or call 911 in an emergency."
+# Shown to the patient at once when item 9 is answered above "Not at all": while they
+# fill the form, and again after sending. Always as well as, never instead of, SAFETY.
+CRISIS = ("Thinking about harming yourself? Call or text 988 now (Suicide & Crisis Lifeline). "
+          "In an emergency call 911.")
 
 # The validated PHQ/GAD wording, with the days of the 2-week recall each answer
 # stands for, so "Several days" is not read as a vague "a few".
@@ -50,7 +61,14 @@ PHQ8_MORE = {
 }
 GAD2 = {"gad_nervous": "Feeling nervous, anxious, or on edge",
         "gad_worry": "Not being able to stop or control worrying"}
-ITEMS = {**PHQ2, **PHQ8_MORE, **GAD2}
+# PHQ-9 item 9, asked with the follow-up questions. A separate item: it is never in
+# the PHQ-8 total, the bands or the rise / "first time" rules.
+SELFHARM_KEY = "phq_selfharm"
+SELFHARM = {SELFHARM_KEY: "Thoughts that you would be better off dead, or of hurting yourself in some way"}
+SELFHARM_FLAG = "phq9_item9"   # the flag an answer at SELFHARM_FROM or above raises
+SELFHARM_FROM = 1              # any answer above "Not at all"
+ITEMS = {**PHQ2, **PHQ8_MORE, **SELFHARM, **GAD2}
+FOLLOWUP = {**PHQ8_MORE, **SELFHARM}   # asked, and kept, only after a positive PHQ-2
 
 PHQ2_POSITIVE = 3      # a positive screen, and when the rest of the PHQ-8 is asked
 PHQ8_MODERATE = 10
@@ -60,11 +78,12 @@ GAD2_POSITIVE = 3
 # PHQ-8 total -> band, as the upper edge of each.
 BANDS = ((4, "minimal"), (9, "mild"), (14, "moderate"), (19, "moderately severe"), (24, "severe"))
 
-# Never "critical": a mood screen is a reason to ask, not an emergency. The
+# Only PHQ-9 item 9 is ever "critical": any answer above "Not at all" needs a same-day
+# check by a clinician. Every other mood flag is a reason to ask, not an emergency; the
 # anxiety screen is shown but does not ring the bell on its own.
-SEVERITY = {"phq8_moderate": "high", "phq8_rise": "high", "low_mood_trouble": "high",
-            "gad2_positive": "moderate"}
-BELL_FLAGS = ("phq8_moderate", "phq8_rise", "low_mood_trouble")
+SEVERITY = {SELFHARM_FLAG: "critical", "phq8_moderate": "high", "phq8_rise": "high",
+            "low_mood_trouble": "high", "gad2_positive": "moderate"}
+BELL_FLAGS = (SELFHARM_FLAG, "phq8_moderate", "phq8_rise", "low_mood_trouble")
 
 
 def form() -> dict:
@@ -78,8 +97,11 @@ def form() -> dict:
         "options": [{"value": v, "label": label} for v, label in OPTIONS],
         "phq2": rows(PHQ2),
         "phq8_more": rows(PHQ8_MORE),
+        "selfharm": rows(SELFHARM),
         "gad2": rows(GAD2),
         "followup_from": PHQ2_POSITIVE,
+        "crisis": CRISIS,
+        "crisis_from": SELFHARM_FROM,
     }
 
 
@@ -90,12 +112,19 @@ def _total(answers: dict, keys) -> Optional[int]:
     return sum(int(answers[k]) for k in keys)
 
 
+def needs_crisis(answers: dict) -> bool:
+    """Whether the answers being sent now call for the crisis line: item 9
+    above "Not at all". Reads only these answers, never a stored screen."""
+    value = (answers or {}).get(SELFHARM_KEY)
+    return value is not None and int(value) >= SELFHARM_FROM
+
+
 def clean(answers: dict) -> dict:
     """
     Check what the patient sent. Returns only answered items, as ints 0-3.
     Raises ValueError with a sentence the form can show.
 
-    The rest of the PHQ-8 is only asked when the PHQ-2 is positive, so those
+    The rest of the PHQ-8 and item 9 are only asked when the PHQ-2 is positive, so those
     answers are dropped (not refused) when it is not: a stale form is not a reason
     to lose the answers.
     """
@@ -116,7 +145,7 @@ def clean(answers: dict) -> dict:
         out[key] = value
     phq2 = _total(out, PHQ2)
     if phq2 is None or phq2 < PHQ2_POSITIVE:
-        out = {k: v for k, v in out.items() if k not in PHQ8_MORE}
+        out = {k: v for k, v in out.items() if k not in FOLLOWUP}
     return out
 
 
@@ -161,7 +190,8 @@ def assess(answers: dict, history: list, at, trouble=None, simulated: bool = Fal
     change = phq8 - prior["phq8"] if phq8 is not None and prior else None
     last = earlier[-1] if earlier else None
 
-    flags = []
+    selfharm = answers.get(SELFHARM_KEY)
+    flags = [SELFHARM_FLAG] if selfharm is not None and int(selfharm) >= SELFHARM_FROM else []
     if phq8 is not None and phq8 >= PHQ8_MODERATE and not (last and (last.get("phq8") or 0) >= PHQ8_MODERATE):
         flags.append("phq8_moderate")
     if change is not None and change >= PHQ8_RISE:
@@ -216,6 +246,11 @@ def triggers(mood: Optional[dict]) -> list:
             title = "Low mood with trouble taking the medicine"
             detail = f"PHQ-2 {phq2}" + (f", PHQ-8 {phq8}" if phq8 is not None else "") + "."
             rationale = "Low mood and trouble keeping up with treatment often go together; ask about both."
+        elif code == SELFHARM_FLAG:
+            label = dict(OPTIONS).get((mood.get("answers") or {}).get(SELFHARM_KEY), "answered")
+            title = "Thoughts of self-harm reported (PHQ-9 item 9)"
+            detail = f"PHQ-9 item 9: {label}."
+            rationale = "Any answer above 'Not at all' on item 9 needs a same-day check by a clinician."
         else:
             title = f"Anxiety screen positive (GAD-2 {gad2})"
             detail = f"GAD-2 {gad2} of 6."
@@ -233,7 +268,8 @@ def _screen_text(total: Optional[int], answered_any: bool, positive: bool, more:
 
 
 def card(mood: Optional[dict]) -> Optional[dict]:
-    """What the staff card shows: a few plain lines and the flags. Never the item answers."""
+    """What the staff card shows: a few plain lines and the flags. Never the item answers
+    (item 9's answer label appears only inside its flag's detail)."""
     if not mood:
         return None
     answers = mood.get("answers") or {}

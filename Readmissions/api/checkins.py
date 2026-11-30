@@ -46,10 +46,12 @@ same week, which writes `note`, never overwrites them. At least one of the usual
 questions must still be answered.
 
 The patient themself (not a caretaker) is also offered the mood questions
-(models/mood_screen.py): the PHQ-2, the rest of the PHQ-8 when it is positive, and
-the GAD-2. They are optional, never scored, and kept under their own name (`mood`)
-beside the readings; they raise alerts only through the forecast, and only the
-clinical care team ever reads them back (api/access.py `view_mood`).
+(models/mood_screen.py): the PHQ-2, the rest of the PHQ-8 and PHQ-9 item 9 when it
+is positive, and the GAD-2. They are optional, never scored, and kept under their
+own name (`mood`) beside the readings; they raise alerts only through the forecast,
+and only the clinical care team ever reads them back (api/access.py `view_mood`).
+An item-9 answer of 1 or more returns the crisis line (`crisis`) for that submission
+and raises a same-day alert through the forecast.
 
 Every submission is kept in `checkins` (who, when, which week, what was asked),
 which is what the Outcomes page counts.
@@ -427,6 +429,7 @@ def submit(db, user: dict, scope: Optional[list], answers: dict, patient_id: Opt
     db[COLLECTION].update_one({"_id": record["_id"]}, {"$set": {"red_flags": flags,
                                                                 "hospital_id": _hospital(db, pid)}})
     return {**_state(db, pid, today), "sent": True, "urgent": bool(flags), "mood_sent": bool(mood),
+            "crisis": mood_screen.CRISIS if mood_screen.needs_crisis(given) else None,
             "message": URGENT if flags else "Thank you. Your care team will see this.",
             "red_flags": [RED_FLAGS[k][1] for k in flags if k in RED_FLAGS]}
 

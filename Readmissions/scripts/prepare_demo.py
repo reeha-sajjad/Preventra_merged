@@ -19,7 +19,8 @@ around today, and changes nothing else:
 The first "active" patient and the "outcome" patient also get four weeks of
 simulated mood answers (marked simulated everywhere they show), so the week card,
 the forecast and Outcomes -> Mental health have something to show; the check-in
-patient answers the mood questions live.
+patient answers the mood questions live. The simulated answers never include PHQ-9
+item 9 (thoughts of self-harm): a demo never shows a fabricated self-harm answer.
 
 Their old alerts (from the series as it was) are set aside too, so the
 clinician inbox shows only what the demo raises. With --doctor, all six are

@@ -116,6 +116,10 @@ def test_prepared_patients_carry_simulated_mood_answers_that_are_never_scored(db
     assert db["clinical_alerts"].count_documents({}) == 0                  # the demo raises these itself
     sheet = prepare_demo.cheat_sheet(db, plan)
     assert "Mood answers (simulated) in weeks 1-4: week 4 PHQ-8 13, moderate, up 6" in sheet
+    # Item 9 (thoughts of self-harm) is never simulated.
+    assert not any("phq_selfharm" in a for a in prepare_demo.DEMO_MOOD.values())
+    assert db["weekly_monitoring"].count_documents({"mood.flags": "phq9_item9"}) == 0
+    assert db["weekly_monitoring"].count_documents({"mood.answers.phq_selfharm": {"$exists": True}}) == 0
     prepare_demo.undo(db, HID)
     assert db["weekly_monitoring"].count_documents({"mood": {"$exists": True}}) == 0
     assert db["checkins"].count_documents({}) == 0

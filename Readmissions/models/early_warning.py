@@ -599,9 +599,12 @@ def forecast(weeks: list, group: str = "general",
         severity = _escalate(severity)
 
     # Mood (models/mood_screen) is added after the corroboration rule on purpose: a mood
-    # screen is not a second clinical stream that makes a vitals alert same-day, and it
-    # is never critical itself. severity_without_mood is what the forecast says without it,
-    # for the roles that may not see mood (without_mood below).
+    # screen is not a second clinical stream that makes a vitals alert same-day. Its
+    # severities are mood_screen.SEVERITY, where only PHQ-9 item 9 (thoughts of self-harm)
+    # is "critical": _worst below then makes the week critical and its review "same day"
+    # on its own. Every other mood flag is at most "high", so it can raise a quiet week to
+    # high but never to critical. severity_without_mood is what the forecast says without
+    # mood, for the roles that may not see it (without_mood below).
     severity_without_mood = severity
     mood = mood_triggers(current.get("mood"), group)
     if mood:

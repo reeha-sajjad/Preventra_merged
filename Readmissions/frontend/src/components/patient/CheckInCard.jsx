@@ -16,10 +16,11 @@ const formatDay = (iso) => (iso
  * remark; neither is scored, and at least one usual question must be answered.
  * The patient themself (not a caretaker) is also offered the mood questions
  * (models/mood_screen.py): optional, flag only, never scored. The rest of the
- * PHQ-8 shows only once both PHQ-2 answers add up to the form's `followup_from`,
- * and a plain safety line (who to contact if they feel unwell) is always on the
- * section. What they answer is never shown back to them - only the care team
- * reads it.
+ * PHQ-8 and PHQ-9 item 9 show only once both PHQ-2 answers add up to the form's
+ * `followup_from`. An item-9 answer at `crisis_from` or above shows the form's
+ * crisis line at once, and the reply's `crisis` after sending. A plain safety line
+ * (who to contact if they feel unwell) is always on the section. What they answer
+ * is never shown back to them - only the care team reads it.
  */
 export default function CheckInCard({ patientId = null, caretaker = false, patientName = null }) {
   const [data, setData] = useState(null);
@@ -48,6 +49,10 @@ export default function CheckInCard({ patientId = null, caretaker = false, patie
   const custom = data.custom_questions || [];
   const customSet = (key, value) => setCustomAnswers((a) => ({ ...a, [key]: value }));
   const moodForm = data.mood;
+  const selfharm = moodForm?.selfharm || [];          // an older backend sends none
+  const followUp = [...(moodForm?.phq8_more || []), ...selfharm];
+  const crisisNow = Boolean(moodForm?.crisis) && selfharm.some(
+    (q) => filled(mood[q.key]) && Number(mood[q.key]) >= (moodForm.crisis_from ?? 1));
   // Both PHQ-2 answers in, and they add up to a positive screen: ask the rest.
   const showMore = (m) => {
     if (!moodForm || !moodForm.phq2.every((q) => filled(m[q.key]))) return false;
@@ -55,7 +60,7 @@ export default function CheckInCard({ patientId = null, caretaker = false, patie
   };
   const moodSet = (key, value) => setMood((m) => {
     const next = { ...m, [key]: value };
-    if (!showMore(next)) moodForm.phq8_more.forEach((q) => { delete next[q.key]; });
+    if (!showMore(next)) followUp.forEach((q) => { delete next[q.key]; });
     return next;
   });
   const moodSent = () => Object.fromEntries(Object.entries(mood).filter(([, v]) => filled(v)));
@@ -100,6 +105,12 @@ export default function CheckInCard({ patientId = null, caretaker = false, patie
             <CheckCircle2 size={16} /> {result.message}
           </p>
         )
+      )}
+      {result?.crisis && (
+        <div role="alert" className="mt-3 flex gap-3 rounded-lg border border-red-200 bg-red-50 p-4">
+          <ShieldAlert size={18} className="mt-0.5 shrink-0 text-red-700" aria-hidden="true" />
+          <p className="text-sm font-semibold text-red-900">{result.crisis}</p>
+        </div>
       )}
 
       {data.closed_reason === 'too_soon' && (
@@ -163,9 +174,17 @@ export default function CheckInCard({ patientId = null, caretaker = false, patie
                 </div>
               )}
               <p className="text-xs text-gray-600">{moodForm.stem}</p>
-              {[...moodForm.phq2, ...(showMore(mood) ? moodForm.phq8_more : []), ...moodForm.gad2].map((q) => (
-                <Question key={q.key} q={{ key: q.key, label: q.label, kind: 'choice', options: moodForm.options }}
-                  value={mood[q.key]} onChange={(v) => moodSet(q.key, v)} />
+              {[...moodForm.phq2, ...(showMore(mood) ? followUp : []), ...moodForm.gad2].map((q) => (
+                <React.Fragment key={q.key}>
+                  <Question q={{ key: q.key, label: q.label, kind: 'choice', options: moodForm.options }}
+                    value={mood[q.key]} onChange={(v) => moodSet(q.key, v)} />
+                  {crisisNow && selfharm.some((s) => s.key === q.key) && (
+                    <div role="alert" className="flex gap-3 rounded-lg border border-red-200 bg-red-50 p-3">
+                      <ShieldAlert size={18} className="mt-0.5 shrink-0 text-red-700" aria-hidden="true" />
+                      <p className="text-sm font-semibold text-red-900">{moodForm.crisis}</p>
+                    </div>
+                  )}
+                </React.Fragment>
               ))}
             </div>
           )}

@@ -13,6 +13,7 @@ function day(iso) {
  * as totals, bands, change and flags - not item by item. Only doctors, nurses and
  * case managers get it (the server refuses everyone else, and the card then
  * hides). A screening result, not a diagnosis; it never touches the risk score.
+ * PHQ-9 item 9 is the one critical flag, marked Same day.
  */
 export default function MoodScreenCard({ patientIdx }) {
   const [data, setData] = useState(null);
@@ -49,11 +50,15 @@ export default function MoodScreenCard({ patientIdx }) {
           </dl>
           {latest.flags.length > 0 && (
             <ul className="mt-3 space-y-2">
-              {latest.flags.map((f) => (
+              {latest.flags.map((f) => (f.severity === 'critical' ? (
+                <li key={f.code} className="risk-critical rounded-md px-2.5 py-1.5 text-xs">
+                  <b>Same day: {f.title}.</b> {f.detail} {f.rationale}
+                </li>
+              ) : (
                 <li key={f.code} className="rounded-md bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-xs text-amber-900">
                   <b>{f.title}.</b> {f.detail} {f.rationale}
                 </li>
-              ))}
+              )))}
             </ul>
           )}
         </div>
@@ -64,7 +69,9 @@ export default function MoodScreenCard({ patientIdx }) {
           {earlier.map((s) => (
             <li key={s.id} className="py-2 flex flex-wrap items-baseline justify-between gap-2 text-sm">
               <span className="text-gray-800">{day(s.answered_on)}{s.simulated ? ' (simulated)' : ''}</span>
-              <span className="text-xs text-gray-600">{s.lines[0]?.text ?? 'not answered'}</span>
+              <span className="text-xs text-gray-600">
+                {s.lines[0]?.text ?? 'not answered'}{s.flags?.some((f) => f.severity === 'critical') ? ' · self-harm flag' : ''}
+              </span>
             </li>
           ))}
         </ul>

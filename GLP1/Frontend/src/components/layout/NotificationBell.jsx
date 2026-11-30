@@ -23,9 +23,9 @@ const KINDS = {
     `Risk up from ${Math.round((i.previous_prob ?? 0) * 100)}% since you last looked`, label: () => 'risk up' },
   // The patient's latest mood screen is flagged (Backend/core/mood.py): doctors, nurses
   // and case managers only. #92400e is DESIGN.md --p-warning; it must be hex, as the
-  // count chip appends an alpha to it.
+  // count chip appends an alpha to it. An item-9 flag is urgent: "Same day" and the critical ink.
   mood: { icon: HeartHandshake, color: '#92400e', label: (n) => `mood flag${n === 1 ? '' : 's'}`,
-    text: (i) => `Mood: ${i.mood?.title ?? 'screen flagged'}${i.mood?.simulated ? ' (simulated)' : ''}` },
+    text: (i) => `${i.mood?.urgent ? 'Same day · ' : ''}Mood: ${i.mood?.title ?? 'screen flagged'}${i.mood?.simulated ? ' (simulated)' : ''}` },
   new:        { icon: UserPlus,      color: '#1B4F8A', text: () => 'New on your care team', label: () => 'new' },
   unreviewed: { icon: AlertTriangle, color: '#EF6C00', text: () => 'Critical risk, not reviewed yet', label: () => 'not reviewed' },
   // An insurer's bell (Backend/core/insurer_alerts.py).
@@ -215,7 +215,8 @@ export default function NotificationBell() {
                       {i.kinds.map((kind) => {
                         const k = KINDS[kind];
                         return (
-                          <div key={kind} className="flex items-center gap-1.5 text-xs mt-0.5" style={{ color: k.color }}>
+                          <div key={kind} className="flex items-center gap-1.5 text-xs mt-0.5"
+                            style={{ color: kind === 'mood' && i.mood?.urgent ? 'var(--risk-critical)' : k.color }}>
                             <k.icon size={11} className="flex-shrink-0" /> {k.text(i)}
                           </div>
                         );

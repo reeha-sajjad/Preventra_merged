@@ -27,6 +27,11 @@ patient answers and kept on the screen as `trouble` codes (never returned):
                     (counted from the link if nothing was ever ticked; never for
                     a patient whose medicine was stopped)
 
+A screen with PHQ-9 item 9 at 1 or more is urgent: `urgent` on the bell item, the
+case manager item and the Today row, sorted first. The patient's answer response
+carries `crisis` (the 988 line) for that submission only; it is never read back from
+a stored screen. Nothing else changes in who can see it.
+
 Stored in glp1_analytics.mood_screens, one document per screen. Nothing here
 reads or writes anything else except the follow-up, dose, medicine and
 caretaker records it looks at for those events.
@@ -187,7 +192,8 @@ async def submit(user: dict, scope: Optional[list], answers: dict) -> dict:
     return {"due": False, "last_answered": now.date().isoformat(),
             "next_due": (now.date() + timedelta(days=INTERVAL_DAYS)).isoformat(),
             "interval_days": INTERVAL_DAYS, "form": None, "safety": mood_screen.SAFETY,
-            "sent": True, "message": "Thank you. Your care team will see this."}
+            "sent": True, "message": "Thank you. Your care team will see this.",
+            "crisis": mood_screen.CRISIS if mood_screen.needs_crisis(cleaned) else None}
 
 
 # ------------------------------------------------------------- the staff's side
@@ -228,7 +234,8 @@ async def flagged(idxs, now: Optional[datetime] = None) -> dict:
         if bell:
             out[idx] = {"at": _aware(d["at"]), "answered_on": d.get("answered_on"),
                         "codes": [t["code"] for t in bell], "title": bell[0]["title"],
-                        "titles": [t["title"] for t in bell], "simulated": bool(d.get("simulated"))}
+                        "titles": [t["title"] for t in bell], "simulated": bool(d.get("simulated")),
+                        "urgent": any(t["severity"] == "critical" for t in bell)}
     return out
 
 
@@ -248,18 +255,20 @@ async def case_manager_items(user: dict, scope: Optional[list]) -> list:
     mine = [i for i in marked if (owner.get(i) == user["id"] or owner.get(i) not in team)
             and not (i in seen and seen[i] >= marked[i]["at"])]
     risk = await followups._risk(mine)
-    return [{"patient_idx": i, "dropout_prob": risk.get(i, 0.0), "kinds": ["mood"], "urgent": False,
+    return [{"patient_idx": i, "dropout_prob": risk.get(i, 0.0), "kinds": ["mood"],
+             "urgent": marked[i]["urgent"],
              "mood": {"title": marked[i]["title"], "answered_on": marked[i]["answered_on"],
-                      "simulated": marked[i]["simulated"]}}
-            for i in sorted(mine, key=lambda i: marked[i]["at"], reverse=True)]
+                      "simulated": marked[i]["simulated"], "urgent": marked[i]["urgent"]}}
+            for i in sorted(mine, key=lambda i: (marked[i]["urgent"], marked[i]["at"]), reverse=True)]
 
 
 async def today_list(idxs, risk: dict) -> dict:
     """The case manager's Today list: patients in the page's scope whose latest
-    screen is flagged, newest first. Not filtered by what they have seen."""
+    screen is flagged, urgent first and then newest. Not filtered by what they have seen."""
     marked = await flagged(idxs)
-    rows = sorted(marked.items(), key=lambda kv: kv[1]["at"], reverse=True)
+    rows = sorted(marked.items(), key=lambda kv: (kv[1]["urgent"], kv[1]["at"]), reverse=True)
     return {"total": len(rows),
             "patients": [{"patient_idx": i, "dropout_prob": risk.get(i), "answered_on": m["answered_on"],
-                          "title": m["title"], "titles": m["titles"], "simulated": m["simulated"]}
+                          "title": m["title"], "titles": m["titles"], "simulated": m["simulated"],
+                          "urgent": m["urgent"]}
                          for i, m in rows[:8]]}

@@ -39,12 +39,16 @@ def stored(result, n):
 
 
 # ----------------------------------------------------------------- the form
-def test_the_form_is_the_phq8_and_gad2_and_nothing_else():
+def test_the_form_is_the_phq8_item_9_and_gad2():
     form = ms.form()
     assert [q["key"] for q in form["phq2"]] == list(ms.PHQ2)
     assert [q["key"] for q in form["phq8_more"]] == list(ms.PHQ8_MORE)
+    assert [q["key"] for q in form["selfharm"]] == list(ms.SELFHARM) == ["phq_selfharm"]
     assert [q["key"] for q in form["gad2"]] == list(ms.GAD2)
-    assert len(ms.ITEMS) == 10 and len(ms.PHQ2) + len(ms.PHQ8_MORE) == 8 and len(ms.GAD2) == 2
+    assert len(ms.ITEMS) == 11 and len(ms.PHQ2) + len(ms.PHQ8_MORE) == 8 and len(ms.GAD2) == 2
+    assert list(ms.ITEMS) == [*ms.PHQ2, *ms.PHQ8_MORE, *ms.SELFHARM, *ms.GAD2]
+    assert form["selfharm"][0]["label"] == (
+        "Thoughts that you would be better off dead, or of hurting yourself in some way")
     assert form["followup_from"] == 3
     assert [o["value"] for o in form["options"]] == [0, 1, 2, 3]
     assert [o["label"] for o in form["options"]] == [
@@ -52,6 +56,10 @@ def test_the_form_is_the_phq8_and_gad2_and_nothing_else():
         "More than half the days (7–11 days)", "Nearly every day (12–14 days)"]
     assert form["safety"] == ms.SAFETY == (
         "If you feel unwell or unsafe, contact your care team, or call 911 in an emergency.")
+    assert form["crisis"] == ms.CRISIS == (
+        "Thinking about harming yourself? Call or text 988 now (Suicide & Crisis Lifeline). "
+        "In an emergency call 911.")
+    assert form["crisis_from"] == 1
 
 
 # -------------------------------------------------------------------- clean
@@ -174,7 +182,7 @@ def test_a_simulated_screen_is_marked_and_a_real_one_is_not():
 
 
 # ------------------------------------------------- triggers and the card
-def test_triggers_are_never_critical_and_carry_scores_only():
+def test_only_item_9_is_critical_and_the_rest_carry_scores_only():
     result = screen(LOW, trouble=["missed_pickup", "dose_gap"])
     flags = ms.triggers(result)
     assert [f["code"] for f in flags] == ["low_mood_trouble"]
@@ -186,11 +194,12 @@ def test_triggers_are_never_critical_and_carry_scores_only():
     assert {f["code"] for f in both} == {"phq8_moderate", "low_mood_trouble"}
     assert next(f for f in both if f["code"] == "low_mood_trouble")["detail"] == "PHQ-2 4, PHQ-8 12."
     assert all(f["severity"] != "critical" for f in both)
+    assert {c for c, sev in ms.SEVERITY.items() if sev == "critical"} == {"phq9_item9"}
     assert ms.triggers(None) == []
 
 
-def test_only_three_of_the_flags_ring_the_bell():
-    assert set(ms.BELL_FLAGS) == {"phq8_moderate", "phq8_rise", "low_mood_trouble"}
+def test_item_9_and_three_others_ring_the_bell():
+    assert set(ms.BELL_FLAGS) == {"phq9_item9", "phq8_moderate", "phq8_rise", "low_mood_trouble"}
     assert "gad2_positive" in ms.SEVERITY and "gad2_positive" not in ms.BELL_FLAGS
 
 
@@ -207,3 +216,58 @@ def test_the_card_says_it_in_plain_lines_and_never_shows_the_items():
         "4 · positive screen - the follow-up questions were not all answered", "4 · positive screen"]
     assert ms.card(screen({"phq_interest": 0, "phq_down": 0}))["lines"][0]["text"] == "0 · negative screen"
     assert ms.card(None) is None
+
+
+# ------------------------------------------------------------ PHQ-9 item 9
+def test_item_9_is_kept_only_when_the_phq2_is_positive():
+    assert ms.clean({**LOW, "phq_selfharm": 2}) == {**LOW, "phq_selfharm": 2}
+    assert ms.clean({"phq_interest": 0, "phq_down": 1, "phq_selfharm": 2}) == {"phq_interest": 0, "phq_down": 1}
+    assert ms.clean({"phq_interest": 3, "phq_selfharm": 1}) == {"phq_interest": 3}      # PHQ-2 incomplete
+    assert ms.clean({**LOW, "phq_selfharm": "1"})["phq_selfharm"] == 1
+    assert ms.clean({**LOW, "phq_selfharm": 0})["phq_selfharm"] == 0
+    for bad in (4, True):
+        with pytest.raises(ValueError):
+            ms.clean({**LOW, "phq_selfharm": bad})
+
+
+def test_item_9_is_never_in_the_phq8_total_bands_or_rules():
+    assert screen({**phq8_of(12), "phq_selfharm": 3})["phq8"] == screen(phq8_of(12))["phq8"] == 12
+    assert screen({**phq8_of(12), "phq_selfharm": 3})["phq8_band"] == "moderate"
+    only = screen({**LOW, **REST_OF_PHQ8, "phq_selfharm": 3})
+    assert only["phq8"] == 10 and "phq8_moderate" in only["flags"]          # first time at 10, as without item 9
+    base = stored(screen(phq8_of(10)), 0)
+    steady = screen({**phq8_of(14), "phq_selfharm": 3}, [base], n=1)         # up 4, not 5
+    assert steady["change"] == 4 and "phq8_rise" not in steady["flags"] and "phq8_moderate" not in steady["flags"]
+    below = screen({**phq8_of(6), "phq_selfharm": 3})
+    assert below["phq8"] == 6 and "phq8_moderate" not in below["flags"]
+
+
+@pytest.mark.parametrize("value", [1, 2, 3])
+def test_item_9_at_one_or_more_flags_first(value):
+    assert screen({**LOW, "phq_selfharm": value}, trouble=["dose_gap"])["flags"][0] == "phq9_item9"
+
+
+def test_item_9_at_zero_or_skipped_does_not_flag():
+    assert "phq9_item9" not in screen({**LOW, "phq_selfharm": 0})["flags"]
+    assert "phq9_item9" not in screen(LOW)["flags"]
+
+
+def test_the_item_9_flag_says_it_plainly_and_is_critical():
+    (flag,) = ms.triggers(screen({**LOW, "phq_selfharm": 2}))
+    assert flag["code"] == "phq9_item9" and flag["severity"] == "critical"
+    assert flag["title"] == "Thoughts of self-harm reported (PHQ-9 item 9)"
+    assert flag["detail"] == "PHQ-9 item 9: More than half the days (7–11 days)."
+    assert flag["rationale"] == "Any answer above 'Not at all' on item 9 needs a same-day check by a clinician."
+
+
+def test_needs_crisis_reads_only_the_answer_given_now():
+    for value in (1, 2, 3):
+        assert ms.needs_crisis({"phq_selfharm": value}) is True
+    for given in ({"phq_selfharm": 0}, {}, None, {"phq_interest": 3}):
+        assert ms.needs_crisis(given) is False
+
+
+def test_the_card_carries_the_item_9_flag_and_never_the_answers():
+    card = ms.card(screen({**LOW, "phq_selfharm": 1}))
+    assert card["flags"][0]["code"] == "phq9_item9" and "answers" not in card
+    assert not any(line["key"] == "phq_selfharm" for line in card["lines"])

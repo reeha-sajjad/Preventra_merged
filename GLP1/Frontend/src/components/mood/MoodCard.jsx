@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { HeartHandshake, Loader2 } from 'lucide-react';
+import { Fragment, useEffect, useState } from 'react';
+import { HeartHandshake, Loader2, PhoneCall } from 'lucide-react';
 import { api } from '../../data/api';
 
 // "YYYY-MM-DD" as a local date, so a US time zone does not show the day before.
@@ -13,8 +13,11 @@ const filled = (v) => v !== undefined && v !== null && v !== '';
 /**
  * The patient's own mood questions (Backend/core/mood.py), every 2 weeks. The
  * answers go to the care team; the patient is never shown a score or a flag,
- * only when they last answered and when the next questions are due. Not for a
- * caretaker: the server refuses them, so the page does not render this for them.
+ * only when they last answered and when the next questions are due. If they
+ * answer item 9 (thoughts of self-harm) above "Not at all", the crisis line shows
+ * at once and again after sending, computed from what they are answering now.
+ * Not for a caretaker: the server refuses them, so the page does not render this
+ * for them.
  */
 export default function MoodCard() {
   const [data, setData] = useState(null);
@@ -27,6 +30,10 @@ export default function MoodCard() {
   if (!data) return null;
 
   const form = data.form;
+  const selfharm = form?.selfharm || [];              // an older backend sends none
+  const followUp = [...(form?.phq8_more || []), ...selfharm];
+  const crisisNow = Boolean(form?.crisis) && selfharm.some(
+    (q) => filled(answers[q.key]) && Number(answers[q.key]) >= (form.crisis_from ?? 1));
   // Both PHQ-2 answers in, and they add up to a positive screen: ask the rest.
   const showMore = (a) => {
     if (!form || !form.phq2.every((q) => filled(a[q.key]))) return false;
@@ -34,7 +41,7 @@ export default function MoodCard() {
   };
   const set = (key, value) => setAnswers((a) => {
     const next = { ...a, [key]: value };
-    if (!showMore(next)) form.phq8_more.forEach((q) => { delete next[q.key]; });
+    if (!showMore(next)) followUp.forEach((q) => { delete next[q.key]; });
     return next;
   });
   const given = Object.fromEntries(Object.entries(answers).filter(([, v]) => filled(v)));
@@ -64,6 +71,11 @@ export default function MoodCard() {
         {data.safety}
       </div>
       {sent && <p className="mt-3 text-sm text-gray-700" role="status">{sent}</p>}
+      {data.crisis && (
+        <div role="alert" className="risk-critical mt-3 flex gap-2 rounded-lg px-3 py-2 text-sm font-semibold">
+          <PhoneCall size={16} className="mt-0.5 shrink-0" aria-hidden="true" /> {data.crisis}
+        </div>
+      )}
 
       {!open && data.due && (
         <>
@@ -86,8 +98,15 @@ export default function MoodCard() {
       {open && form && (
         <form onSubmit={submit} className="mt-4 space-y-5">
           <p className="text-sm text-gray-600">{form.stem}</p>
-          {[...form.phq2, ...(showMore(answers) ? form.phq8_more : []), ...form.gad2].map((q) => (
-            <Question key={q.key} q={q} options={form.options} value={answers[q.key]} onChange={(v) => set(q.key, v)} />
+          {[...form.phq2, ...(showMore(answers) ? followUp : []), ...form.gad2].map((q) => (
+            <Fragment key={q.key}>
+              <Question q={q} options={form.options} value={answers[q.key]} onChange={(v) => set(q.key, v)} />
+              {crisisNow && selfharm.some((s) => s.key === q.key) && (
+                <div role="alert" className="risk-critical flex gap-2 rounded-lg px-3 py-2 text-sm font-semibold">
+                  <PhoneCall size={16} className="mt-0.5 shrink-0" aria-hidden="true" /> {form.crisis}
+                </div>
+              )}
+            </Fragment>
           ))}
           {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
           <div className="flex flex-wrap items-center gap-3">

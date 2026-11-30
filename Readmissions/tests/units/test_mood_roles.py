@@ -128,3 +128,56 @@ def test_an_admin_who_takes_and_finishes_a_referral_never_sees_why(main, world, 
     assert cm_done["outcome_note"] == "Booked at the low mood clinic" and cm_done["appointment"]["place"] == "Wellbeing clinic"
     assert as_user(main, world, "ops@team.test").get(
         "/api/followups", params={"status": "done"}).json()["items"][0]["appointment"] is None
+
+
+def item9_trigger():
+    mood = mood_screen.assess({"phq_interest": 2, "phq_down": 1, "phq_selfharm": 1}, [], 2)
+    return next(t for t in mood_screen.triggers(mood, "heart_failure") if t["code"] == "phq9_item9")
+
+
+def week_row(week):
+    return {"patient_id": A1, "week_number": week, "days_after_discharge": 7 * week,
+            "week_date": f"2026-04-{10 + 7 * week:02d}", "risk_score": 40.0, "risk_band": "Low",
+            "observed": True, "red_flags": [], "monitoring": {}}
+
+
+def test_the_week_alert_is_hidden_from_admins_when_mood_alone_raised_it(main, world):
+    db = world["db"]
+    db["weekly_monitoring"].insert_many([week_row(w) for w in (0, 1, 2, 3)])
+    vitals = {"code": "spo2", "stream": "vitals", "severity": "high", "title": "Low oxygen"}
+    only = {"severity": "critical", "severity_without_mood": "none", "streams": ["mood"], "triggers": [item9_trigger()]}
+    mixed = {"severity": "critical", "severity_without_mood": "high", "streams": ["vitals", "mood"],
+             "triggers": [vitals, item9_trigger()]}
+    db["clinical_alerts"].insert_many([
+        alert("CA-ITEM9", only, severity="critical"),
+        alert("CA-ITEM9-MIXED", mixed, severity="critical", week_number=3)])
+
+    def alerts_by_week(client):
+        weeks = client.get(f"/api/patients/{A1}/trend").json()["weeks"]
+        return {w["week_number"]: w["alert"] for w in weeks}
+
+    for email in ("doc.a@a.test", "cm@a.test"):
+        seen = alerts_by_week(as_user(main, world, email))
+        assert seen[2]["severity"] == "critical" and seen[3]["severity"] == "critical", email
+    for client in (as_user(main, world, "ops@team.test"), opened(main, world, "admin@a.test", A1)):
+        seen = alerts_by_week(client)
+        assert seen[2] is None                                     # mood alone raised it: the care team's
+        assert seen[3]["severity"] == "high"                       # what the vitals say without mood
+
+
+def test_the_unread_count_leaves_out_what_mood_alone_raised_for_the_superadmin(main, world, alerts):
+    db = world["db"]
+    only = {"severity": "critical", "severity_without_mood": "none", "streams": ["mood"], "triggers": [item9_trigger()]}
+    db["clinical_alerts"].insert_one(alert("CA-ITEM9", only, severity="critical", week_number=3))
+    for alert_id, severity in (("CA-MOODONLY", "high"), ("CA-MIXED", "high"), ("CA-UNROUTED-MOOD", "high"),
+                               ("CA-ITEM9", "critical")):
+        db["notifications"].insert_one({"notification_id": f"NT-{alert_id}", "doctor_id": "DR-A",
+                                        "alert_id": alert_id, "patient_id": A1, "severity": severity,
+                                        "read": False})
+    doc = as_user(main, world, "doc.a@a.test").get("/api/doctors/DR-A/notifications").json()
+    ops = as_user(main, world, "ops@team.test").get("/api/doctors/DR-A/notifications").json()
+    mood_only_open = 2                                             # CA-MOODONLY and CA-ITEM9 (unrouted has no doctor)
+    assert doc["open"] - ops["open"] == mood_only_open
+    assert doc["critical"] == 1 and ops["critical"] == 0
+    assert doc["unread_notifications"] - ops["unread_notifications"] == mood_only_open
+    assert ops["unread_notifications"] >= 1                         # CA-MIXED's still counts

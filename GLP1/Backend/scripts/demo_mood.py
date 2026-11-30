@@ -19,6 +19,9 @@ Every screen is labelled "Demo data (simulated)" (`simulated`, `demo`,
 `recorded_by`) and the Mood card and bell say so. Fewer than five demo logins:
 the first scenes run, and the rest are listed as skipped.
 
+The simulated answers never include PHQ-9 item 9 (thoughts of self-harm): a demo
+never shows a fabricated self-harm answer.
+
 WHAT IT WRITES - and nothing else
 ---------------------------------
   glp1_analytics.mood_screens      the simulated screens
@@ -66,7 +69,8 @@ LABEL = "Demo data (simulated)"
 
 
 def phq(*values: int) -> dict:
-    """PHQ-8 answers in the form's order (the two PHQ-2 items first)."""
+    """PHQ-8 answers in the form's order (the two PHQ-2 items first). Item 9 is
+    deliberately never part of it."""
     return dict(zip([*PHQ2, *PHQ8_MORE], values))
 
 

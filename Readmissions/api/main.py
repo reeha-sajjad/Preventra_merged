@@ -1561,13 +1561,23 @@ def _with_week_alerts(request: Request, patient_id: str, body: dict) -> dict:
     """
     Each week's alert - who it went to and where it stands - for the care team.
     A red flag on the card said "assess today" with no sign of whether anyone
-    had been told. The patient and their caretaker are not shown the inbox.
+    had been told. The patient and their caretaker are not shown the inbox. For a
+    role that may not read mood, an alert mood alone raised is left out and the rest
+    show their severity without mood.
     """
     if request.state.user.get("role") not in access.ACTIONS["edit_patients"]:
         return body
-    alerts = {a.get("week_number"): a for a in db[doctor_service.CLINICAL_ALERTS].find(
-        _patient_id_filter(patient_id),
-        {"_id": 0, "week_number": 1, "severity": 1, "status": 1, "doctor_name": 1, "created_at": 1})}
+    sees = access.sees_mood(request.state.user)
+    fields = {"_id": 0, "week_number": 1, "severity": 1, "status": 1, "doctor_name": 1, "created_at": 1}
+    if not sees:
+        fields["forecast"] = 1
+    alerts = {}
+    for a in db[doctor_service.CLINICAL_ALERTS].find(_patient_id_filter(patient_id), fields):
+        if not sees:
+            a = doctor_service.without_mood(a)
+            if a is None:                       # mood alone raised it: the care team's
+                continue
+        alerts[a.get("week_number")] = a
     for week in body.get("weeks") or []:
         a = alerts.get(week.get("week_number"))
         week["alert"] = ({"severity": a.get("severity"), "status": a.get("status"),
@@ -3761,7 +3771,7 @@ def get_doctor_notifications(doctor_id: str, request: Request):
     view = _view(request)
     if not doctor_service.get_doctor(view, doctor_id):
         raise HTTPException(status_code=404, detail="Doctor not found")
-    return doctor_service.unread_count(view, doctor_id)
+    return doctor_service.unread_count(view, doctor_id, sees_mood=access.sees_mood(request.state.user))
 
 
 @app.get("/api/clinical-alerts/mine")

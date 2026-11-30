@@ -584,17 +584,30 @@ def patient_alerts(db, patient_id: str, limit: int = 20) -> list:
                 .limit(limit))
 
 
-def unread_count(db, doctor_id: str) -> dict:
+def unread_count(db, doctor_id: str, sees_mood: bool = True) -> dict:
+    """The doctor's open / pending / critical alerts and unread notifications. For a
+    role that may not read mood (api/access.py view_mood) an alert mood alone raised
+    is not counted, nor its notifications, and the rest count at the severity they
+    have without mood - as the inbox shows them (without_mood)."""
+    fields = {"_id": 0, "alert_id": 1, "severity": 1, "status": 1}
+    if not sees_mood:
+        fields["forecast"] = 1
     open_alerts = list(db[CLINICAL_ALERTS].find(
-        {"doctor_id": doctor_id, "status": {"$in": list(_STATUS_OPEN)}},
-        {"_id": 0, "severity": 1, "status": 1}))
+        {"doctor_id": doctor_id, "status": {"$in": list(_STATUS_OPEN)}}, fields))
+    unread = {"doctor_id": doctor_id, "read": False}
+    if not sees_mood:
+        hidden = [a["alert_id"] for a in db[CLINICAL_ALERTS].find(
+            {"doctor_id": doctor_id}, {"_id": 0, "alert_id": 1, "severity": 1, "forecast": 1})
+            if without_mood(a) is None]
+        open_alerts = [a for a in map(without_mood, open_alerts) if a is not None]
+        if hidden:
+            unread["alert_id"] = {"$nin": hidden}
     return {
         "doctor_id": doctor_id,
         "open": len(open_alerts),
         "pending": sum(1 for a in open_alerts if a.get("status") == "pending"),
         "critical": sum(1 for a in open_alerts if a.get("severity") == "critical"),
-        "unread_notifications": db[NOTIFICATIONS].count_documents(
-            {"doctor_id": doctor_id, "read": False}),
+        "unread_notifications": db[NOTIFICATIONS].count_documents(unread),
     }
 
 

@@ -92,10 +92,12 @@ def test_the_patient_answers_every_two_weeks(world, clean):
     first = me(world).get("/api/my-home/mood").json()
     assert first["due"] is True and first["last_answered"] is None and first["interval_days"] == 14
     assert first["safety"] == mood_screen.SAFETY and first["form"]["followup_from"] == 3
+    assert first["form"]["crisis"] == mood_screen.CRISIS and first["form"]["selfharm"][0]["key"] == "phq_selfharm"
     r = me(world).post("/api/my-home/mood", json={"answers": {**LOW, "gad_nervous": 1}})
     assert r.status_code == 201
     sent = r.json()
     assert sent["sent"] is True and sent["message"] and sent["due"] is False and sent["form"] is None
+    assert sent["crisis"] is None and "crisis" not in me(world).get("/api/my-home/mood").json()
     # Never a score or a flag back to the patient, on the answer or on the card.
     for body in (sent, me(world).get("/api/my-home/mood").json()):
         text = json.dumps({k: v for k, v in body.items() if k != "form"})
@@ -117,6 +119,26 @@ def test_the_patient_answers_every_two_weeks(world, clean):
     old, new = stored(world)
     assert new["previous_id"] == str(old["_id"]) and old["previous_id"] == "none"
     assert new["phq8"] == 10 and new["flags"] == ["phq8_moderate"] and new["answered_on"] == today.isoformat()
+
+
+def test_a_positive_item_9_shows_the_crisis_line_only_on_that_answer(world, clean):
+    r = me(world).post("/api/my-home/mood", json={"answers": {**LOW, "phq_selfharm": 1}})
+    assert r.status_code == 201
+    sent = r.json()
+    assert sent["crisis"] == mood_screen.CRISIS
+    text = json.dumps({k: v for k, v in sent.items() if k != "form"})
+    assert not any(w in text for w in ("phq2", "phq8", "gad2", "flags", "trouble", "answers", "band"))
+    after = me(world).get("/api/my-home/mood")
+    assert after.status_code == 200 and "crisis" not in after.json()
+    assert "phq9_item9" not in after.text and "selfharm" not in after.text
+    assert stored(world)[0]["flags"][0] == "phq9_item9"
+
+
+def test_item_9_is_dropped_when_the_phq2_is_not_positive(world, clean):
+    r = me(world).post("/api/my-home/mood", json={"answers": {"phq_interest": 0, "phq_down": 1, "phq_selfharm": 3}})
+    assert r.status_code == 201
+    assert r.json()["crisis"] is None
+    assert "phq_selfharm" not in stored(world)[0]["answers"]
 
 
 def test_a_demo_screen_is_not_the_patients_own_last_answer(world, clean):
@@ -221,6 +243,11 @@ def test_the_staff_card_has_totals_and_flags_never_the_answers(world, clean):
     assert newest["lines"][0]["text"] == "19 · moderately severe · up 9 since last time"
     assert [f["code"] for f in newest["flags"]] == ["phq8_rise", "gad2_positive"]
     assert body["screens"][1]["flags"][0]["code"] == "phq8_moderate"
+    # An item-9 screen: its flag is critical, and still no answers on the card.
+    add_screen(world, {**LOW, "phq_selfharm": 2}, days_ago=0)
+    nine = cm(world).get("/api/patients/3/mood").json()
+    assert next(f for f in nine["screens"][0]["flags"] if f["code"] == "phq9_item9")["severity"] == "critical"
+    assert not any("answers" in s for s in nine["screens"])
     text = json.dumps(body)
     assert '"answers"' not in text and '"trouble"' not in text and "phq_" not in text
     assert body["due"] is False and body["interval_days"] == 14 and body["patient_idx"] == 3
@@ -441,6 +468,43 @@ def test_no_other_account_ever_has_a_mood_item(world, clean):
         assert not any("mood" in i["kinds"] for i in body["items"]), email
         assert body["counts"]["mood"] == 0
     assert client(world, "admin@a.test").post("/api/notifications/seen", json={"all": True}).status_code == 403
+
+
+def test_an_item_9_screen_rings_the_bell_as_urgent_and_first(world, clean):
+    care_team_of_3(world)
+    add_screen(world, {**LOW, "phq_selfharm": 1})
+    item = bell(world, "doc@a.test")[3]
+    assert item["urgent"] is True and item["mood"]["urgent"] is True
+    assert item["mood"]["title"] == "Thoughts of self-harm reported (PHQ-9 item 9)"
+    assert client(world, "doc@a.test").get("/api/notifications").json()["items"][0]["patient_idx"] == 3
+    world["db"][COLLECTION].delete_many({})
+    add_screen(world, WORKED)
+    plain = bell(world, "doc@a.test")[3]
+    assert plain["mood"]["urgent"] is False
+
+
+def test_the_case_manager_hears_of_item_9_first_and_urgent(world, clean):
+    add_screen(world, {**LOW, "phq_selfharm": 2})
+    r = cm(world).get("/api/notifications")
+    item = bell(world, "cm@a.test")[3]
+    assert item["urgent"] is True and item["mood"]["urgent"] is True
+    assert r.json()["items"][0]["patient_idx"] == 3
+    first = cm(world).get("/api/case-manager/today").json()["mood"]["patients"][0]
+    assert first["urgent"] is True and first["title"] == "Thoughts of self-harm reported (PHQ-9 item 9)"
+
+
+def test_no_other_account_ever_hears_of_an_item_9_flag(world, clean):
+    care_team_of_3(world)
+    add_screen(world, {**LOW, "phq_selfharm": 1})
+    for email in ("ops@team.test", "admin@a.test", "admin@b.test", "claims@acme.test", "rx@bay.test",
+                  "me@patient.test", "carer@home.test", "floating@x.test"):
+        r = client(world, email).get("/api/notifications")
+        body = r.json()
+        assert not any("mood" in i["kinds"] for i in body["items"]), email
+        assert body["counts"]["mood"] == 0
+        assert not any(w in r.text for w in ("phq9_item9", "self-harm", "988")), email
+    assert client(world, "admin@a.test").get("/api/patients/3/mood").status_code == 403
+    assert "crisis" not in me(world).get("/api/my-home/mood").json()
 
 
 def test_the_today_page_lists_flagged_patients_for_the_case_manager(world, clean):

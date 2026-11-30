@@ -18,7 +18,8 @@ can mention anyone else's patient:
                 carries a flag (core/mood.py), and the caller has not looked at
                 the patient since. Only for roles that may read mood
                 (core/access.MOOD_ROLES): never a hospital admin, the superadmin,
-                an insurer, a pharmacy or a caretaker.
+                an insurer, a pharmacy or a caretaker. An item-9 answer above
+                'Not at all' makes it urgent and puts it first.
 
 "Looked at" is stored per person and patient in SEEN_COLLECTION, with the risk
 at that moment: opening the patient (core/access.require_detail) or dismissing
@@ -137,8 +138,9 @@ async def alerts(user: dict, scope: Optional[list]) -> list:
             # Patients whose caretaker has stopped logging doses.
             from core import caretaker_home               # avoid an import cycle
             from core import mood                         # avoid an import cycle
-            items = items + await mood.case_manager_items(user, scope) \
-                + await caretaker_home.dose_missed_items(scope)
+            moods = await mood.case_manager_items(user, scope)
+            items = ([i for i in moods if i["urgent"]] + items + [i for i in moods if not i["urgent"]]
+                     + await caretaker_home.dose_missed_items(scope))
         return items
     db = get_db()
     # Their own patients only: an emergency-access patient is not theirs to watch.
@@ -174,15 +176,18 @@ async def alerts(user: dict, scope: Optional[list]) -> list:
         before = seen.get(idx, {}).get("dropout_prob")
         item = {"patient_idx": idx, "dropout_prob": prob, "main_reason": p.get("driver_1"),
                 "kinds": sorted(kinds, key=KIND_ORDER.get),
-                "previous_prob": before if "risk_up" in kinds else None, "urgent": prob >= CRITICAL}
+                "previous_prob": before if "risk_up" in kinds else None,
+                "urgent": prob >= CRITICAL or bool("mood" in kinds and m and m["urgent"])}
         if "followup_done" in kinds:
             item["followup"] = {"outcome": finished["outcome"],
                                 "outcome_label": followups.OUTCOMES[finished["outcome"]],
                                 "done_by": finished["done_by"]["name"]}
         if "mood" in kinds:
-            item["mood"] = {"title": m["title"], "answered_on": m["answered_on"], "simulated": m["simulated"]}
+            item["mood"] = {"title": m["title"], "answered_on": m["answered_on"], "simulated": m["simulated"],
+                            "urgent": m["urgent"]}
         items.append(item)
-    items.sort(key=lambda i: (min(KIND_ORDER[k] for k in i["kinds"]), -i["dropout_prob"]))
+    items.sort(key=lambda i: (not (i.get("mood") or {}).get("urgent", False),
+                              min(KIND_ORDER[k] for k in i["kinds"]), -i["dropout_prob"]))
     return items
 
 

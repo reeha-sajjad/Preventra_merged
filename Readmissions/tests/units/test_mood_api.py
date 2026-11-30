@@ -47,9 +47,10 @@ def test_the_patient_is_offered_the_questions_with_the_safety_line(main, world, 
     form = as_user(main, world, "me@patient.test").get("/api/my-home/checkin").json()
     mood = form["mood"]
     assert mood["safety"] == mood_screen.SAFETY and set(mood) == set(mood_screen.form())
-    keys = [q["key"] for part in ("phq2", "phq8_more", "gad2") for q in mood[part]]
+    keys = [q["key"] for part in ("phq2", "phq8_more", "selfharm", "gad2") for q in mood[part]]
     assert keys == list(mood_screen.ITEMS)
     assert [o["value"] for o in mood["options"]] == [0, 1, 2, 3] and mood["followup_from"] == 3
+    assert mood["crisis"] == mood_screen.CRISIS and mood["crisis_from"] == 1
 
 
 def test_the_questions_go_once_the_week_is_in(main, world, a4):
@@ -65,6 +66,7 @@ def test_the_answers_are_kept_beside_the_readings_never_in_them(main, world, a4)
     # What the patient is told is unchanged: no mood, no score, and not "urgent".
     assert body["sent"] and body["mood_sent"] and not body["urgent"] and body["mood"] is None
     assert body["message"] == "Thank you. Your care team will see this."
+    assert body["crisis"] is None
     week = week2(a4)
     assert week["mood"]["phq8"] == 13 and week["mood"]["phq2"] == 4 and week["mood"]["gad2"] == 4
     assert week["mood"]["flags"] == ["phq8_moderate", "gad2_positive"]
@@ -155,6 +157,101 @@ def test_an_anxiety_screen_alone_raises_no_alert(main, world, a4):
     send(main, world, {"phq_interest": 0, "phq_down": 0, "gad_nervous": 2, "gad_worry": 2})
     assert week2(a4)["mood"]["flags"] == ["gad2_positive"]
     assert mood_alert(a4) is None
+
+
+# ------------------------------------------------------------ PHQ-9 item 9
+def test_a_positive_item_9_shows_the_crisis_line_after_sending(main, world, a4):
+    r = send(main, world, {**POSITIVE_PHQ2, "phq_selfharm": 1})
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["crisis"] == mood_screen.CRISIS and body["mood"] is None and body["urgent"] is False
+    assert body["message"] == "Thank you. Your care team will see this."
+    assert week2(a4)["mood"]["flags"][0] == "phq9_item9"
+    assert week2(a4)["mood"]["answers"]["phq_selfharm"] == 1
+
+
+@pytest.mark.parametrize("mood", [WEEK4, {**WEEK4, "phq_selfharm": 0}])
+def test_item_9_at_zero_or_skipped_gives_no_crisis_line(main, world, a4, mood):
+    assert send(main, world, mood).json()["crisis"] is None
+    assert "phq9_item9" not in week2(a4)["mood"]["flags"]
+
+
+def test_item_9_is_dropped_with_a_negative_phq2(main, world, a4):
+    r = send(main, world, {"phq_interest": 1, "phq_down": 1, "phq_selfharm": 3})
+    assert r.status_code == 201, r.text
+    assert r.json()["crisis"] is None
+    mood = week2(a4)["mood"]
+    assert set(mood["answers"]) == {"phq_interest", "phq_down"} and mood["flags"] == []
+    assert mood_alert(a4) is None
+
+
+def test_a_positive_item_9_raises_a_same_day_alert(main, world, a4):
+    assert send(main, world, {**POSITIVE_PHQ2, "phq_selfharm": 1}).status_code == 201
+    alert = mood_alert(a4)
+    assert alert["severity"] == "critical" and alert["forecast"]["recommended_review_by"] == "same day"
+    assert alert["forecast"]["severity_without_mood"] == "none"
+    assert "phq9_item9" in {t["code"] for t in alert["forecast"]["triggers"]}
+    assert a4["notifications"].count_documents({"alert_id": alert["alert_id"], "severity": "critical"}) == 1
+
+
+def test_the_item_9_flag_is_stripped_for_everyone_but_the_care_team(main, world, a4):
+    send(main, world, {**POSITIVE_PHQ2, "phq_selfharm": 1})
+    doctor_for_a4(a4)
+    alert_id = mood_alert(a4)["alert_id"]
+    for email in ("doc.a@a.test", "cm@a.test"):
+        client = as_user(main, world, email)
+        assert client.get(f"/api/patients/{A4}/forecast").json()["forecast"]["severity"] == "critical", email
+        assert "phq9_item9" in {f["code"] for f in mood_of(client)["flags"]}, email
+        assert alert_id in {a["alert_id"] for a in client.get(f"/api/patients/{A4}/clinical-alerts").json()["alerts"]}
+
+    # The patient and the caretaker read none of it.
+    for email in ("me@patient.test", "carer@home.test"):
+        client = as_user(main, world, email)
+        trend = client.get(f"/api/patients/{A4}/trend")
+        assert trend.status_code == 200, email
+        assert all(w["mood"] is None for w in trend.json()["weeks"])
+        forecast = client.get(f"/api/patients/{A4}/forecast")
+        alerts = client.get(f"/api/patients/{A4}/clinical-alerts")
+        for response in (trend, forecast, alerts):
+            assert "phq9_item9" not in response.text and "self-harm" not in response.text, email
+        assert forecast.json()["forecast"]["severity"] == "none", email
+        assert alert_id not in {a["alert_id"] for a in alerts.json()["alerts"]}, email
+
+    # The superadmin and a hospital admin: the week shows no alert, and no inbox has it.
+    ops, admin = as_user(main, world, "ops@team.test"), opened(main, world, "admin@a.test", A4)
+    for client in (ops, admin):
+        trend = client.get(f"/api/patients/{A4}/trend")
+        assert "phq9_item9" not in trend.text and "self-harm" not in trend.text
+        assert next(w for w in trend.json()["weeks"] if w["week_number"] == 2)["alert"] is None
+        assert alert_id not in {a["alert_id"] for a in client.get(f"/api/patients/{A4}/clinical-alerts").json()["alerts"]}
+    assert alert_id not in {a["alert_id"] for a in ops.get("/api/doctors/DR-A/alerts").json()["alerts"]}
+    # The care team's week shows it.
+    doc_trend = as_user(main, world, "doc.a@a.test").get(f"/api/patients/{A4}/trend").json()["weeks"]
+    assert next(w for w in doc_trend if w["week_number"] == 2)["alert"]["severity"] == "critical"
+
+
+def test_an_insurer_never_hears_of_an_item_9_flag(main, world):
+    db = world["db"]
+    mood = mood_screen.assess({**POSITIVE_PHQ2, "phq_selfharm": 1}, [], 2)
+    db["weekly_monitoring"].insert_one({
+        "patient_id": A1, "week_number": 2, "days_after_discharge": 14, "week_date": "2026-04-24",
+        "risk_score": 40.0, "risk_band": "Low", "observed": True, "red_flags": [], "monitoring": {}, "mood": mood})
+    trigger = mood_screen.triggers(mood, "heart_failure")[0]
+    db["clinical_alerts"].insert_one({
+        "alert_id": "CA-ITEM9", "patient_id": A1, "week_number": 2, "status": "pending", "severity": "critical",
+        "doctor_id": "DR-A", "created_at": "2026-04-24 10:00:00",
+        "forecast": {"status": "ok", "severity": "critical", "severity_without_mood": "none", "as_of_week": 2,
+                     "streams": ["mood"], "triggers": [trigger], "recommended_review_by": "same day"}})
+    insurer = opened(main, world, "claims@acme.test", A1)
+    assert mood_of(insurer, A1) is None
+    trend = insurer.get(f"/api/patients/{A1}/trend")
+    assert "phq9_item9" not in trend.text and "self-harm" not in trend.text
+    alerts = insurer.get(f"/api/patients/{A1}/clinical-alerts")
+    assert "CA-ITEM9" not in {a["alert_id"] for a in alerts.json()["alerts"]} and "phq9_item9" not in alerts.text
+    forecast = insurer.get(f"/api/patients/{A1}/forecast")
+    assert "phq9_item9" not in forecast.text and forecast.json()["forecast"]["severity"] != "critical"
+    care = as_user(main, world, "cm@a.test")
+    assert "CA-ITEM9" in {a["alert_id"] for a in care.get(f"/api/patients/{A1}/clinical-alerts").json()["alerts"]}
 
 
 # ------------------------------------------------------------ who reads it back

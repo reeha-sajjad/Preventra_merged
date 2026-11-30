@@ -166,6 +166,7 @@ function monitoringCaption(liveInfo, live) {
  * for the clinical care team only - the server leaves it null for everyone else.
  * Flag only: it never moves the risk score, and it is not sent to the narrative.
  * A positive line is bold and a flag is boxed, so it never rests on colour alone.
+ * PHQ-9 item 9 is the one critical flag: red, worded "Same day", with its answer.
  */
 function MoodLines({ mood }) {
   return (
@@ -183,11 +184,15 @@ function MoodLines({ mood }) {
       </dl>
       {mood.flags?.length > 0 && (
         <ul className="mt-2 space-y-1.5">
-          {mood.flags.map((f) => (
+          {mood.flags.map((f) => (f.severity === 'critical' ? (
+            <li key={f.code} className="rounded-md bg-red-50 border border-red-300 px-2.5 py-1.5 text-xs text-red-900">
+              <span className="font-semibold">Same day: {f.title}.</span> {f.detail} {f.rationale}
+            </li>
+          ) : (
             <li key={f.code} className="rounded-md bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-xs text-amber-900">
               <span className="font-semibold">{f.title}.</span> {f.rationale}
             </li>
-          ))}
+          )))}
         </ul>
       )}
       <p className="mt-2 text-[11px] text-gray-500">

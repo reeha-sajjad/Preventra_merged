@@ -69,6 +69,10 @@ def test_each_scene_flags_as_intended_and_everything_is_labelled(world):
     state = list(world["db"][demo.STATE].find({}))
     assert len(state) == 1 and state[0]["status"] == "done" and state[0]["hospital_id"] == HID
     assert {d["demo_run"] for d in docs} == {state[0]["run_id"]}
+    # Item 9 (thoughts of self-harm) is never simulated.
+    assert not any("phq_selfharm" in (d.get("answers") or {}) for d in docs)
+    assert not any("phq9_item9" in d["flags"] for d in docs)
+    assert not any("phq_selfharm" in answers for _, steps, _ in demo.SCENES for _, answers, _ in steps)
 
 
 def test_nothing_but_the_two_collections_is_written(world):

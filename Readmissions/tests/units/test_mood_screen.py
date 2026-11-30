@@ -9,7 +9,7 @@ import pytest
 from api import discharge_plan, doctor_service
 from features import weekly_rows
 from models import early_warning, mood_screen
-from models.mood_screen import GAD2, PHQ2, PHQ8_MORE, assess, band, card, clean, triggers
+from models.mood_screen import GAD2, ITEMS, PHQ2, PHQ8_MORE, SELFHARM, assess, band, card, clean, triggers
 
 LOW = {"phq_interest": 0, "phq_down": 0}
 POSITIVE_PHQ2 = {"phq_interest": 2, "phq_down": 1}
@@ -58,20 +58,38 @@ def test_the_rest_of_the_phq8_is_only_kept_when_the_phq2_is_positive():
     assert clean({"gad_nervous": 1, **extras}) == {"gad_nervous": 1}
 
 
-def test_the_form_is_the_phq8_and_gad2_with_a_safety_line():
+def test_the_form_is_the_phq8_item_9_and_gad2_with_safety_and_crisis_lines():
     form = mood_screen.form()
-    assert set(form) == {"title", "stem", "safety", "options", "phq2", "phq8_more", "gad2", "followup_from"}
-    keys = [q["key"] for part in ("phq2", "phq8_more", "gad2") for q in form[part]]
-    assert keys == list(PHQ2) + list(PHQ8_MORE) + list(GAD2)
-    assert len(PHQ2) + len(PHQ8_MORE) == 8 and len(GAD2) == 2        # the PHQ-8, never a ninth item
-    labels = [q["label"] for part in ("phq2", "phq8_more", "gad2") for q in form[part]]
-    assert labels == list(mood_screen.ITEMS.values())
+    assert set(form) == {"title", "stem", "safety", "options", "phq2", "phq8_more", "selfharm", "gad2",
+                         "followup_from", "crisis", "crisis_from"}
+    parts = ("phq2", "phq8_more", "selfharm", "gad2")
+    keys = [q["key"] for part in parts for q in form[part]]
+    assert keys == list(PHQ2) + list(PHQ8_MORE) + list(SELFHARM) + list(GAD2)
+    assert len(PHQ2) + len(PHQ8_MORE) == 8 and len(SELFHARM) == 1 and len(GAD2) == 2   # the PHQ-8, item 9, the GAD-2
+    labels = [q["label"] for part in parts for q in form[part]]
+    assert labels == list(ITEMS.values())
+    assert form["selfharm"] == [{"key": "phq_selfharm",
+                                 "label": "Thoughts that you would be better off dead, or of hurting yourself in some way"}]
     assert form["safety"] == mood_screen.SAFETY == (
         "If you feel unwell or unsafe, contact your care team, or call 911 in an emergency.")
+    assert form["crisis"] == mood_screen.CRISIS == (
+        "Thinking about harming yourself? Call or text 988 now (Suicide & Crisis Lifeline). "
+        "In an emergency call 911.")
+    assert form["crisis_from"] == 1
     assert [o["value"] for o in form["options"]] == [0, 1, 2, 3] and form["followup_from"] == 3
     assert [o["label"] for o in form["options"]] == [
         "Not at all (0–1 days)", "Several days (2–6 days)",
         "More than half the days (7–11 days)", "Nearly every day (12–14 days)"]
+
+
+def test_item_9_is_kept_only_when_the_phq2_is_positive():
+    assert clean({**LOW, "phq_selfharm": 2}) == LOW
+    assert clean({"phq_interest": 3, "phq_selfharm": 1}) == {"phq_interest": 3}      # PHQ-2 incomplete
+    assert clean({**POSITIVE_PHQ2, "phq_selfharm": "1"}) == {**POSITIVE_PHQ2, "phq_selfharm": 1}
+    assert clean({**POSITIVE_PHQ2, "phq_selfharm": 0})["phq_selfharm"] == 0
+    for bad in ({"phq_selfharm": 4}, {"phq_selfharm": True}):
+        with pytest.raises(ValueError):
+            clean(bad)
 
 
 # ------------------------------------------------------------ assess
@@ -301,3 +319,77 @@ def test_the_mental_health_plan_has_its_own_follow_up_item():
     assert "mental_health_followup" in discharge_plan.items_for("mental_health", "Low", {})
     assert "mental_health_followup" not in discharge_plan.items_for("general", "Low", {})
     assert discharge_plan.LABELS["mental_health_followup"] == "Mental health follow-up arranged"
+
+
+# ------------------------------------------------------------ PHQ-9 item 9
+def test_item_9_is_never_in_the_phq8_total_bands_or_rules():
+    mood = assess({**phq8(6), "phq_selfharm": 3}, [], 2)
+    assert mood["phq8"] == 9 and mood["phq8_band"] == "mild" and "phq8_moderate" not in mood["flags"]
+    assert assess({**phq8(10), "phq_selfharm": 3}, [], 2)["phq8"] == assess(phq8(10), [], 2)["phq8"] == 13
+    base = [{"week_number": 1, "phq8": 4}]
+    rose = assess({**phq8(5), "phq_selfharm": 3}, base, 3)                  # 8 without item 9, up 4
+    assert rose["change"] == 4 and "phq8_rise" not in rose["flags"]
+
+
+@pytest.mark.parametrize("value", [1, 2, 3])
+def test_item_9_at_one_or_more_flags_first(value):
+    assert assess({**POSITIVE_PHQ2, "phq_selfharm": value}, [], 2)["flags"][0] == "phq9_item9"
+
+
+def test_item_9_at_zero_or_skipped_does_not_flag():
+    assert "phq9_item9" not in assess({**POSITIVE_PHQ2, "phq_selfharm": 0}, [], 2)["flags"]
+    assert "phq9_item9" not in assess(POSITIVE_PHQ2, [], 2)["flags"]
+
+
+def test_the_item_9_flag_is_the_only_critical_one_and_says_it_plainly():
+    assert {c for c, s in mood_screen.SEVERITY.items() if s == "critical"} == {"phq9_item9"}
+    mood = assess({**POSITIVE_PHQ2, "phq_selfharm": 2}, [], 2)
+    (trigger,) = [t for t in triggers(mood, "mental_health") if t["code"] == "phq9_item9"]
+    assert trigger["stream"] == "mood" and trigger["severity"] == "critical"
+    assert trigger["title"] == "Thoughts of self-harm reported (PHQ-9 item 9)"
+    assert trigger["detail"] == "PHQ-9 item 9: More than half the days (7–11 days)."
+    assert trigger["rationale"] == "Any answer above 'Not at all' on item 9 needs a same-day check by a clinician."
+
+
+def test_needs_crisis_reads_only_the_answer_given_now():
+    for value in (1, 2, 3):
+        assert mood_screen.needs_crisis({"phq_selfharm": value}) is True
+    for given in ({"phq_selfharm": 0}, {}, None, {"phq_interest": 3}):
+        assert mood_screen.needs_crisis(given) is False
+
+
+def test_item_9_alone_makes_the_week_critical_and_same_day():
+    mood = assess({**POSITIVE_PHQ2, "phq_selfharm": 1}, [], 2)
+    r = early_warning.forecast([week(1, 30.0), week(2, 30.0, mood)], "heart_failure")
+    assert r["severity"] == "critical" and r["recommended_review_by"] == "same day"
+    assert r["severity_without_mood"] == "none" and r["corroborated"] is False
+    assert r["severity"] in doctor_service.ALERTABLE_SEVERITIES
+
+
+def test_every_other_mood_flag_together_still_stops_at_high():
+    mood = assess(phq8(10), [{"week_number": 1, "phq8": 4}], 3, 50)
+    assert set(mood["flags"]) == {"phq8_moderate", "phq8_rise", "low_mood_adherence"}
+    weeks = [week(1, 20.0), week(2, 28.0)]
+    assert early_warning.forecast([*weeks, week(3, 36.0, mood)], "general")["severity"] == "high"
+    anxious = assess({**phq8(10), "gad_nervous": 2, "gad_worry": 2}, [{"week_number": 1, "phq8": 4}], 3, 50)
+    assert "gad2_positive" in anxious["flags"]
+    assert early_warning.forecast([*weeks, week(3, 36.0, anxious)], "general")["severity"] == "high"
+
+
+def test_without_mood_takes_the_critical_item_9_away():
+    mood = assess({**POSITIVE_PHQ2, "phq_selfharm": 1}, [], 2)
+    r = early_warning.forecast([week(1, 30.0), week(2, 30.0, mood)], "heart_failure")
+    plain = early_warning.without_mood(r)
+    assert plain["severity"] == "none" and plain["recommended_review_by"] == "no review needed"
+    assert doctor_service.without_mood(alert_with(r, severity="critical")) is None
+    mixed = early_warning.forecast([week(1, 30.0), week(2, 30.0, mood, heart_rate=125)], "general")
+    assert mixed["severity"] == "critical" and mixed["severity_without_mood"] == "high"
+    stripped = doctor_service.without_mood(alert_with(mixed, severity="critical"))
+    assert stripped["severity"] == "high"
+    assert all(t["stream"] != "mood" for t in stripped["forecast"]["triggers"])
+
+
+def test_the_card_carries_the_item_9_flag_and_no_item_line():
+    shown = card(assess({**POSITIVE_PHQ2, "phq_selfharm": 1}, [], 2))
+    assert shown["flags"][0]["code"] == "phq9_item9"
+    assert not any(line["key"] == "phq_selfharm" for line in shown["lines"])
