@@ -50,7 +50,7 @@ export default function MyPeople() {
   return (
     <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
       <div>
-        <h1 className="flex items-center gap-2 text-2xl font-bold text-ns-navy">
+        <h1 className="flex items-center gap-2 text-xl font-semibold text-ns-navy">
           <HeartHandshake size={24} className="text-gray-400" /> People you care for
         </h1>
         <p className="mt-1 max-w-2xl text-sm text-gray-500">
@@ -71,7 +71,7 @@ export default function MyPeople() {
 
       <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
         <div className="border-b border-gray-100 px-5 py-4">
-          <h2 className="font-semibold text-gray-800">
+          <h2 className="text-base font-semibold text-gray-800">
             {view === 'high' ? 'High readmission risk' : view === 'meds' ? 'Medicines to log' : view === 'refill' ? 'Refill problems' : 'Everyone'}
             <span className="ml-2 text-xs font-normal text-gray-400">{shown.length}</span>
           </h2>

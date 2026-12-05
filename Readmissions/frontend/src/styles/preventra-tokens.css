@@ -1,0 +1,83 @@
+/* Preventra design tokens (DESIGN.md, Phase 1).
+   TWIN FILE: byte-identical copies live in
+     GLP1/Frontend/src/styles/preventra-tokens.css
+     Readmissions/frontend/src/styles/preventra-tokens.css
+   Edit both together. Plain CSS custom properties only, so it works under Tailwind v3 and v4.
+   Risk-band colours are deliberately NOT here yet: each app keeps its own bands for now. */
+
+@font-face {
+  font-family: 'Sora';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url('/fonts/sora-latin-wght-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'IBM Plex Sans';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url('/fonts/ibm-plex-sans-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'IBM Plex Sans';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url('/fonts/ibm-plex-sans-latin-500-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'IBM Plex Sans';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600;
+  src: url('/fonts/ibm-plex-sans-latin-600-normal.woff2') format('woff2');
+}
+
+:root {
+  /* brand and ink */
+  --p-brand: #3ecfae;        /* teal FIELDS only: never text, never behind white text */
+  --p-brand-deep: #1f9e83;
+  --p-brand-ink: #21836d;    /* teal text and links on white */
+  --p-brand-icon: #29a68a;
+  --p-brand-wash: #e4f7f2;
+  --p-ink: #0e1b2a;          /* primary text, sidebar field, button fills */
+  --p-ink-soft: #1d3046;
+  --p-muted: #5a6b78;        /* secondary text */
+  --p-canvas: #f3f7f8;       /* page background */
+  --p-surface: #ffffff;      /* card background */
+  --p-line: #dfe7e9;         /* decorative dividers and card borders */
+  --p-line-strong: #789aa2;  /* a border that is the only sign of a control */
+  --p-focus: #21836d;
+
+  /* status (non-clinical) */
+  --p-positive: #2e7d32;
+  --p-negative: #c62828;
+  --p-warning: #92400e;
+  --p-info: #1b4f8a;         /* GLP-1's old primary blue retires here */
+
+  /* type */
+  --p-font-display: 'Sora', Arial, Helvetica, sans-serif;
+  --p-font-body: 'IBM Plex Sans', Arial, Helvetica, sans-serif;
+
+  /* geometry */
+  --p-radius-sm: 6px;
+  --p-radius: 8px;
+  --p-radius-lg: 12px;
+  --p-radius-pill: 9999px;
+  --p-shadow-card: 0 1px 3px rgba(14, 27, 42, .06), 0 4px 16px rgba(14, 27, 42, .04);
+  --p-shadow-raised: 0 4px 12px rgba(14, 27, 42, .10), 0 8px 28px rgba(14, 27, 42, .07);
+}
+
+body {
+  font-family: var(--p-font-body);
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--p-font-display);
+}
+
+/* "line the numbers up": same face, tabular figures (DESIGN.md, Type). */
+.font-mono {
+  font-variant-numeric: tabular-nums;
+}

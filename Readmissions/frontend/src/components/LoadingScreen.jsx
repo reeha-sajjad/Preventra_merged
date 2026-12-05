@@ -29,7 +29,7 @@ export default function LoadingScreen({ progress = 0, status = 'Loading…' }) {
 
         {/* Title */}
         <div className="text-center">
-          <h1 className="text-2xl font-semibold tracking-tight text-white">Readmission Risk</h1>
+          <h1 className="text-xl font-semibold tracking-tight text-white">Readmission Risk</h1>
           <p className="mt-1 text-xs uppercase tracking-widest text-white/50">
             Preventra · Discharge risk & monitoring
           </p>

@@ -92,7 +92,7 @@ function AiForm({ data, onSaved }) {
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-ns-navy/10 text-ns-navy"><Bot size={17} /></div>
           <div>
-            <h2 className="font-semibold text-gray-800">AI models</h2>
+            <h2 className="text-base font-semibold text-gray-800">AI models</h2>
             <p className="text-xs text-gray-500">Which model serves each AI feature. Gemini, Claude, OpenAI, or a local model on your own server.</p>
           </div>
         </div>

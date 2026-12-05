@@ -126,7 +126,7 @@ export default function TrainingRun({ jobId, onClose, onModelsChanged }) {
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-ns-navy">{job.name}</h2>
+          <h2 className="text-base font-semibold text-ns-navy">{job.name}</h2>
           <p className="text-sm text-gray-500">
             {TARGET_LABELS[job.target]} · {job.mode === 'retrain' ? `retraining ${job.base_model_id}` : 'new model'} ·{' '}
             <span className="inline-flex items-center gap-1"><FileSpreadsheet size={13} />{job.filename}</span>

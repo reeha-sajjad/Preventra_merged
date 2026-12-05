@@ -17,7 +17,7 @@ export default function CareTeamCard({ summary, onChanged }) {
   return (
     <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
       <div className="flex items-center justify-between border-b pb-3 mb-3">
-        <h2 className="text-lg font-semibold text-ns-navy flex items-center gap-2">
+        <h2 className="text-base font-semibold text-ns-navy flex items-center gap-2">
           <Users size={20} className="text-gray-400" /> Care team
         </h2>
         {summary.can_assign && (
@@ -67,7 +67,7 @@ function HospitalContact({ summary }) {
   const people = summary.case_managers || [];
   return (
     <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
-      <h2 className="text-lg font-semibold text-ns-navy flex items-center gap-2 border-b pb-3 mb-3">
+      <h2 className="text-base font-semibold text-ns-navy flex items-center gap-2 border-b pb-3 mb-3">
         <Building2 size={20} className="text-gray-400" /> Hospital contact
       </h2>
       <dl className="grid gap-3 text-sm sm:grid-cols-3">

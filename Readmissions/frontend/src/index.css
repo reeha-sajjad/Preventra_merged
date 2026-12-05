@@ -1,11 +1,21 @@
 @import "tailwindcss";
 
+/* Shared type (DESIGN.md Phase 1): text in IBM Plex Sans, headings in Sora; numbers keep the text face
+   (tabular figures come from styles/preventra-tokens.css). */
+
 @theme {
   --color-risk-high: #C0392B;
   --color-risk-medium: #F0A500;
   --color-risk-low: #1E7D44;
-  --color-ns-navy: #0F2A4A;
+  --font-sans: 'IBM Plex Sans', Arial, Helvetica, sans-serif;
+  --font-mono: 'IBM Plex Sans', Arial, Helvetica, sans-serif;
+  --font-display: 'Sora', Arial, Helvetica, sans-serif;
   --color-trend-improving: #2563EB;
+}
+
+/* Brand navy mapped onto the shared token (#0F2A4A -> #0e1b2a). `inline` because it points at another variable. */
+@theme inline {
+  --color-ns-navy: var(--p-ink);
 }
 
 /* Plain custom properties are always emitted; theme variables only when used.

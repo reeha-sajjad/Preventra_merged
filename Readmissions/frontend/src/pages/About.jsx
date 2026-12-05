@@ -44,7 +44,7 @@ export default function About() {
       
       {/* Header */}
       <div className="border-b border-gray-200 pb-6 text-center">
-        <h1 className="text-3xl font-bold text-ns-navy mb-3">About Preventra</h1>
+        <h1 className="text-xl font-semibold text-ns-navy mb-3">About Preventra</h1>
         <p className="text-gray-500 text-lg max-w-2xl mx-auto">
           Preventra is an AI-powered triage assistant designed to identify patients at elevated risk of hospital readmission, permitting proactive clinical interventions.
         </p>
@@ -54,7 +54,7 @@ export default function About() {
       <section className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
         <div className="bg-ns-navy px-6 py-4 flex items-center space-x-3">
           <Database className="text-white opacity-80" size={24} />
-          <h2 className="text-xl font-semibold text-white">Model Card Transparency</h2>
+          <h2 className="text-base font-semibold text-white">Model Card Transparency</h2>
         </div>
         <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-8">
           <div className="space-y-4">
@@ -108,7 +108,7 @@ export default function About() {
       <section>
         <div className="flex items-center space-x-3 mb-6 px-1">
           <BookOpen className="text-ns-navy" size={24} />
-          <h2 className="text-xl font-semibold text-ns-navy">Platform Glossary</h2>
+          <h2 className="text-base font-semibold text-ns-navy">Platform Glossary</h2>
         </div>
         <div className="space-y-3">
           {glossaryTerms.map((item, idx) => {

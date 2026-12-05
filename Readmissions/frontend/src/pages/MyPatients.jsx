@@ -46,7 +46,7 @@ function Section({ icon, title, sub, action, children }) {
     <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2 className="flex items-center gap-2 text-lg font-semibold text-ns-navy">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-ns-navy">
             <Icon size={18} className="text-gray-400" /> {title}
           </h2>
           {sub && <p className="text-xs text-gray-500">{sub}</p>}
@@ -129,7 +129,7 @@ export default function MyPatients() {
           <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-ns-navy/10 text-ns-navy">
             <Users size={20} />
           </div>
-          <h2 className="mt-4 text-lg font-semibold text-gray-800">No patients assigned to you yet</h2>
+          <h2 className="mt-4 text-base font-semibold text-gray-800">No patients assigned to you yet</h2>
           <p className="mx-auto mt-1 max-w-md text-sm text-gray-500">
             Your hospital admin or case manager adds you to patients&rsquo; care teams. Once they do,
             those patients appear here.
@@ -147,7 +147,7 @@ export default function MyPatients() {
     <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold text-ns-navy">
+          <h1 className="flex items-center gap-2 text-xl font-semibold text-ns-navy">
             <Stethoscope size={24} className="text-gray-400" /> Your patients
           </h1>
           <p className="mt-1 text-sm text-gray-500">

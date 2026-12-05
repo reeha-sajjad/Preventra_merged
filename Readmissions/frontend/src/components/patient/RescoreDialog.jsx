@@ -138,7 +138,7 @@ export default function RescoreDialog({ patientId, onSaved }) {
             role="dialog" aria-modal="true" aria-label="Re-evaluate patient"
           >
             <div className="flex items-center justify-between border-b px-5 py-4">
-              <h2 ref={headingRef} tabIndex={-1} className="text-lg font-semibold text-ns-navy outline-none">Re-evaluate {patientId}</h2>
+              <h2 ref={headingRef} tabIndex={-1} className="text-base font-semibold text-ns-navy outline-none">Re-evaluate {patientId}</h2>
               <button type="button" onClick={close} aria-label="Close"
                 className="rounded-full p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700">
                 <X size={18} />

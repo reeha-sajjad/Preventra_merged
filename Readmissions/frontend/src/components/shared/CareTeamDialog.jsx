@@ -78,7 +78,7 @@ export default function CareTeamDialog({ patientIds, hospitalId, current, onClos
         className="w-full max-w-md rounded-xl bg-white shadow-2xl" role="dialog" aria-modal="true"
         aria-label="Assign care team">
         <div className="flex items-center justify-between border-b px-5 py-4">
-          <h2 className="text-lg font-semibold text-ns-navy">
+          <h2 className="text-base font-semibold text-ns-navy">
             {single ? `Care team for ${patientIds[0]}` : `Care team for ${patientIds.length} patients`}
           </h2>
           <button type="button" onClick={onClose} aria-label="Close"

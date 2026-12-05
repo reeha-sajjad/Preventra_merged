@@ -68,7 +68,7 @@ export default function FollowUpCard({ patientId }) {
     <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2 border-b pb-3">
         <div>
-          <h2 className="flex items-center gap-2 text-lg font-semibold text-ns-navy">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-ns-navy">
             <CalendarClock size={20} className="text-gray-400" /> Follow-up
           </h2>
           <p className="text-xs text-gray-500">

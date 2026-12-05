@@ -81,7 +81,7 @@ export default function Staff() {
     <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-ns-navy">Staff</h1>
+          <h1 className="text-xl font-semibold text-ns-navy">Staff</h1>
           <p className="text-sm text-gray-500 mt-1">
             {data.hospital ? data.hospital.name : 'All hospitals'} · click someone to see their patients
           </p>
@@ -111,7 +111,7 @@ export default function Staff() {
       </div>
 
       <section className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-        <h2 className="flex items-center gap-2 border-b px-4 py-3 font-semibold text-ns-navy">
+        <h2 className="flex items-center gap-2 border-b px-4 py-3 text-base font-semibold text-ns-navy">
           <Stethoscope size={18} className="text-gray-400" /> Doctors
         </h2>
         <div className="overflow-x-auto">
@@ -151,7 +151,7 @@ export default function Staff() {
       </section>
 
       <section className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-        <h2 className="flex items-center gap-2 border-b px-4 py-3 font-semibold text-ns-navy">
+        <h2 className="flex items-center gap-2 border-b px-4 py-3 text-base font-semibold text-ns-navy">
           <HeartPulse size={18} className="text-gray-400" /> Hospital nurses
         </h2>
         <div className="overflow-x-auto">

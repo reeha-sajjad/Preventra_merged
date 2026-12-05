@@ -49,7 +49,7 @@ function Section({ title, sub, children }) {
   return (
     <section className="space-y-3">
       <div>
-        <h2 className="text-lg font-semibold text-ns-navy">{title}</h2>
+        <h2 className="text-base font-semibold text-ns-navy">{title}</h2>
         {sub && <p className="text-sm text-gray-600">{sub}</p>}
       </div>
       {children}
@@ -83,7 +83,7 @@ export default function Outcomes() {
     <div className="mx-auto max-w-7xl space-y-8 p-4 sm:p-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold text-ns-navy">
+          <h1 className="flex items-center gap-2 text-xl font-semibold text-ns-navy">
             <Target size={24} className="text-gray-400" /> Outcomes
           </h1>
           <p className="mt-1 text-sm text-gray-600">How the care team acted on what Preventra flagged, and how many patients came back.</p>

@@ -80,7 +80,7 @@ export default function CareCoordination({ patientId }) {
   return (
     <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 space-y-5">
       <div className="flex items-center justify-between border-b pb-3">
-        <h2 className="text-lg font-semibold text-ns-navy flex items-center space-x-2">
+        <h2 className="text-base font-semibold text-ns-navy flex items-center space-x-2">
           <UserCog className="text-gray-400" size={20} />
           <span>Care Coordination</span>
         </h2>

@@ -149,7 +149,7 @@ export default function PayerROIPanel() {
           <div className="lg:col-span-5 px-5 py-6 sm:px-8 sm:py-9 flex flex-col border-b lg:border-b-0 lg:border-r"
                style={{ borderColor: HERO_DIVIDER }}>
             <div>
-              <h2 className="font-display text-lg font-semibold text-white leading-tight">Payer ROI</h2>
+              <h2 className="font-display text-base font-semibold text-white leading-tight">Payer ROI</h2>
               <p className="text-xs mt-1 leading-relaxed" style={{ color: HERO_MUTED }}>
                 Net return on adherence program spend — medical savings minus extra drug cost, per $1 invested.
               </p>

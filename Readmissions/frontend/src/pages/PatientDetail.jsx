@@ -130,7 +130,7 @@ export default function PatientDetail() {
         {back}
         <div className="bg-white p-8 rounded-2xl border border-gray-200 shadow-sm flex flex-col md:flex-row items-center justify-between gap-6">
           <div className="space-y-2 text-center md:text-left">
-            <h1 className="text-3xl font-bold text-gray-900">{summary.id}</h1>
+            <h1 className="text-xl font-semibold text-gray-900">{summary.id}</h1>
             <MemberLine summary={summary} />
             <div className="flex items-center space-x-2 text-gray-500">
               <Calendar size={18} />
@@ -188,7 +188,7 @@ export default function PatientDetail() {
       {/* Header Profile */}
       <div className="bg-white p-8 rounded-2xl border border-gray-200 shadow-sm flex flex-col md:flex-row items-center md:items-start justify-between gap-6">
         <div className="flex flex-col items-center md:items-start space-y-2">
-          <h1 className="text-3xl font-bold text-gray-900">{patient.id}</h1>
+          <h1 className="text-xl font-semibold text-gray-900">{patient.id}</h1>
           <MemberLine summary={summary} />
           <div className="flex items-center space-x-2 text-gray-500">
             <Calendar size={18} />
@@ -242,7 +242,7 @@ export default function PatientDetail() {
         
         {/* Left Column: Drivers */}
         <div className="lg:col-span-1 space-y-6">
-          <h2 className="text-xl font-semibold text-ns-navy border-b pb-2">Primary Drivers</h2>
+          <h2 className="text-base font-semibold text-ns-navy border-b pb-2">Primary Drivers</h2>
           <div className="space-y-4">
             {patient.drivers.map((driver, idx) => (
               <DriverCard
@@ -267,7 +267,7 @@ export default function PatientDetail() {
 
           {/* Suggested Actions */}
           <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm">
-            <h2 className="text-xl font-semibold text-ns-navy mb-4 flex items-center space-x-2 border-b pb-4">
+            <h2 className="text-base font-semibold text-ns-navy mb-4 flex items-center space-x-2 border-b pb-4">
               <ListChecks className="text-gray-400" size={22} />
               <span>Suggested Clinical Actions</span>
             </h2>

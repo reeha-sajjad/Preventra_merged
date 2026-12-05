@@ -23,7 +23,7 @@ export default function MoodScreenCard({ patientIdx }) {
   const [latest, ...earlier] = data.screens;
   return (
     <div className="card p-6 mt-6">
-      <h2 className="text-base font-semibold text-gray-800 flex items-center gap-2" style={{ fontFamily: 'DM Serif Display, serif' }}>
+      <h2 className="text-base font-semibold text-gray-800 flex items-center gap-2" style={{ fontFamily: 'var(--p-font-display)' }}>
         <HeartHandshake size={16} className="text-gray-400" /> Mood and anxiety
       </h2>
       <p className="text-xs text-gray-500 mt-0.5">

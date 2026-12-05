@@ -29,7 +29,7 @@ export default function InsurerHome() {
       <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm md:p-6">
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">{data.insurer.name}</h1>
+            <h1 className="text-xl font-semibold text-gray-900">{data.insurer.name}</h1>
             <p className="mt-0.5 text-sm text-gray-500">
               Your members home from hospital, across {stats.hospitals} hospital{stats.hospitals === 1 ? '' : 's'}.
             </p>

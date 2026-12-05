@@ -121,7 +121,7 @@ function ModelDetail({ model, onClose }) {
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-ns-navy">{model.name}</h2>
+          <h2 className="text-base font-semibold text-ns-navy">{model.name}</h2>
           <p className="text-sm text-gray-500">
             {TARGET_LABELS[model.target]} · {model.model_id}
             {model.data?.label_column && <> · outcome <b>{model.data.label_column}</b></>}

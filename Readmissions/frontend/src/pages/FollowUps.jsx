@@ -64,7 +64,7 @@ export default function FollowUps() {
   return (
     <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
       <div>
-        <h1 className="flex items-center gap-2 text-2xl font-bold text-ns-navy">
+        <h1 className="flex items-center gap-2 text-xl font-semibold text-ns-navy">
           <CalendarClock size={24} className="text-gray-400" /> Follow-up requests
         </h1>
         <p className="mt-1 max-w-2xl text-sm text-gray-500">

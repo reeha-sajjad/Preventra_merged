@@ -3,21 +3,22 @@
 @tailwind utilities;
 
 :root {
-  --color-primary: #1B4F8A;
+  /* Mapped onto the shared tokens in styles/preventra-tokens.css (DESIGN.md Phase 1). */
+  --color-primary: var(--p-info);
   --color-primary-light: #2E6DB4;
-  --color-primary-dark: #0F2D4F;
+  --color-primary-dark: var(--p-ink);
   --seg-0: #EF5350; --seg-1: #FF7043; --seg-2: #43A047; --seg-3: #1E88E5;
   --risk-critical: #C62828; --risk-high: #EF6C00; --risk-medium: #B45309; --risk-low: #2E7D32;
   --color-positive: #2E7D32; --color-negative: #C62828; --color-warning: #E65100;
-  --bg-canvas: #F0F4F8; --bg-surface: #FFFFFF; --bg-sidebar: #0F2D4F;
-  --border: #E2E8F0; --text-primary: #1A202C; --text-secondary: #718096;
-  --shadow-card: 0 1px 3px rgba(0,0,0,0.06), 0 4px 16px rgba(0,0,0,0.04);
+  --bg-canvas: var(--p-canvas); --bg-surface: var(--p-surface); --bg-sidebar: var(--p-ink);
+  --border: var(--p-line); --text-primary: var(--p-ink); --text-secondary: var(--p-muted);
+  --shadow-card: var(--p-shadow-card);
   --shadow-hover: 0 4px 12px rgba(27,79,138,0.12), 0 8px 28px rgba(0,0,0,0.08);
   --sidebar-w: 240px; --topnav-h: 60px;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-body { margin: 0; font-family: Arial, Helvetica, sans-serif; background: var(--bg-canvas); color: var(--text-primary); -webkit-font-smoothing: antialiased; }
+body { margin: 0; font-family: var(--p-font-body); background: var(--bg-canvas); color: var(--text-primary); -webkit-font-smoothing: antialiased; }
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: #CBD5E0; border-radius: 3px; }

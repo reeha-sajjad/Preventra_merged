@@ -183,7 +183,7 @@ export default function DoctorConsole() {
     <div className="p-4 sm:p-6 space-y-6 max-w-6xl">
       <header className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-bold text-ns-navy flex items-center gap-2">
+          <h1 className="text-xl font-semibold text-ns-navy flex items-center gap-2">
             <Stethoscope size={24} /> Clinician console
           </h1>
           <p className="text-sm text-gray-600 mt-1">
@@ -372,7 +372,7 @@ export default function DoctorConsole() {
 
       {unrouted.length > 0 && (
         <section className="bg-white rounded-lg border border-red-200 p-4">
-          <h2 className="font-semibold text-risk-high flex items-center gap-2 text-sm">
+          <h2 className="text-base font-semibold text-risk-high flex items-center gap-2">
             <AlertTriangle size={16} /> {unrouted.length} alert{unrouted.length === 1 ? '' : 's'} with no clinician
           </h2>
           <p className="text-xs text-gray-600 mt-1 mb-3">
@@ -623,7 +623,7 @@ function RegisterForm({ specialties, groups, onDone, onCancel }) {
   return (
     <form onSubmit={submit} className="bg-white rounded-lg border border-gray-200 p-5 space-y-4">
       <div className="flex items-center justify-between">
-        <h2 className="font-semibold text-ns-navy">Register a clinician</h2>
+        <h2 className="text-base font-semibold text-ns-navy">Register a clinician</h2>
         <button type="button" onClick={onCancel} className="text-gray-400 hover:text-gray-600">
           <X size={18} />
         </button>

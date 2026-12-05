@@ -1,5 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import './styles/preventra-tokens.css'
 import './index.css'
 import App from './App.jsx'
 import { receiveSignout } from './context/AuthContext'

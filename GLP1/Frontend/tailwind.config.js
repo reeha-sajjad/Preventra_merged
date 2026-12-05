@@ -4,16 +4,18 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        display: ['Arial', 'Helvetica', 'sans-serif'],
-        body: ['Arial', 'Helvetica', 'sans-serif'],
-        mono: ['Arial', 'Helvetica', 'sans-serif'],
+        display: ['Sora', 'Arial', 'Helvetica', 'sans-serif'],
+        body: ['IBM Plex Sans', 'Arial', 'Helvetica', 'sans-serif'],
+        // DESIGN.md: numbers keep the text face; tabular figures come from preventra-tokens.css.
+        mono: ['IBM Plex Sans', 'Arial', 'Helvetica', 'sans-serif'],
       },
       colors: {
-        primary: { DEFAULT: '#1B4F8A', light: '#2E6DB4', dark: '#0F2D4F' },
-        surface: '#FFFFFF',
-        canvas: '#F0F4F8',
-        border: '#E2E8F0',
-        muted: '#718096',
+        // Mapped onto the shared tokens (src/styles/preventra-tokens.css). No opacity modifiers are used on these.
+        primary: { DEFAULT: 'var(--p-info)', light: '#2E6DB4', dark: 'var(--p-ink)' },
+        surface: 'var(--p-surface)',
+        canvas: 'var(--p-canvas)',
+        border: 'var(--p-line)',
+        muted: 'var(--p-muted)',
       },
       animation: {
         'fade-up': 'fadeUp 0.4s ease both',

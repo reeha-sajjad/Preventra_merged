@@ -117,7 +117,7 @@ export default function PatientDetailPanel({ patientId, onClose, onChanged }) {
       >
         {/* Header */}
         <div className="bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between shrink-0">
-          <h2 className="text-xl font-bold text-ns-navy">Patient Details</h2>
+          <h2 className="text-base font-semibold text-ns-navy">Patient Details</h2>
           <Link to={`/patients/${encodeURIComponent(patientId)}`}
             className="ml-auto mr-2 inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-1.5 text-sm font-semibold text-ns-navy hover:bg-gray-50">
             Open full page <ExternalLink size={14} />

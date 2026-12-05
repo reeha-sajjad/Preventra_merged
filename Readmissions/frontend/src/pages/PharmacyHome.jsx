@@ -55,7 +55,7 @@ export default function PharmacyHome() {
   return (
     <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
       <div>
-        <h1 className="flex items-center gap-2 text-2xl font-bold text-ns-navy">
+        <h1 className="flex items-center gap-2 text-xl font-semibold text-ns-navy">
           <Pill size={24} className="text-gray-400" /> {data.pharmacy?.name || 'Your pharmacy'}
         </h1>
         <p className="mt-1 max-w-2xl text-sm text-gray-500">
@@ -85,7 +85,7 @@ export default function PharmacyHome() {
 
       <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-5 py-4">
-          <h2 className="font-semibold text-gray-800">
+          <h2 className="text-base font-semibold text-gray-800">
             {view === 'high' ? 'High readmission risk' : view === 'missed' ? 'Missed last refill' : 'All patients'}
             <span className="ml-2 text-xs font-normal text-gray-400">{shown.length.toLocaleString()}</span>
           </h2>
@@ -161,7 +161,7 @@ export default function PharmacyHome() {
 
       <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
         <div className="border-b border-gray-100 px-5 py-4">
-          <h2 className="font-semibold text-gray-800">Your reports</h2>
+          <h2 className="text-base font-semibold text-gray-800">Your reports</h2>
           <p className="mt-0.5 text-xs text-gray-500">Open ones, and those finished in the last 30 days.</p>
         </div>
         {data.reports.length === 0 ? (

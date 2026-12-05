@@ -86,7 +86,7 @@ export default function Overview() {
     <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-ns-navy flex items-center gap-2">
+          <h1 className="text-xl font-semibold text-ns-navy flex items-center gap-2">
             <Building size={24} className="text-gray-400" />
             {data.hospital?.name || (isInsurer ? 'Your members' : 'All hospitals')}
           </h1>
@@ -141,7 +141,7 @@ export default function Overview() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <h2 className="text-lg font-semibold text-ns-navy">Risk bands</h2>
+          <h2 className="text-base font-semibold text-ns-navy">Risk bands</h2>
           <p className="text-xs text-gray-500">Current readmission risk, latest batch</p>
           <div className="mt-4 flex h-3 overflow-hidden rounded-full bg-gray-100">
             <div className="bg-risk-high" style={{ width: `${pct(bands.High)}%` }} />
@@ -161,7 +161,7 @@ export default function Overview() {
         </section>
 
         <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <h2 className="text-lg font-semibold text-ns-navy">Insurer mix</h2>
+          <h2 className="text-base font-semibold text-ns-navy">Insurer mix</h2>
           <p className="text-xs text-gray-500">Who pays for these patients</p>
           <ul className="mt-4 space-y-2.5 text-sm">
             {(data.insurer_mix || []).map((m) => (

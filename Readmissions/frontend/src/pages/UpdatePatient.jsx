@@ -165,7 +165,7 @@ export default function UpdatePatient() {
         <div className="flex items-center space-x-3">
           <UserCog className="text-ns-navy" size={28} />
           <div>
-            <h1 className="text-2xl font-bold text-ns-navy">Update Patient — {id}</h1>
+            <h1 className="text-xl font-semibold text-ns-navy">Update Patient — {id}</h1>
             <p className="text-gray-500 mt-0.5 text-sm">
               Current score: <span className={`font-semibold ${getScoreColor(originalBand)}`}>{parseFloat(originalScore).toFixed(1)}%</span> ({originalBand}).
               Edit any field below to recalculate.
@@ -249,7 +249,7 @@ export default function UpdatePatient() {
 
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
             <div className="flex items-center justify-between mb-5">
-              <h2 className="text-lg font-bold text-ns-navy flex items-center space-x-2">
+              <h2 className="text-base font-semibold text-ns-navy flex items-center space-x-2">
                 <TrendingUp size={20} className="text-gray-400" />
                 <span>Recalculated Result</span>
               </h2>

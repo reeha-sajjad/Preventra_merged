@@ -56,7 +56,7 @@ export default function ModelStudio() {
     <div className="mx-auto max-w-7xl p-4 sm:p-6">
       <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold text-ns-navy">
+          <h1 className="flex items-center gap-2 text-xl font-semibold text-ns-navy">
             <FlaskConical size={26} /> Model Studio
           </h1>
           <p className="mt-1 text-sm text-gray-500">

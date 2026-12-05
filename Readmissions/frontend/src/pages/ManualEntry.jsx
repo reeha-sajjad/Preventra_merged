@@ -180,7 +180,7 @@ function TypedPatient({ categoricals, canAdd }) {
       {result && (
         <div className="space-y-5 animate-in slide-in-from-bottom-4 fade-in duration-500">
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
-            <h2 className="text-lg font-bold text-ns-navy mb-1">Risk result</h2>
+            <h2 className="text-base font-semibold text-ns-navy mb-1">Risk result</h2>
             <p className="text-xs text-gray-600 mb-4">Calculated only. This patient is not on any list.</p>
             <div className="flex items-center justify-center space-x-10 py-2">
               <div className="flex flex-col items-center">
@@ -342,7 +342,7 @@ function UploadedPatients({ canAdd }) {
       {parsed && (
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 space-y-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-lg font-bold text-ns-navy">{fileName}</h2>
+            <h2 className="text-base font-semibold text-ns-navy">{fileName}</h2>
             <span className="text-sm text-gray-600">
               {rows.length} patient{rows.length === 1 ? '' : 's'} · {bad.length} with problems
             </span>
@@ -448,7 +448,7 @@ export default function ManualEntry() {
         <div className="flex items-center space-x-3">
           <UserPlus className="text-ns-navy" size={28} />
           <div>
-            <h1 className="text-2xl font-bold text-ns-navy">Score a patient</h1>
+            <h1 className="text-xl font-semibold text-ns-navy">Score a patient</h1>
             <p className="text-gray-600 mt-0.5 text-sm">
               Get a readmission risk score for a patient who is not on your list, by typing their details or
               uploading a file. Calculating saves nothing.

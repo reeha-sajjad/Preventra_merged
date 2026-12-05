@@ -115,7 +115,7 @@ export default function PatientHome() {
       <section className="rounded-2xl border p-6 md:p-8" style={{ background: tone.bg, borderColor: tone.ring }}
                aria-labelledby="status-title">
         {!caretaker && <p className="text-sm text-gray-600">{greeting()}{first ? `, ${first}` : ''}</p>}
-        <h1 id="status-title" className="mt-2 max-w-[30ch] text-[26px] font-semibold leading-tight md:text-[32px]"
+        <h1 id="status-title" className="mt-2 max-w-[30ch] text-[26px] text-xl font-semibold leading-tight md:text-[32px]"
             style={{ color: tone.fg }}>
           {data.status.title}
         </h1>

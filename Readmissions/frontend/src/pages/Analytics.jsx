@@ -109,7 +109,7 @@ export default function Analytics() {
     <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-8 animate-in fade-in duration-500">
       
       <div className="border-b border-gray-200 pb-4">
-        <h1 className="text-2xl font-bold text-ns-navy">Analytics & Performance</h1>
+        <h1 className="text-xl font-semibold text-ns-navy">Analytics & Performance</h1>
         <p className="text-gray-500 mt-1">Review model metrics and population-level risk distributions.</p>
       </div>
 
@@ -117,7 +117,7 @@ export default function Analytics() {
         
         {/* Risk Distribution Chart */}
         <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm flex flex-col">
-          <h2 className="text-lg font-semibold text-ns-navy mb-6 flex items-center space-x-2">
+          <h2 className="text-base font-semibold text-ns-navy mb-6 flex items-center space-x-2">
             <BarChart3 className="text-gray-400" />
             <span>Risk Distribution (Current Batch)</span>
           </h2>
@@ -143,7 +143,7 @@ export default function Analytics() {
 
         {/* Week-over-week Trend */}
         <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm flex flex-col">
-          <h2 className="text-lg font-semibold text-ns-navy mb-6 flex items-center space-x-2">
+          <h2 className="text-base font-semibold text-ns-navy mb-6 flex items-center space-x-2">
             <TrendingUp className="text-gray-400" />
             <span>High-Risk Population Trend</span>
           </h2>
@@ -182,7 +182,7 @@ export default function Analytics() {
 
         {/* Model Performance Card */}
         <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm flex flex-col">
-          <h2 className="text-lg font-semibold text-ns-navy mb-6 flex items-center justify-between">
+          <h2 className="text-base font-semibold text-ns-navy mb-6 flex items-center justify-between">
             <div className="flex items-center space-x-2">
               <Activity className="text-gray-400" />
               <span>Model Performance Benchmarks</span>
@@ -236,7 +236,7 @@ export default function Analytics() {
         {/* Top Drivers Table */}
         <div className="bg-white p-0 rounded-xl border border-gray-200 shadow-sm flex flex-col overflow-hidden">
           <div className="p-6 border-b border-gray-100">
-            <h2 className="text-lg font-semibold text-ns-navy flex items-center space-x-2">
+            <h2 className="text-base font-semibold text-ns-navy flex items-center space-x-2">
               <ListOrdered className="text-gray-400" />
               <span>Top Drivers (High-Risk Cohort)</span>
             </h2>

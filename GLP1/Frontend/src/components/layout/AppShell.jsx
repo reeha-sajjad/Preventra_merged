@@ -267,7 +267,7 @@ export default function AppShell({ children }) {
               <Menu size={20} />
             </button>
             <div className="min-w-0">
-              <h1 className="font-display text-lg text-gray-800 leading-tight truncate">{pageTitle}</h1>
+              <h1 className="font-display text-xl font-semibold text-primary-dark leading-tight truncate">{pageTitle}</h1>
               <p className="hidden sm:block text-xs text-gray-400 leading-none mt-0.5">GLP-1 Adherence & Cost Intelligence Platform</p>
             </div>
           </div>

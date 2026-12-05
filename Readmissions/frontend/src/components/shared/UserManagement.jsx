@@ -103,7 +103,7 @@ export default function UserManagement({ authBaseUrl, getToken, me }) {
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-lg font-semibold text-gray-800">User Management</h2>
+        <h2 className="text-base font-semibold text-gray-800">User Management</h2>
         <p className="text-sm text-gray-500">
           {isSuper ? 'All hospitals, insurers and pharmacies.' : `Staff and patients of ${hospitalName(me?.hospital_id)}.`}
           {' '}Accounts work in both GLP-1 and Readmissions.

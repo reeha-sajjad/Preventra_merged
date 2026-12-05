@@ -56,7 +56,7 @@ export default function PatientHome() {
   if (!data.linked && caretaker) {
     return (
       <div className="max-w-xl mx-auto card p-8 text-center animate-fade-in">
-        <h1 className="text-xl text-gray-800" style={{ fontFamily: 'DM Serif Display, serif' }}>
+        <h1 className="text-xl font-semibold text-primary-dark" style={{ fontFamily: 'var(--p-font-display)' }}>
           {greeting()}{first ? `, ${first}` : ''}
         </h1>
         <p className="mt-3 text-sm text-gray-600 leading-relaxed">
@@ -69,7 +69,7 @@ export default function PatientHome() {
   if (!data.linked) {
     return (
       <div className="max-w-xl mx-auto card p-8 text-center animate-fade-in">
-        <h1 className="text-xl text-gray-800" style={{ fontFamily: 'DM Serif Display, serif' }}>
+        <h1 className="text-xl font-semibold text-primary-dark" style={{ fontFamily: 'var(--p-font-display)' }}>
           {greeting()}{first ? `, ${first}` : ''}
         </h1>
         <p className="mt-3 text-sm text-gray-600 leading-relaxed">
@@ -121,8 +121,8 @@ export default function PatientHome() {
       <section className="rounded-2xl p-6 md:p-8 border" style={{ background: tone.bg, borderColor: tone.ring }}
                aria-labelledby="status-title">
         {!caretaker && <p className="text-sm text-gray-600">{greeting()}{first ? `, ${first}` : ''}</p>}
-        <h1 id="status-title" className="mt-2 text-[28px] md:text-[34px] leading-tight max-w-[30ch]"
-            style={{ fontFamily: 'DM Serif Display, serif', color: tone.fg }}>
+        <h1 id="status-title" className="text-xl font-semibold mt-2 text-[28px] md:text-[34px] leading-tight max-w-[30ch]"
+            style={{ fontFamily: 'var(--p-font-display)', color: tone.fg }}>
           {data.status.title}
         </h1>
         <p className="mt-3 text-[15px] leading-relaxed text-gray-700 max-w-[62ch]">{data.status.text}</p>
@@ -150,7 +150,7 @@ export default function PatientHome() {
               </p>
             ) : (
               <div className="mt-3 flex flex-wrap items-baseline gap-x-6 gap-y-2">
-                <div className="text-2xl text-gray-900" style={{ fontFamily: 'DM Serif Display, serif' }}>
+                <div className="text-2xl text-gray-900" style={{ fontFamily: 'var(--p-font-display)' }}>
                   {medicine.label}
                   {medicine.dose && <span className="ml-2 text-lg font-semibold" style={{ color: 'var(--color-primary)', fontFamily: 'inherit' }}>{medicine.dose}</span>}
                 </div>
@@ -205,7 +205,7 @@ export default function PatientHome() {
               {data.profile.map((p) => (
                 <div key={p.key} className="rounded-xl border border-gray-100 p-4">
                   <dt className="text-xs text-gray-500">{p.label}</dt>
-                  <dd className="mt-1 text-2xl text-gray-900" style={{ fontFamily: 'DM Serif Display, serif' }}>{p.value}</dd>
+                  <dd className="mt-1 text-2xl text-gray-900" style={{ fontFamily: 'var(--p-font-display)' }}>{p.value}</dd>
                   {p.note && <dd className="mt-0.5 text-xs text-gray-600">{p.note}</dd>}
                 </div>
               ))}

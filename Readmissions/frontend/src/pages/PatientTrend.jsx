@@ -51,7 +51,7 @@ export default function PatientTrend() {
         <div className="flex items-center space-x-3">
           <User className="text-ns-navy" size={28} />
           <div>
-            <h1 className="text-2xl font-bold text-ns-navy">Post-Discharge Risk Trend — {id}</h1>
+            <h1 className="text-xl font-semibold text-ns-navy">Post-Discharge Risk Trend — {id}</h1>
             <p className="text-gray-500 mt-0.5 text-sm">
               Readmission risk re-scored over time, with the clinical factors behind each score, the
               interval between them, and a trajectory verdict. The panel below states which cadence

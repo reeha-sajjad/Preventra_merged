@@ -11,10 +11,10 @@ export default function TestComponents() {
 
   return (
     <div className="p-4 sm:p-6 max-w-4xl mx-auto space-y-10">
-      <h1 className="text-3xl font-bold text-ns-navy border-b pb-4">Shared Components Gallery</h1>
+      <h1 className="text-xl font-semibold text-ns-navy border-b pb-4">Shared Components Gallery</h1>
       
       <section>
-        <h2 className="text-xl font-semibold mb-6 flex items-center gap-2">
+        <h2 className="text-base font-semibold mb-6 flex items-center gap-2">
           <span>RiskBadge Component</span>
         </h2>
         
@@ -40,7 +40,7 @@ export default function TestComponents() {
       </section>
 
       <section>
-        <h2 className="text-xl font-semibold mb-6 flex items-center gap-2">
+        <h2 className="text-base font-semibold mb-6 flex items-center gap-2">
           <span>DriverCard Component</span>
         </h2>
         
