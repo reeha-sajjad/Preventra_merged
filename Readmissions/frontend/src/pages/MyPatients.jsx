@@ -59,7 +59,7 @@ function Section({ icon, title, sub, action, children }) {
 }
 
 function Bars({ items, total, empty }) {
-  if (!items.length) return <p className="text-sm text-gray-400">{empty}</p>;
+  if (!items.length) return <p className="text-sm text-gray-500">{empty}</p>;
   const top = items[0].count || 1;
   return (
     <ul className="space-y-2.5 text-sm">
@@ -68,7 +68,7 @@ function Bars({ items, total, empty }) {
           <div className="flex justify-between gap-3">
             <span className="truncate text-gray-700">{m.name}</span>
             <span className="shrink-0 font-semibold text-gray-900">
-              {m.count.toLocaleString()} <span className="font-normal text-gray-400">· {total ? Math.round((m.count / total) * 100) : 0}%</span>
+              {m.count.toLocaleString()} <span className="font-normal text-gray-500">· {total ? Math.round((m.count / total) * 100) : 0}%</span>
             </span>
           </div>
           <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-gray-100">
@@ -135,7 +135,7 @@ export default function MyPatients() {
             those patients appear here.
           </p>
           <div className="mt-4 flex justify-center"><EmergencyAccessButton /></div>
-          <p className="mt-2 text-xs text-gray-400">Treating a patient who isn&rsquo;t on your list in an emergency? Use emergency access.</p>
+          <p className="mt-2 text-xs text-gray-500">Treating a patient who isn&rsquo;t on your list in an emergency? Use emergency access.</p>
         </div>
       </div>
     );
@@ -234,7 +234,7 @@ export default function MyPatients() {
               <li key={b}>
                 <Link to={`/patients?filter=${b}`} className="flex items-center justify-between rounded-md px-2 py-1.5 hover:bg-gray-50">
                   <span className="flex items-center gap-2 text-gray-700"><span className={`h-3 w-3 rounded-full ${c}`} />{b}</span>
-                  <span className="font-semibold text-gray-900">{bands[b].toLocaleString()} <span className="font-normal text-gray-400">· {pct(bands[b])}%</span></span>
+                  <span className="font-semibold text-gray-900">{bands[b].toLocaleString()} <span className="font-normal text-gray-500">· {pct(bands[b])}%</span></span>
                 </Link>
               </li>
             ))}

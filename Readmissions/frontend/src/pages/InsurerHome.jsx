@@ -70,7 +70,7 @@ export default function InsurerHome() {
             <p className="mt-0.5 text-xs text-gray-500">Most likely to be readmitted. Their clinical details need a reason to open.</p>
           </div>
           {data.high_risk_members.length === 0 ? (
-            <p className="p-8 text-center text-sm text-gray-400">No members at high risk.</p>
+            <p className="p-8 text-center text-sm text-gray-500">No members at high risk.</p>
           ) : (
             <table className="w-full text-sm">
               <thead className="bg-gray-50 text-left text-xs text-gray-500">
@@ -83,7 +83,7 @@ export default function InsurerHome() {
                       onClick={() => navigate(`/patients/${encodeURIComponent(m.patient_id)}`)}>
                     <td className="px-5 py-2.5">
                       <span className="font-mono text-xs font-semibold text-gray-900">{m.member_id || '—'}</span>
-                      <span className="block text-[11px] text-gray-400">{m.patient_id}</span>
+                      <span className="block text-[11px] text-gray-500">{m.patient_id}</span>
                     </td>
                     <td className="px-3 py-2.5 font-semibold text-risk-high">{m.risk_score}%</td>
                     <td className="px-3 py-2.5 text-xs text-gray-600">{m.hospital || '—'}</td>
@@ -139,7 +139,7 @@ export default function InsurerHome() {
               <Link to={`/patients?filter=${b}`} className="flex items-center gap-2 hover:underline">
                 <span className={`h-2.5 w-2.5 rounded-full ${c}`} /> {b}
                 <span className="font-semibold text-gray-900">{data.bands[b].toLocaleString()}</span>
-                <span className="text-gray-400">· {Math.round((data.bands[b] / (stats.members || 1)) * 100)}%</span>
+                <span className="text-gray-500">· {Math.round((data.bands[b] / (stats.members || 1)) * 100)}%</span>
               </Link>
             </li>
           ))}
@@ -154,7 +154,7 @@ function Tile({ icon: Icon, label, value, sub, tone = 'text-gray-900' }) {
     <div className="min-w-0 rounded-xl border border-gray-100 p-3">
       <div className="flex items-center gap-1.5 text-xs font-medium text-gray-500"><Icon size={13} /> {label}</div>
       <div className={`mt-1 text-2xl font-bold leading-none ${tone}`}>{value}</div>
-      {sub && <div className="mt-1 text-[11px] text-gray-400">{sub}</div>}
+      {sub && <div className="mt-1 text-[11px] text-gray-500">{sub}</div>}
     </div>
   );
 }

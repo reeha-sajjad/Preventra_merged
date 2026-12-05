@@ -17,7 +17,7 @@ function ScenarioSlider({ label, sub, value, min, max, step, onChange, format })
       <div className="flex justify-between items-baseline mb-1">
         <div>
           <label className="text-sm font-semibold text-gray-700">{label}</label>
-          {sub && <div className="text-[11px] text-gray-400 mt-0.5">{sub}</div>}
+          {sub && <div className="text-[11px] text-gray-500 mt-0.5">{sub}</div>}
         </div>
         <span className="font-mono font-bold text-xl" style={{ color: 'var(--color-primary)' }}>
           {format(value)}
@@ -25,7 +25,7 @@ function ScenarioSlider({ label, sub, value, min, max, step, onChange, format })
       </div>
       <input type="range" min={min} max={max} step={step} value={value}
         onChange={e => onChange(+e.target.value)} />
-      <div className="flex justify-between text-[10px] text-gray-400 mt-1">
+      <div className="flex justify-between text-[10px] text-gray-500 mt-1">
         <span>{format(min)}</span><span>{format(max)}</span>
       </div>
     </div>
@@ -92,23 +92,23 @@ export default function BudgetSimulator() {
           </div>
           <div className="space-y-2 text-xs">
             <div className="flex justify-between">
-              <span className="text-gray-400">Patients</span>
+              <span className="text-gray-500">Patients</span>
               <span className="font-semibold">{r.n.toLocaleString()}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-gray-400">Dropout Rate</span>
+              <span className="text-gray-500">Dropout Rate</span>
               <span className="font-mono">
                 {(r.baselineDropout * 100).toFixed(1)}%
-                <span className="text-gray-400"> → </span>
+                <span className="text-gray-500"> → </span>
                 {(r.newDropout * 100).toFixed(1)}%
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-gray-400">Waste Recovered</span>
+              <span className="text-gray-500">Waste Recovered</span>
               <span className="font-semibold text-green-700">{fmtMoney(r.wasteRecovered)}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-gray-400">Intervention Cost</span>
+              <span className="text-gray-500">Intervention Cost</span>
               <span className="font-semibold text-orange-600">−{fmtMoney(r.interventionCost)}</span>
             </div>
             <div className="border-t border-gray-100 pt-2 flex justify-between">
@@ -246,7 +246,7 @@ export default function BudgetSimulator() {
             <div key={label}>
               <Icon size={18} className="mx-auto mb-1.5" style={{ color }} />
               <div className="font-display text-xl font-semibold" style={{ color }}>{val}</div>
-              <div className="text-[11px] text-gray-400 mt-0.5">{label}</div>
+              <div className="text-[11px] text-gray-500 mt-0.5">{label}</div>
             </div>
           ))}
         </div>
@@ -292,7 +292,7 @@ export default function BudgetSimulator() {
               stroke="#CBD5E0" fill="none" strokeDasharray="5 3" strokeWidth={1.5} />
           </AreaChart>
         </ResponsiveContainer>
-        <div className="mt-3 text-[11px] text-gray-400 leading-relaxed">
+        <div className="mt-3 text-[11px] text-gray-500 leading-relaxed">
           Savings assumed to accrue linearly over 12 months. Intervention cost is applied upfront.
           {breakEvenMonth && breakEvenMonth <= 12
             ? ` Break-even achieved at month ${breakEvenMonth}.`

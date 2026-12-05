@@ -123,7 +123,7 @@ export default function PatientTrend() {
           )}
           {insights}
           {seesCosts && weekly && (
-            <p className="text-xs text-gray-400 italic">
+            <p className="text-xs text-gray-500 italic">
               Weekly scores are the calibrated discharge probability adjusted by the monitoring
               rules, so read this figure as directional rather than as a calibrated expected value.
             </p>

@@ -108,7 +108,7 @@ function DiagnosisCell({ row, highlight }) {
   const Line = ({ d, bold }) => (
     <div className="flex items-baseline gap-1.5">
       <span className={`truncate ${bold ? 'text-gray-700' : 'text-gray-500'}`} title={d.title}>
-        {d.title || <span className="text-gray-400">not coded</span>}
+        {d.title || <span className="text-gray-500">not coded</span>}
       </span>
       {d.group && highlight.includes(d.group) && (
         <span className="shrink-0 text-[10px] uppercase tracking-wide text-ns-navy bg-ns-navy/5 border border-ns-navy/15 rounded px-1 py-px">
@@ -122,7 +122,7 @@ function DiagnosisCell({ row, highlight }) {
     <div className="space-y-0.5">
       <Line d={principal} bold />
       {principal.code && (
-        <div className="text-xs text-gray-400">ICD {principal.code}</div>
+        <div className="text-xs text-gray-500">ICD {principal.code}</div>
       )}
 
       {shown.map((d, i) => <Line key={`${d.title}-${i}`} d={d} />)}
@@ -138,7 +138,7 @@ function DiagnosisCell({ row, highlight }) {
       )}
 
       {open && notCoded > 0 && (
-        <div className="text-[11px] text-gray-400">
+        <div className="text-[11px] text-gray-500">
           {notCoded} further {notCoded === 1 ? 'diagnosis' : 'diagnoses'} coded for this stay, not in the extract
         </div>
       )}
@@ -174,7 +174,7 @@ function DeltaCell({ delta }) {
       </span>
     );
   }
-  return <span className="text-sm font-medium text-gray-400">{rounded.toFixed(1)}</span>;
+  return <span className="text-sm font-medium text-gray-500">{rounded.toFixed(1)}</span>;
 }
 
 // ---------------------------------------------------------------------------
@@ -189,7 +189,7 @@ function CareTeamCell({ row }) {
       <div className={row.doctor ? 'text-gray-700' : 'text-risk-high'}>
         {row.doctor ? row.doctor.name : 'No doctor'}
       </div>
-      <div className="text-xs text-gray-400">
+      <div className="text-xs text-gray-500">
         {nurses.length ? nurses.map((n) => n.name).join(', ') : 'No nurse'}
       </div>
     </div>
@@ -481,7 +481,7 @@ export default function PatientWorklist({ onSelectPatient, refreshKey = 0 }) {
                 <div className="mt-1 text-xs text-gray-600">{row.primary_driver_label}</div>
               )}
               <div className="mt-2"><CareTeamCell row={row} /></div>
-              <div className="mt-1 text-xs text-gray-400">
+              <div className="mt-1 text-xs text-gray-500">
                 Discharged {row.discharge_date}{row.insurer ? ` · ${row.insurer.name}` : ''}{row.member_id ? ` · ${row.member_id}` : ''}
               </div>
             </button>

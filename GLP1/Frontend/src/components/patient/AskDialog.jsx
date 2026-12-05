@@ -44,7 +44,7 @@ export default function AskDialog({ reasons, caseManager, patientIdx, onClose, o
               {caseManager ? `${caseManager} will see this.` : 'Your hospital’s case managers will see this.'}
             </p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="text-gray-400 hover:text-gray-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} aria-label="Close" className="text-gray-500 hover:text-gray-600"><X size={18} /></button>
         </div>
         <div className="px-5 py-4 space-y-4">
           <fieldset className="space-y-1.5">
@@ -63,7 +63,7 @@ export default function AskDialog({ reasons, caseManager, patientIdx, onClose, o
           </fieldset>
           <label className="block">
             <span className="text-sm font-medium text-gray-700">
-              Anything you’d like them to know {reason === 'other' ? '' : <span className="font-normal text-gray-400">(optional)</span>}
+              Anything you’d like them to know {reason === 'other' ? '' : <span className="font-normal text-gray-500">(optional)</span>}
             </span>
             <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={3}
               placeholder="For example, the best time to call you"

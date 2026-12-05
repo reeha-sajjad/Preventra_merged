@@ -106,7 +106,7 @@ export default function ReboundRiskPanel() {
         {/* Trajectory chart */}
         <div>
           {loading ? <SkeletonChart h={320} /> : <ReboundTrajectoryChart trajectoryByCluster={trajectory} scenario={scenario} height={320} />}
-          <div className="text-[11px] text-gray-400 mt-2 leading-relaxed">
+          <div className="text-[11px] text-gray-500 mt-2 leading-relaxed">
             One line per cluster. Reference lines mark the ADA T2D threshold (6.5) and the "uncontrolled" cutoff (8.0).
             The scenario toggle re-projects every patient at the selected dropout day.
           </div>
@@ -145,11 +145,11 @@ export default function ReboundRiskPanel() {
 
                   <div className="mt-3 grid grid-cols-1 gap-1.5 text-[11px]">
                     <div className="flex justify-between">
-                      <span className="text-gray-400">New T2D @ 12mo</span>
+                      <span className="text-gray-500">New T2D @ 12mo</span>
                       <span className="font-mono font-semibold">{fmtPct(p_t2d)}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-gray-400">Uncontrolled @ 12mo</span>
+                      <span className="text-gray-500">Uncontrolled @ 12mo</span>
                       <span className="font-mono font-semibold">{fmtPct(p_unc)}</span>
                     </div>
                   </div>

@@ -122,7 +122,7 @@ export default function PatientDetailPanel({ patientId, onClose, onChanged }) {
             className="ml-auto mr-2 inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-1.5 text-sm font-semibold text-ns-navy hover:bg-gray-50">
             Open full page <ExternalLink size={14} />
           </Link>
-          <button onClick={handleClose} className="p-2 -mr-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-full transition-colors">
+          <button onClick={handleClose} className="p-2 -mr-2 text-gray-500 hover:text-gray-600 hover:bg-gray-100 rounded-full transition-colors">
             <X size={20} />
           </button>
         </div>

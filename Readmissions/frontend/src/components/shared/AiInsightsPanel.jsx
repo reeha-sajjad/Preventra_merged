@@ -25,7 +25,7 @@ function CostTable({ title, items, total }) {
           {items.map((line) => (
             <tr key={line.item} className="border-b border-gray-100">
               <td className="py-1.5 pr-3 text-gray-700">{line.item}</td>
-              <td className="py-1.5 pr-3 text-gray-400">{line.basis}</td>
+              <td className="py-1.5 pr-3 text-gray-500">{line.basis}</td>
               <td className="py-1.5 text-right text-gray-800 whitespace-nowrap">{formatUsd(line.amount)}</td>
             </tr>
           ))}
@@ -180,14 +180,14 @@ export default function AiInsightsPanel({ patientId, riskScore, riskBand, driver
                   Number(insights.net_roi_usd) < 0 ? 'text-risk-high' : 'text-ns-navy'}`}>
                   {formatUsd(insights.net_roi_usd)}
                   {insights.roi_ratio != null && (
-                    <span className="text-xs font-medium text-gray-400 ml-1">({insights.roi_ratio}x)</span>
+                    <span className="text-xs font-medium text-gray-500 ml-1">({insights.roi_ratio}x)</span>
                   )}
                 </div>
               </div>
             </div>
 
             {insights.break_even_risk_pct != null && (
-              <p className="text-xs text-gray-400 mt-2">
+              <p className="text-xs text-gray-500 mt-2">
                 Break-even for this programme is a{' '}
                 <span className="font-semibold text-gray-500">{insights.break_even_risk_pct}%</span>{' '}
                 readmission risk. Below that, delivering the intervention costs more than the

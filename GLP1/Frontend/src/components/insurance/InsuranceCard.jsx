@@ -34,7 +34,7 @@ export default function InsuranceCard({ patientIdx, compact = false, className =
   const body = (
     <>
       {!data.insurer ? (
-        <p className="text-sm text-gray-400">No insurer on file.</p>
+        <p className="text-sm text-gray-500">No insurer on file.</p>
       ) : editing ? (
         <form onSubmit={save} className="space-y-2">
           <label className="block text-sm text-gray-700">{data.insurer.name} member ID
@@ -55,7 +55,7 @@ export default function InsuranceCard({ patientIdx, compact = false, className =
       ) : (
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
           <span className="text-sm text-gray-800">{data.insurer.name}</span>
-          <span className={`font-mono text-sm ${data.member_id ? 'text-gray-900 font-semibold' : 'text-gray-400'}`}>
+          <span className={`font-mono text-sm ${data.member_id ? 'text-gray-900 font-semibold' : 'text-gray-500'}`}>
             {data.member_id || 'No member ID yet'}
           </span>
           {data.can_edit && (

@@ -195,7 +195,7 @@ export default function UserManagement({ authBaseUrl, getToken, me }) {
                                                                      { method: 'POST', body: { app, patient } }))} />
               ))}
               {!users.length && (
-                <tr><td colSpan={isSuper ? 7 : 5} className="py-6 text-center text-gray-400">No accounts match.</td></tr>
+                <tr><td colSpan={isSuper ? 7 : 5} className="py-6 text-center text-gray-500">No accounts match.</td></tr>
               )}
             </tbody>
           </table>
@@ -329,7 +329,7 @@ function EmergencyReview({ request, isSuper, hospitals, hospitalName }) {
               </tr>
             ))}
             {data && !data.items.length && (
-              <tr><td colSpan={isSuper ? 7 : 6} className="py-6 text-center text-gray-400">
+              <tr><td colSpan={isSuper ? 7 : 6} className="py-6 text-center text-gray-500">
                 {status === 'to_review' ? 'Nothing to review.' : 'No emergency access yet.'}
               </td></tr>
             )}
@@ -411,7 +411,7 @@ function AccessLog({ request, isSuper, hospitals, hospitalName }) {
               </tr>
             ))}
             {entries && !entries.length && (
-              <tr><td colSpan={isSuper ? 6 : 5} className="py-6 text-center text-gray-400">Nobody has opened a patient&apos;s details yet.</td></tr>
+              <tr><td colSpan={isSuper ? 6 : 5} className="py-6 text-center text-gray-500">Nobody has opened a patient&apos;s details yet.</td></tr>
             )}
           </tbody>
         </table>
@@ -493,7 +493,7 @@ function UserRow({ user, me, myId, isSuper, assignable, hospitals, insurers, pha
             </select>
           ) : isSignup(user) && user.requested_hospital_id ? (
             <span className="text-amber-700">{hospitalName(user.requested_hospital_id)} (requested)</span>
-          ) : user.hospital_id ? hospitalName(user.hospital_id) : <span className="text-gray-400">—</span>}
+          ) : user.hospital_id ? hospitalName(user.hospital_id) : <span className="text-gray-500">—</span>}
         </td>
         <td className="py-2 pr-3">
           {editable && role === 'insurer' ? (
@@ -514,7 +514,7 @@ function UserRow({ user, me, myId, isSuper, assignable, hospitals, insurers, pha
             // on their patient record (looked up live by the auth service).
             ? (insurers.find((i) => i.id === (user.insurer_id || user.patient_insurer_id))?.name
                || user.insurer_id || user.patient_insurer_id)
-            : <span className="text-gray-400">—</span>}
+            : <span className="text-gray-500">—</span>}
         </td>
       </>)}
       <td className="py-2 pr-3">
@@ -600,7 +600,7 @@ function OrgPanel({ title, items, busy, onCreate }) {
         <button className={button} disabled={busy || !name.trim()}>Add</button>
       </form>
       <ul className="max-h-40 space-y-1 overflow-y-auto text-sm text-gray-700">
-        {items.map((o) => <li key={o.id}>{o.name} <span className="text-xs text-gray-400">{o.id}</span></li>)}
+        {items.map((o) => <li key={o.id}>{o.name} <span className="text-xs text-gray-500">{o.id}</span></li>)}
       </ul>
     </div>
   );

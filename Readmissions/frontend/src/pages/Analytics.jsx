@@ -215,7 +215,7 @@ export default function Analytics() {
               <span className="text-sm font-medium text-gray-500 mb-1.5">Precision</span>
               <div className="text-3xl font-bold text-gray-900">{metrics.precision.toFixed(3)}</div>
               {metrics.prevalence && (
-                <span className="text-[11px] text-gray-400 mt-1 leading-snug">
+                <span className="text-[11px] text-gray-500 mt-1 leading-snug">
                   against a {(metrics.prevalence * 100).toFixed(1)}% base rate
                 </span>
               )}

@@ -63,7 +63,7 @@ export default function CaretakersCard({ patientId = null }) {
                 </div>
               </div>
               <button type="button" onClick={() => remove(c)} aria-label={`Remove ${c.name}`}
-                className="text-gray-400 hover:text-gray-700"><X size={16} /></button>
+                className="text-gray-500 hover:text-gray-700"><X size={16} /></button>
             </li>
           ))}
         </ul>

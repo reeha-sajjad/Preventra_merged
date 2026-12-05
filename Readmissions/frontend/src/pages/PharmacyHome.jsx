@@ -44,7 +44,7 @@ export default function PharmacyHome() {
   if (error && !data) {
     return <div className="p-6"><div className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-700">{error}</div></div>;
   }
-  if (!data) return <div className="flex justify-center p-16 text-gray-400"><Loader2 className="animate-spin" /></div>;
+  if (!data) return <div className="flex justify-center p-16 text-gray-500"><Loader2 className="animate-spin" /></div>;
 
   const { stats } = data;
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
@@ -87,7 +87,7 @@ export default function PharmacyHome() {
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-5 py-4">
           <h2 className="text-base font-semibold text-gray-800">
             {view === 'high' ? 'High readmission risk' : view === 'missed' ? 'Missed last refill' : 'All patients'}
-            <span className="ml-2 text-xs font-normal text-gray-400">{shown.length.toLocaleString()}</span>
+            <span className="ml-2 text-xs font-normal text-gray-500">{shown.length.toLocaleString()}</span>
           </h2>
           <label className="relative w-full sm:w-56">
             <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -122,7 +122,7 @@ export default function PharmacyHome() {
                       {refill ? <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${refill.pill}`}>{refill.label}</span>
                         : <span className="text-xs text-gray-300">—</span>}
                     </td>
-                    <td className={`px-5 py-3 font-mono text-sm ${p.missed_recent ? 'font-semibold text-risk-high' : 'text-gray-400'}`}>{p.missed_recent}</td>
+                    <td className={`px-5 py-3 font-mono text-sm ${p.missed_recent ? 'font-semibold text-risk-high' : 'text-gray-500'}`}>{p.missed_recent}</td>
                     <td className="px-5 py-3 text-xs text-gray-500">{p.hospital || '—'}</td>
                     <td className="whitespace-nowrap px-5 py-3 text-xs text-gray-500">{p.discharge_date || '—'}</td>
                     <td className="px-5 py-3">{p.open_followup ? <ReportStatus f={p.open_followup} />
@@ -144,7 +144,7 @@ export default function PharmacyHome() {
               })}
             </tbody>
           </table>
-          {!rows.length && <div className="p-8 text-center text-sm text-gray-400">No patients match.</div>}
+          {!rows.length && <div className="p-8 text-center text-sm text-gray-500">No patients match.</div>}
         </div>
         {pages > 1 && (
           <div className="flex items-center justify-between border-t border-gray-100 px-5 py-3 text-xs text-gray-500">
@@ -165,7 +165,7 @@ export default function PharmacyHome() {
           <p className="mt-0.5 text-xs text-gray-500">Open ones, and those finished in the last 30 days.</p>
         </div>
         {data.reports.length === 0 ? (
-          <div className="p-8 text-center text-sm text-gray-400">
+          <div className="p-8 text-center text-sm text-gray-500">
             Nothing reported yet. Use &ldquo;Report a problem&rdquo; when a patient misses a pickup or can&rsquo;t get their refill.
           </div>
         ) : (
@@ -177,7 +177,7 @@ export default function PharmacyHome() {
                   <span className="w-28 font-mono text-xs font-semibold text-gray-700">{r.patient_id}</span>
                   <span className="min-w-[180px] flex-1 text-sm text-gray-700">
                     {r.reports.map((x) => x.problem_label).join(' · ')}
-                    <span className="text-xs text-gray-400"> · {ago(r.reports[r.reports.length - 1]?.at || r.requested_at)}</span>
+                    <span className="text-xs text-gray-500"> · {ago(r.reports[r.reports.length - 1]?.at || r.requested_at)}</span>
                   </span>
                   <ReportStatus f={r} />
                   <ChevronRight size={15} className="text-gray-300 group-hover:text-gray-500" />

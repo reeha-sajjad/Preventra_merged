@@ -48,16 +48,16 @@ export default function ReportDialog({ patient, problems, onClose, onDone }) {
         <div className="flex items-start justify-between px-5 py-4 border-b border-gray-100">
           <div>
             <h2 className="text-base font-semibold text-gray-800">Report a refill problem</h2>
-            <p className="text-xs text-gray-400 mt-0.5">
+            <p className="text-xs text-gray-500 mt-0.5">
               Patient #{patient.patient_idx}
               {patient.case_manager ? ` · goes to ${patient.case_manager}, their case manager` : ' · goes to the hospital’s case managers'}
             </p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="text-gray-400 hover:text-gray-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} aria-label="Close" className="text-gray-500 hover:text-gray-600"><X size={18} /></button>
         </div>
         <div className="px-5 py-4 space-y-4">
           <fieldset className="grid gap-2 sm:grid-cols-2">
-            <legend className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2">What happened</legend>
+            <legend className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-2">What happened</legend>
             {problems.map((p) => {
               const Icon = ICONS[p.key] || MessageSquare;
               const on = problem === p.key;
@@ -77,14 +77,14 @@ export default function ReportDialog({ patient, problems, onClose, onDone }) {
             Urgent - the patient is out of medicine or close to it
           </label>
           <label className="block">
-            <span className="text-xs font-semibold uppercase tracking-wider text-gray-400">
+            <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">
               Note {problem === 'other' ? '(required)' : '(optional)'}
             </span>
             <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={2}
               placeholder="e.g. Didn't collect on Monday, phone went to voicemail"
               className="mt-1.5 w-full text-sm rounded-lg border border-gray-200 px-3 py-2 focus:outline-none focus:ring-1 focus:ring-blue-400" />
           </label>
-          <p className="text-[11px] text-gray-400">
+          <p className="text-[11px] text-gray-500">
             The case manager contacts the patient and arranges what&rsquo;s needed. You&rsquo;ll see here when someone
             is on it and when it&rsquo;s done.
           </p>

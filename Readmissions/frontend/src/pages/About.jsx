@@ -59,16 +59,16 @@ export default function About() {
         <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-8">
           <div className="space-y-4">
             <div>
-              <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-1">Architecture</h3>
+              <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-1">Architecture</h3>
               <p className="text-gray-900 font-medium text-lg">
                 {card?.architecture || 'Loading…'}
               </p>
               {card?.trained_at && (
-                <p className="text-xs text-gray-400 mt-1">Trained {card.trained_at}</p>
+                <p className="text-xs text-gray-500 mt-1">Trained {card.trained_at}</p>
               )}
             </div>
             <div>
-              <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-1">Target Label</h3>
+              <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-1">Target Label</h3>
               <div className="flex items-center space-x-2">
                 <span className="px-3 py-1 bg-yellow-100 text-yellow-800 text-sm font-bold rounded">30-Day Readmission</span>
               </div>
@@ -76,7 +76,7 @@ export default function About() {
           </div>
           <div className="space-y-4">
             <div>
-              <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-1">Training Dataset</h3>
+              <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-1">Training Dataset</h3>
               <p className="text-gray-900">
                 {card?.dataset || 'Loading…'}
                 {card?.cohort?.index_stays && (
@@ -92,7 +92,7 @@ export default function About() {
             </div>
             {card?.auc_roc && (
               <div>
-                <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-1">Measured Performance</h3>
+                <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-1">Measured Performance</h3>
                 <p className="text-gray-900">
                   AUC-ROC <strong>{card.auc_roc.toFixed(4)}</strong>, recall{' '}
                   <strong>{card.recall.toFixed(3)}</strong> at a{' '}

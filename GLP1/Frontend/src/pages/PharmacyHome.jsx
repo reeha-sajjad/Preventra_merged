@@ -63,7 +63,7 @@ export default function PharmacyHome() {
             <h1 className="text-xl font-semibold text-primary-dark flex items-center gap-2" style={{ fontFamily: 'var(--p-font-display)' }}>
               <Pill size={17} className="text-gray-400" /> {data.pharmacy?.name || 'Your pharmacy'}
             </h1>
-            <p className="text-xs text-gray-400 mt-0.5">
+            <p className="text-xs text-gray-500 mt-0.5">
               Patients on GLP-1 therapy who fill here, in any hospital. Diagnoses and notes stay with their care team.
             </p>
           </div>
@@ -92,7 +92,7 @@ export default function PharmacyHome() {
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-gray-100">
           <h2 className="text-base font-semibold text-gray-800" style={{ fontFamily: 'var(--p-font-display)' }}>
             {view === 'critical' ? 'Critical risk' : view === 'low_refill' ? 'Low refill reliability' : 'All patients'}
-            <span className="ml-2 text-xs font-normal text-gray-400">{shown.length.toLocaleString()}</span>
+            <span className="ml-2 text-xs font-normal text-gray-500">{shown.length.toLocaleString()}</span>
           </h2>
           <label className="relative w-full sm:w-56">
             <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
@@ -146,7 +146,7 @@ export default function PharmacyHome() {
               ))}
             </tbody>
           </table>
-          {!rows.length && <div className="p-8 text-center text-sm text-gray-400">No patients match.</div>}
+          {!rows.length && <div className="p-8 text-center text-sm text-gray-500">No patients match.</div>}
         </div>
         {pages > 1 && (
           <div className="flex items-center justify-between px-5 py-3 border-t border-gray-100 text-xs text-gray-500">
@@ -164,10 +164,10 @@ export default function PharmacyHome() {
       <div className="card overflow-hidden" style={{ padding: 0 }}>
         <div className="px-5 py-4 border-b border-gray-100">
           <h2 className="text-base font-semibold text-gray-800" style={{ fontFamily: 'var(--p-font-display)' }}>Your reports</h2>
-          <p className="text-xs text-gray-400 mt-0.5">Open ones, and those finished in the last 30 days.</p>
+          <p className="text-xs text-gray-500 mt-0.5">Open ones, and those finished in the last 30 days.</p>
         </div>
         {data.reports.length === 0 ? (
-          <div className="p-8 text-center text-sm text-gray-400">
+          <div className="p-8 text-center text-sm text-gray-500">
             Nothing reported yet. Use &ldquo;Report a problem&rdquo; when a patient misses a pickup or can&rsquo;t get their refill.
           </div>
         ) : (
@@ -179,7 +179,7 @@ export default function PharmacyHome() {
                   <span className="font-mono text-xs font-semibold text-gray-700 w-14">#{r.patient_idx}</span>
                   <span className="flex-1 min-w-[180px] text-sm text-gray-700">
                     {r.reports.map((x) => x.problem_label).join(' · ')}
-                    <span className="text-xs text-gray-400"> · {ago(r.reports[r.reports.length - 1]?.at || r.requested_at)}</span>
+                    <span className="text-xs text-gray-500"> · {ago(r.reports[r.reports.length - 1]?.at || r.requested_at)}</span>
                   </span>
                   <ReportStatus f={r} />
                   <ChevronRight size={15} className="text-gray-300 group-hover:text-gray-500" />
@@ -201,11 +201,11 @@ export default function PharmacyHome() {
 function Tile({ icon: Icon, label, value, sub, color, active, onClick }) {
   const body = (
     <>
-      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-gray-400 min-w-0">
+      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-gray-500 min-w-0">
         <Icon size={12} style={{ color }} className="flex-shrink-0" /> <span className="leading-tight">{label}</span>
       </div>
       <div className="font-display text-2xl font-semibold text-gray-800 mt-1 leading-none">{value.toLocaleString()}</div>
-      {sub && <div className="text-[11px] text-gray-400 mt-1">{sub}</div>}
+      {sub && <div className="text-[11px] text-gray-500 mt-1">{sub}</div>}
     </>
   );
   return onClick

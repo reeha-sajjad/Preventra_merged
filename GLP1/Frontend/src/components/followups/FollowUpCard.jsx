@@ -65,7 +65,7 @@ export default function FollowUpCard({ patientIdx }) {
           </div>
           <div>
             <h2 className="text-base font-semibold text-gray-800" style={{ fontFamily: 'var(--p-font-display)' }}>Follow-up</h2>
-            <p className="text-xs text-gray-400">
+            <p className="text-xs text-gray-500">
               {isCareTeam ? 'Ask a case manager to contact this patient and book them in.'
                 : 'Requests from this patient’s doctors and nurses.'}
             </p>
@@ -102,7 +102,7 @@ export default function FollowUpCard({ patientIdx }) {
             <ul className="mt-3 space-y-1.5 border-t border-gray-100 pt-3">
               {active.notes.map((n, i) => (
                 <li key={i} className="text-xs text-gray-600">
-                  <b className="text-gray-700">{n.by.name}</b> <span className="text-gray-400">· {ago(n.at)}</span><br />{n.text}
+                  <b className="text-gray-700">{n.by.name}</b> <span className="text-gray-500">· {ago(n.at)}</span><br />{n.text}
                 </li>
               ))}
             </ul>
@@ -142,7 +142,7 @@ export default function FollowUpCard({ patientIdx }) {
       {!active && recent && (
         <div className="rounded-xl border border-gray-100 px-4 py-3 mb-3 text-sm text-gray-600">
           <div className="flex flex-wrap items-center gap-2"><StatusPill f={recent} />
-            <span className="text-xs text-gray-400">by {recent.done_by?.name} · {ago(recent.done_at)}</span></div>
+            <span className="text-xs text-gray-500">by {recent.done_by?.name} · {ago(recent.done_at)}</span></div>
           {recent.outcome_note && <p className="mt-1.5">&ldquo;{recent.outcome_note}&rdquo;</p>}
         </div>
       )}
@@ -158,7 +158,7 @@ export default function FollowUpCard({ patientIdx }) {
       {form && (
         <form onSubmit={send} className="rounded-xl border border-gray-200 p-4 space-y-3">
           <div>
-            <div className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1.5">How soon</div>
+            <div className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-1.5">How soon</div>
             <div className="inline-flex rounded-lg border border-gray-200 p-0.5" role="radiogroup" aria-label="How soon">
               {[['urgent', 'Urgent · within days'], ['routine', 'Routine · within weeks']].map(([k, label]) => (
                 <button key={k} type="button" role="radio" aria-checked={form.urgency === k}
@@ -188,13 +188,13 @@ export default function FollowUpCard({ patientIdx }) {
             </div>
           )}
           <label className="block">
-            <span className="text-xs font-semibold uppercase tracking-wider text-gray-400">Note (optional)</span>
+            <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Note (optional)</span>
             <textarea value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} rows={2} maxLength={500}
               placeholder="e.g. check side effects, consider a weekly drug"
               className="mt-1.5 w-full text-sm rounded-lg border border-gray-200 px-3 py-2 focus:outline-none focus:ring-1 focus:ring-blue-400" />
           </label>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] text-gray-400">Goes to your hospital&rsquo;s case managers.</span>
+            <span className="text-[11px] text-gray-500">Goes to your hospital&rsquo;s case managers.</span>
             <div className="flex gap-2">
               <button type="button" onClick={() => setForm(null)}
                 className="text-sm px-3 py-2 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50">Cancel</button>
@@ -208,7 +208,7 @@ export default function FollowUpCard({ patientIdx }) {
         </form>
       )}
       {data && !active && !isCareTeam && !recent && (
-        <p className="text-sm text-gray-400">No follow-up has been requested for this patient.</p>
+        <p className="text-sm text-gray-500">No follow-up has been requested for this patient.</p>
       )}
 
       {error && <p className="mt-3 rounded-md px-3 py-2 text-sm" style={{ background: '#FFEBEE', color: '#C62828' }}>{error}</p>}

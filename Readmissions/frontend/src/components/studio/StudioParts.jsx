@@ -211,7 +211,7 @@ export function ImportanceBars({ items }) {
           <span className="w-14 text-right tabular-nums text-gray-500">{fmt(i.importance, 3)}</span>
         </div>
       ))}
-      <p className="pt-1 text-[11px] text-gray-400">
+      <p className="pt-1 text-[11px] text-gray-500">
         Drop in test AUROC when the feature is shuffled. Higher means the model relies on it more.
       </p>
     </div>

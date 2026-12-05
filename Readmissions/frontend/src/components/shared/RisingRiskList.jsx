@@ -28,11 +28,11 @@ export function RisingRiskRow({ item, onOpen, compact = false }) {
             <span className={`font-semibold ${urgent ? 'text-risk-high' : 'text-risk-medium'}`}>
               {item.risk_score.toFixed(1)}% ({item.risk_band})
             </span>
-            <span className="text-xs text-gray-400"> · week {item.week_number}</span>
+            <span className="text-xs text-gray-500"> · week {item.week_number}</span>
           </p>
           <p className="text-xs text-gray-500 mt-0.5">{item.reasons.join(' · ')}</p>
           {!compact && item.primary_diagnosis && (
-            <p className="text-xs text-gray-400 mt-0.5 truncate">{item.primary_diagnosis}</p>
+            <p className="text-xs text-gray-500 mt-0.5 truncate">{item.primary_diagnosis}</p>
           )}
         </div>
       </div>

@@ -64,7 +64,7 @@ export default function CaseManagerHome() {
               <Building2 size={17} className="text-gray-400" />
               {data.hospital?.name || 'Your hospital'}
             </h2>
-            <p className="text-xs text-gray-400 mt-0.5">
+            <p className="text-xs text-gray-500 mt-0.5">
               {showingMine
                 ? `Your caseload: the ${caseload.toLocaleString()} patients you are the case manager of, and what needs doing today`
                 : 'GLP-1 therapy across your hospital, and what needs doing today'}
@@ -114,9 +114,9 @@ export default function CaseManagerHome() {
             <Tile icon={Hourglass} label="Overdue" value={f.overdue} color="#B45309" to="/follow-ups" sub="open over 7 days" />
           </div>
           <div className="mt-4">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1.5">Next to pick up</div>
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-500 mb-1.5">Next to pick up</div>
             {f.next.length === 0 ? (
-              <p className="text-sm text-gray-400 py-3">Nothing waiting. New requests appear here and in your bell.</p>
+              <p className="text-sm text-gray-500 py-3">Nothing waiting. New requests appear here and in your bell.</p>
             ) : (
               <ul className="divide-y divide-gray-100 -mx-1">
                 {f.next.map((r) => (
@@ -187,7 +187,7 @@ export default function CaseManagerHome() {
               <h2 className="text-base font-semibold text-gray-800" style={{ fontFamily: 'var(--p-font-display)' }}>
                 Critical risk, no follow-up
               </h2>
-              <p className="text-xs text-gray-400 mt-0.5 max-w-2xl">
+              <p className="text-xs text-gray-500 mt-0.5 max-w-2xl">
                 {unattended.total
                   ? `${unattended.total.toLocaleString()} patients at critical risk of stopping with no follow-up open or done in the last 30 days. Check with their doctor or nurse, or contact the patient.`
                   : 'Every critical-risk patient has a follow-up open or done in the last 30 days.'}
@@ -293,11 +293,11 @@ function answeredOn(iso) {
 function Tile({ icon: Icon, label, value, sub, color, to }) {
   const body = (
     <>
-      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-gray-400 min-w-0">
+      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-gray-500 min-w-0">
         <Icon size={12} style={{ color }} className="flex-shrink-0" /> <span className="leading-tight">{label}</span>
       </div>
       <div className="font-display text-2xl font-semibold text-gray-800 mt-1 leading-none">{value.toLocaleString()}</div>
-      {sub && <div className="text-[11px] text-gray-400 mt-1">{sub}</div>}
+      {sub && <div className="text-[11px] text-gray-500 mt-1">{sub}</div>}
     </>
   );
   return to
@@ -314,7 +314,7 @@ function Heading({ icon: Icon, title, sub, action }) {
         </div>
         <div>
           <h2 className="text-base font-semibold text-gray-800" style={{ fontFamily: 'var(--p-font-display)' }}>{title}</h2>
-          <p className="text-xs text-gray-400">{sub}</p>
+          <p className="text-xs text-gray-500">{sub}</p>
         </div>
       </div>
       {action}

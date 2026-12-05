@@ -128,7 +128,7 @@ export default function Staff() {
                   onClick={() => d.doctor_id && navigate(`/patients?doctor=${encodeURIComponent(d.doctor_id)}`)}>
                   <td className={td}>
                     <div className="font-medium text-gray-800">{d.name}</div>
-                    <div className="text-xs text-gray-400">{d.email}{!d.has_account && ' · no login yet'}</div>
+                    <div className="text-xs text-gray-500">{d.email}{!d.has_account && ' · no login yet'}</div>
                   </td>
                   <td className={td}>
                     {d.registered ? d.specialty : canRegister
@@ -137,8 +137,8 @@ export default function Staff() {
                   </td>
                   {showHospital && <td className={`${td} text-gray-500`}>{d.hospital_id || '—'}</td>}
                   <td className={`${td} font-semibold`}>{d.patients}</td>
-                  <td className={`${td} ${d.high_risk ? 'font-semibold text-risk-high' : 'text-gray-400'}`}>{d.high_risk}</td>
-                  <td className={`${td} ${d.open_alerts ? 'font-semibold text-risk-medium' : 'text-gray-400'}`}>{d.open_alerts}</td>
+                  <td className={`${td} ${d.high_risk ? 'font-semibold text-risk-high' : 'text-gray-500'}`}>{d.high_risk}</td>
+                  <td className={`${td} ${d.open_alerts ? 'font-semibold text-risk-medium' : 'text-gray-500'}`}>{d.open_alerts}</td>
                   <td className={`${td} text-gray-300`}>{d.doctor_id && <ChevronRight size={16} />}</td>
                 </tr>
               ))}
@@ -166,11 +166,11 @@ export default function Staff() {
                 <tr key={n.id} className={row} onClick={() => navigate(`/patients?nurse=${encodeURIComponent(n.id)}`)}>
                   <td className={td}>
                     <div className="font-medium text-gray-800">{n.name}</div>
-                    <div className="text-xs text-gray-400">{n.email}</div>
+                    <div className="text-xs text-gray-500">{n.email}</div>
                   </td>
                   {showHospital && <td className={`${td} text-gray-500`}>{n.hospital_id || '—'}</td>}
                   <td className={`${td} font-semibold`}>{n.patients}</td>
-                  <td className={`${td} ${n.high_risk ? 'font-semibold text-risk-high' : 'text-gray-400'}`}>{n.high_risk}</td>
+                  <td className={`${td} ${n.high_risk ? 'font-semibold text-risk-high' : 'text-gray-500'}`}>{n.high_risk}</td>
                   <td className={`${td} text-gray-300`}><ChevronRight size={16} /></td>
                 </tr>
               ))}

@@ -225,7 +225,7 @@ export default function PlanReview({ job, onConfirm, busy, error }) {
                         </span>
                       ) : (
                         <select value={roleOf(c)} onChange={(e) => setRoles({ ...roles, [c]: e.target.value })}
-                          className={`rounded-md border px-1.5 py-0.5 text-xs ${roleOf(c) === 'drop' ? 'border-gray-200 text-gray-400' : 'border-gray-300 text-gray-800'}`}>
+                          className={`rounded-md border px-1.5 py-0.5 text-xs ${roleOf(c) === 'drop' ? 'border-gray-200 text-gray-500' : 'border-gray-300 text-gray-800'}`}>
                           {Object.entries(ROLE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                         </select>
                       )}

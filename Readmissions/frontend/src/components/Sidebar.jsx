@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { LayoutDashboard, HeartPulse, BarChart, UserPlus, Info, Stethoscope, UsersRound, ClipboardList, X,
-         FlaskConical, Settings, CalendarClock, Pill, List, Target } from 'lucide-react';
+         FlaskConical, Settings, CalendarClock, Pill, List, Target, ChevronLeft, ChevronRight } from 'lucide-react';
 import { getFollowUpsWaiting, FOLLOWUPS_CHANGED } from '../api';
 import { readClaims } from '../api/auth';
 import { can, INSURER_ROLES, OVERVIEW_ROLES, STAFF_ROLES, CONSOLE_ROLES, STUDIO_ROLES, MY_PATIENTS_ROLES, FOLLOWUP_HANDLE_ROLES,
@@ -13,6 +13,9 @@ import AppSwitcher from './AppSwitcher';
 // item cannot be added to the desktop menu and forgotten on mobile.
 export default function Sidebar({ open = false, onClose = () => {} }) {
   const location = useLocation();
+  // Desktop only, as in GLP-1: the mobile drawer always opens full width.
+  const [collapsed, setCollapsed] = useState(false);
+  const isCollapsed = collapsed && !open;
 
   // Navigating closes the drawer. Without this the menu stays open on top of
   // the page the user just asked for.
@@ -88,18 +91,25 @@ export default function Sidebar({ open = false, onClose = () => {} }) {
         }`}
       />
 
+      {/* Shared chrome (styles/preventra-tokens.css): same width, brand block and links as GLP-1. */}
       <div
-        className={`fixed inset-y-0 left-0 z-50 flex h-full w-64 shrink-0 flex-col border-r border-gray-800 bg-ns-navy text-white transition-transform duration-200 ease-out md:static md:translate-x-0 ${
+        className={`p-sidebar fixed inset-y-0 left-0 z-50 flex h-full shrink-0 flex-col transition-transform duration-200 ease-out md:static md:translate-x-0 ${
           open ? 'translate-x-0' : '-translate-x-full'
         }`}
+        style={{ width: isCollapsed ? 'var(--p-sidebar-w-collapsed)' : 'var(--p-sidebar-w)' }}
       >
-        <div className="flex items-center justify-between border-b border-gray-700 p-6">
-          <div className="flex items-center space-x-2 text-xl font-bold">
+        <div className="p-brand justify-between">
+          <div className="flex min-w-0 items-center gap-2.5">
             {/* Shield only, not the full lockup: the logo stacks the mark above
                 the wordmark, which collapses into a smudge at this height. The
                 word is already set in text beside it. */}
-            <img src="/logo-mark.png" alt="" className="h-7 w-auto" />
-            <span>Preventra</span>
+            <img src="/logo-mark.png" alt="Preventra" />
+            {!isCollapsed && (
+              <div className="min-w-0">
+                <div className="p-brand-name">Preventra</div>
+                <div className="p-brand-app">Readmission Risk</div>
+              </div>
+            )}
           </div>
           <button
             onClick={onClose}
@@ -110,7 +120,7 @@ export default function Sidebar({ open = false, onClose = () => {} }) {
           </button>
         </div>
 
-        <nav className="flex-1 space-y-1 overflow-y-auto py-4">
+        <nav className="flex-1 space-y-0.5 overflow-y-auto px-2 py-3">
           {navItems.map((item) => (
             <NavLink
               key={item.path}
@@ -121,17 +131,12 @@ export default function Sidebar({ open = false, onClose = () => {} }) {
               // a navigation and would otherwise leave the drawer sitting open
               // over the page it just failed to change.
               onClick={onClose}
-              className={({ isActive }) =>
-                `flex items-center space-x-3 px-6 py-3 transition-colors ${
-                  isActive
-                    ? 'bg-gray-800 text-white border-r-4 border-risk-medium'
-                    : 'text-gray-300 hover:bg-gray-800 hover:text-white'
-                }`
-              }
+              title={isCollapsed ? item.name : undefined}
+              className={({ isActive }) => `p-nav-link ${isActive ? 'active' : ''}`}
             >
-              {item.icon}
-              <span className="flex-1">{item.name}</span>
-              {item.badge > 0 && (
+              {React.cloneElement(item.icon, { size: 17, className: 'shrink-0', 'aria-hidden': true })}
+              {!isCollapsed && <span className="flex-1 truncate">{item.name}</span>}
+              {!isCollapsed && item.badge > 0 && (
                 <span className="min-w-[20px] rounded-full bg-risk-high px-1.5 text-center text-xs font-bold leading-5 text-white"
                       aria-label={`${item.badge} waiting`}>
                   {item.badge > 99 ? '99+' : item.badge}
@@ -143,10 +148,22 @@ export default function Sidebar({ open = false, onClose = () => {} }) {
 
         {/* Renders nothing unless the portal handed over a token, so a direct
             visit still just sees the Care team footer. */}
-        <AppSwitcher onNavigate={onClose} />
+        {!isCollapsed && <AppSwitcher onNavigate={onClose} />}
 
-        <div className="border-t border-gray-700 p-4">
-          <div className="text-sm font-medium text-white">{ROLE_LABELS[role] || 'Care team'}</div>
+        {!isCollapsed && (
+          <div className="border-t border-white/10 px-4 py-3">
+            <div className="p-nav-section">Role</div>
+            <div className="mt-0.5 text-sm font-medium text-white/85">{ROLE_LABELS[role] || 'Care team'}</div>
+          </div>
+        )}
+
+        {/* Collapse toggle, desktop only (as in GLP-1). */}
+        <div className="hidden border-t border-white/10 p-2 md:block">
+          <button type="button" onClick={() => setCollapsed((c) => !c)} className="p-collapse-btn"
+                  aria-label={isCollapsed ? 'Expand menu' : 'Collapse menu'}>
+            {isCollapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
+            {!isCollapsed && <span>Collapse</span>}
+          </button>
         </div>
       </div>
     </>

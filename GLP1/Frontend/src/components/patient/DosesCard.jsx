@@ -22,12 +22,12 @@ export default function DosesCard({ patientIdx }) {
           <h2 className="text-base font-semibold text-gray-800 flex items-center gap-2" style={{ fontFamily: 'var(--p-font-display)' }}>
             <Syringe size={16} className="text-gray-400" /> Doses given
           </h2>
-          <p className="text-xs text-gray-400 mt-0.5">Logged by the patient’s caretaker, last 8 weeks.</p>
+          <p className="text-xs text-gray-500 mt-0.5">Logged by the patient’s caretaker, last 8 weeks.</p>
         </div>
         {data.expected_4_weeks && (
           <div className="text-right">
-            <div className="text-2xl font-semibold text-gray-800">{data.last_4_weeks} <span className="text-sm font-normal text-gray-400">of {data.expected_4_weeks}</span></div>
-            <div className="text-[11px] text-gray-400">expected in the last 4 weeks</div>
+            <div className="text-2xl font-semibold text-gray-800">{data.last_4_weeks} <span className="text-sm font-normal text-gray-500">of {data.expected_4_weeks}</span></div>
+            <div className="text-[11px] text-gray-500">expected in the last 4 weeks</div>
           </div>
         )}
       </div>

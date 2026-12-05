@@ -146,10 +146,14 @@ async def chat(
     delay = 1.0
     for attempt in range(2):
         try:
-            response = await client.aio.models.generate_content(
-                model=settings.gemini_model,
-                contents=contents,
-                config=config,
+            # A hung request used to hold the chat open for minutes; give up after llm_timeout_seconds.
+            response = await asyncio.wait_for(
+                client.aio.models.generate_content(
+                    model=settings.gemini_model,
+                    contents=contents,
+                    config=config,
+                ),
+                timeout=settings.llm_timeout_seconds,
             )
             model_content = None
             candidates = getattr(response, "candidates", None) or []

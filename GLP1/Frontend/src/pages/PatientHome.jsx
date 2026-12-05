@@ -310,7 +310,7 @@ function TeamRow({ icon: Icon, role, names, empty = 'Not assigned yet' }) {
       <Icon size={16} className="flex-shrink-0 mt-0.5 text-gray-400" />
       <div className="min-w-0">
         <div className="text-xs text-gray-500">{role}</div>
-        <div className={names.length ? 'text-gray-800' : 'text-gray-400'}>{names.length ? names.join(', ') : empty}</div>
+        <div className={names.length ? 'text-gray-800' : 'text-gray-500'}>{names.length ? names.join(', ') : empty}</div>
       </div>
     </li>
   );

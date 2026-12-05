@@ -61,7 +61,7 @@ export default function Staff() {
               <tr key={p.id} className="cursor-pointer" onClick={() => navigate(`/patients?${param}=${encodeURIComponent(p.id)}`)}>
                 <td>
                   <div className="text-sm font-medium text-gray-800">{p.name}</div>
-                  <div className="text-[11px] text-gray-400">{p.email}</div>
+                  <div className="text-[11px] text-gray-500">{p.email}</div>
                 </td>
                 {showHospital && <td className="text-xs text-gray-500">{p.hospital_name || p.hospital_id || '—'}</td>}
                 <td className="font-mono text-sm font-semibold text-gray-800">{p.patients}</td>
@@ -77,7 +77,7 @@ export default function Staff() {
           </tbody>
         </table>
         {!people.length && (
-          <div className="p-8 text-center text-sm text-gray-400">{query.trim() ? 'No one matches your search.' : 'None yet.'}</div>
+          <div className="p-8 text-center text-sm text-gray-500">{query.trim() ? 'No one matches your search.' : 'None yet.'}</div>
         )}
       </div>
     </div>
@@ -88,7 +88,7 @@ export default function Staff() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold text-primary-dark" style={{ fontFamily: 'var(--p-font-display)' }}>Staff</h1>
-          <p className="text-xs text-gray-400 mt-0.5">
+          <p className="text-xs text-gray-500 mt-0.5">
             {data.hospital ? data.hospital.name : 'All hospitals'} · click someone to see their patients
           </p>
         </div>
@@ -126,7 +126,7 @@ export default function Staff() {
             className="w-full text-sm rounded-lg border border-gray-200 bg-white pl-9 pr-9 py-2 focus:outline-none focus:ring-1 focus:ring-blue-400" />
           {query && (
             <button type="button" onClick={() => setQuery('')} aria-label="Clear search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-600">
               <X size={15} />
             </button>
           )}

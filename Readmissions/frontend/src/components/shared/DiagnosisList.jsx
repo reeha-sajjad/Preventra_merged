@@ -36,7 +36,7 @@ export default function DiagnosisList({ patient }) {
       <h3 className="text-lg font-semibold text-ns-navy mb-4 border-b pb-2 flex items-center justify-between">
         <span>Diagnoses</span>
         {coded > 0 && (
-          <span className="text-xs font-normal text-gray-400">
+          <span className="text-xs font-normal text-gray-500">
             {list.length} of {coded} coded
           </span>
         )}
@@ -47,13 +47,13 @@ export default function DiagnosisList({ patient }) {
           <div key={`${d.title}-${i}`} className="p-3.5 flex items-start gap-3">
             {/* Sequence position is real information: the principal diagnosis
                 is what the stay was coded as being for. */}
-            <span className="mt-0.5 shrink-0 text-[10px] font-semibold uppercase tracking-wide text-gray-400 w-14">
+            <span className="mt-0.5 shrink-0 text-[10px] font-semibold uppercase tracking-wide text-gray-500 w-14">
               {d.position === 'principal' ? 'Primary' : `Sec ${i}`}
             </span>
 
             <div className="min-w-0 flex-1">
               <div className="text-sm text-gray-800 leading-snug">
-                {d.title || <span className="text-gray-400 italic">not coded</span>}
+                {d.title || <span className="text-gray-500 italic">not coded</span>}
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5 mt-1">
@@ -79,7 +79,7 @@ export default function DiagnosisList({ patient }) {
           Monitored as <span className="font-semibold text-ns-navy">{patient.group_label}</span>
           {patient.group_evidence && <> — {patient.group_evidence}</>}
           {patient.group_confidence === 'moderate' && (
-            <span className="text-gray-400"> (matched on the diagnosis text, not a code)</span>
+            <span className="text-gray-500"> (matched on the diagnosis text, not a code)</span>
           )}
         </p>
       )}
@@ -87,7 +87,7 @@ export default function DiagnosisList({ patient }) {
       {/* Stated once, not badged on every row - and only when there is
           actually a secondary to qualify. */}
       {(hasSecondary || notCarried > 0) && (
-        <p className="text-xs text-gray-400 mt-1.5 leading-relaxed">
+        <p className="text-xs text-gray-500 mt-1.5 leading-relaxed">
           {hasSecondary && 'Secondary diagnoses are carried as text without their ICD codes.'}
           {notCarried > 0 && (
             <>{hasSecondary ? ' ' : ''}{notCarried} further{' '}

@@ -37,7 +37,7 @@ export default function MyPeople() {
   if (error && !data) {
     return <div className="p-6"><div className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-700">{error}</div></div>;
   }
-  if (!data) return <div className="flex justify-center p-16 text-gray-400"><Loader2 className="animate-spin" /></div>;
+  if (!data) return <div className="flex justify-center p-16 text-gray-500"><Loader2 className="animate-spin" /></div>;
 
   const stats = {
     people: people.length,
@@ -73,7 +73,7 @@ export default function MyPeople() {
         <div className="border-b border-gray-100 px-5 py-4">
           <h2 className="text-base font-semibold text-gray-800">
             {view === 'high' ? 'High readmission risk' : view === 'meds' ? 'Medicines to log' : view === 'refill' ? 'Refill problems' : 'Everyone'}
-            <span className="ml-2 text-xs font-normal text-gray-400">{shown.length}</span>
+            <span className="ml-2 text-xs font-normal text-gray-500">{shown.length}</span>
           </h2>
         </div>
         {people.length === 0 ? (
@@ -82,7 +82,7 @@ export default function MyPeople() {
             using the email you signed up with - or ask their hospital to, with their agreement.
           </p>
         ) : shown.length === 0 ? (
-          <p className="p-8 text-center text-sm text-gray-400">Nobody here right now.</p>
+          <p className="p-8 text-center text-sm text-gray-500">Nobody here right now.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
@@ -99,7 +99,7 @@ export default function MyPeople() {
                   <tr key={p.patient_id} className="cursor-pointer hover:bg-gray-50" onClick={() => openRecord(p.patient_id)}>
                     <td className="whitespace-nowrap px-5 py-3">
                       <div className="font-semibold text-gray-900">{p.name}</div>
-                      <div className="font-mono text-xs text-gray-400">{p.patient_id}</div>
+                      <div className="font-mono text-xs text-gray-500">{p.patient_id}</div>
                     </td>
                     <td className="whitespace-nowrap px-5 py-3">
                       <span className="mr-2 font-bold text-gray-900">{Number(p.risk_score).toFixed(1)}%</span>
@@ -109,7 +109,7 @@ export default function MyPeople() {
                     <td className="whitespace-nowrap px-5 py-3 text-xs text-gray-600">{p.discharged || '—'}</td>
                     <td className="whitespace-nowrap px-5 py-3 text-xs text-gray-600">
                       {p.logged_today ? <span className="font-semibold text-green-700">Today ✓</span>
-                        : p.last_given ? <>{ago(p.last_given.at)}<div className="text-gray-400">by {p.last_given.by}</div></>
+                        : p.last_given ? <>{ago(p.last_given.at)}<div className="text-gray-500">by {p.last_given.by}</div></>
                         : 'Not yet'}
                     </td>
                     <td className="px-5 py-3">

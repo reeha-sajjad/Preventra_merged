@@ -235,7 +235,7 @@ export default function AlertsBell() {
                   <p className="text-xs text-gray-500">Latest monitoring week: a red flag, a rise of 5+ points, or a move up a band.</p>
                 </div>
                 {unseen.length === 0 && (
-                  <p className="text-sm text-gray-400 italic px-4 py-4 text-center">
+                  <p className="text-sm text-gray-500 italic px-4 py-4 text-center">
                     {rising?.total ? 'All opened. They stay listed on the Patients page.' : 'None of your patients got worse this week.'}
                   </p>
                 )}
@@ -251,7 +251,7 @@ export default function AlertsBell() {
               </>
             )}
             {!staffAlerts && news.length === 0 && (
-              <p className="text-sm text-gray-400 italic px-4 py-6 text-center">
+              <p className="text-sm text-gray-500 italic px-4 py-6 text-center">
                 {isPatient ? 'Nothing new. Reminders about your medicines and appointments show here.'
                   : 'Nothing new about the people you care for.'}
               </p>
@@ -262,7 +262,7 @@ export default function AlertsBell() {
               </div>
             )}
             {staffAlerts && alerts.length === 0 && !watches && news.length === 0 && (
-              <p className="text-sm text-gray-400 italic px-4 py-6 text-center">No unacknowledged alerts.</p>
+              <p className="text-sm text-gray-500 italic px-4 py-6 text-center">No unacknowledged alerts.</p>
             )}
             {alerts.map((alert) => (
               <div key={alert.id} className="px-4 py-3 hover:bg-gray-50 transition-colors">
@@ -279,13 +279,13 @@ export default function AlertsBell() {
                         {parseFloat(alert.new_score).toFixed(1)}% ({alert.new_band})
                       </span>
                     </p>
-                    <p className="text-xs text-gray-400 mt-1">{alert.triggered_at}</p>
+                    <p className="text-xs text-gray-500 mt-1">{alert.triggered_at}</p>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleAcknowledge(alert.id)}
                     disabled={acknowledgingId === alert.id}
-                    className="shrink-0 p-1.5 text-gray-400 hover:text-green-600 hover:bg-green-50 rounded-full transition-colors disabled:opacity-50"
+                    className="shrink-0 p-1.5 text-gray-500 hover:text-green-600 hover:bg-green-50 rounded-full transition-colors disabled:opacity-50"
                     title="Acknowledge"
                   >
                     {acknowledgingId === alert.id ? (

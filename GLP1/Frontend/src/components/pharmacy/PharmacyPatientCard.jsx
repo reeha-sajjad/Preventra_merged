@@ -38,11 +38,11 @@ export default function PharmacyPatientCard({ summary }) {
       </div>
       <div className="grid gap-4 sm:grid-cols-3">
         <div>
-          <div className="text-[11px] text-gray-400 uppercase tracking-wider font-medium">GLP-1 drug</div>
+          <div className="text-[11px] text-gray-500 uppercase tracking-wider font-medium">GLP-1 drug</div>
           <div className="text-sm font-semibold text-gray-800 mt-0.5">{summary.drug || '—'}</div>
         </div>
         <div>
-          <div className="flex items-center gap-1.5 text-[11px] text-gray-400 uppercase tracking-wider font-medium">
+          <div className="flex items-center gap-1.5 text-[11px] text-gray-500 uppercase tracking-wider font-medium">
             <RefreshCw size={12} /> Refill reliability
           </div>
           <div className="text-sm font-semibold mt-0.5" style={{ color: refill?.[1] || '#A0AEC0' }}>
@@ -50,10 +50,10 @@ export default function PharmacyPatientCard({ summary }) {
           </div>
         </div>
         <div>
-          <div className="text-[11px] text-gray-400 uppercase tracking-wider font-medium">Follow-up</div>
+          <div className="text-[11px] text-gray-500 uppercase tracking-wider font-medium">Follow-up</div>
           <div className="mt-1">
             {!followup ? <span className="text-sm text-gray-300">Loading…</span>
-              : current ? <ReportStatus f={current} /> : <span className="text-sm text-gray-400">None open</span>}
+              : current ? <ReportStatus f={current} /> : <span className="text-sm text-gray-500">None open</span>}
           </div>
         </div>
       </div>

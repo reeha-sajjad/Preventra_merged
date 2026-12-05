@@ -73,9 +73,9 @@ export default function ModelLibrary({ models, onChanged, onRetrain }) {
                         <td className="pr-3 tabular-nums">{fmt(m.metrics?.brier)}</td>
                         <td className="pr-3 text-xs text-gray-600">
                           {m.data?.rows ? `${Number(m.data.rows).toLocaleString()} rows` : '—'}
-                          {m.data?.filename && <div className="truncate text-gray-400">{m.data.filename}</div>}
+                          {m.data?.filename && <div className="truncate text-gray-500">{m.data.filename}</div>}
                         </td>
-                        <td className="pr-3">{m.verdict ? <VerdictBadge verdict={m.verdict} /> : <span className="text-xs text-gray-400">—</span>}</td>
+                        <td className="pr-3">{m.verdict ? <VerdictBadge verdict={m.verdict} /> : <span className="text-xs text-gray-500">—</span>}</td>
                         <td className="py-2.5">
                           <div className="flex justify-end gap-1.5">
                             <IconButton title="View" onClick={() => view(m)} busy={busy === m.model_id}><Eye size={15} /></IconButton>

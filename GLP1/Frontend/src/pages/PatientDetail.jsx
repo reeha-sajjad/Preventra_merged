@@ -101,9 +101,9 @@ function StatItem({ label, value, sub, icon: Icon, iconColor }) {
         </div>
       )}
       <div>
-        <div className="text-[11px] text-gray-400 uppercase tracking-wider font-medium">{label}</div>
+        <div className="text-[11px] text-gray-500 uppercase tracking-wider font-medium">{label}</div>
         <div className="text-sm font-semibold text-gray-800 mt-0.5">{value}</div>
-        {sub && <div className="text-[11px] text-gray-400 mt-0.5">{sub}</div>}
+        {sub && <div className="text-[11px] text-gray-500 mt-0.5">{sub}</div>}
       </div>
     </div>
   );
@@ -133,7 +133,7 @@ function DriverCard({ rank, driver, direction, shap }) {
             </div>
           </div>
         </div>
-        <span className="text-xs font-mono font-semibold text-gray-400 flex-shrink-0 mt-1">
+        <span className="text-xs font-mono font-semibold text-gray-500 flex-shrink-0 mt-1">
           SHAP: {Math.abs(shap ?? 0).toFixed(3)}
         </span>
       </div>
@@ -157,7 +157,7 @@ export default function PatientDetail() {
 
   const backButton = !isPatient && (
     <button onClick={() => navigate(isCaretaker ? '/' : '/patients')}
-      className="flex items-center gap-2 text-sm text-gray-400 hover:text-gray-700 mb-4 transition-colors font-medium">
+      className="flex items-center gap-2 text-sm text-gray-500 hover:text-gray-700 mb-4 transition-colors font-medium">
       <ArrowLeft size={16} /> Back to {isCaretaker ? 'the people you care for' : isInsurer ? "members" : "patients"}
     </button>
   );
@@ -281,9 +281,9 @@ export default function PatientDetail() {
               <MemberLine team={patient} />
               <div className="flex items-center gap-3 mt-1">
                 <SegmentDot cluster={patient.cluster} size="sm" />
-                <span className="text-xs text-gray-400">·</span>
+                <span className="text-xs text-gray-500">·</span>
                 <span className="text-xs text-gray-500">{patient.RIDAGEYR} years old</span>
-                <span className="text-xs text-gray-400">·</span>
+                <span className="text-xs text-gray-500">·</span>
                 <span className="text-xs font-mono text-gray-500">{patient.assigned_molecule}</span>
               </div>
             </div>
@@ -311,7 +311,7 @@ export default function PatientDetail() {
                 {isDropout ? <AlertTriangle size={15} /> : <CheckCircle size={15} />}
                 {patient.prediction}
               </span>
-              <span className="text-[11px] text-gray-400 text-center">Model prediction</span>
+              <span className="text-[11px] text-gray-500 text-center">Model prediction</span>
             </div>
           </div>
         </div>
@@ -412,7 +412,7 @@ export default function PatientDetail() {
           <h2 className="text-base font-semibold text-gray-800 mb-2" style={{ fontFamily: 'var(--p-font-display)' }}>
             Top Dropout Drivers
           </h2>
-          <p className="text-xs text-gray-400 mb-5">
+          <p className="text-xs text-gray-500 mb-5">
             SHAP-based attribution for this patient's predicted dropout probability
           </p>
           <div className="flex flex-col flex-1 gap-3">
@@ -449,7 +449,7 @@ export default function PatientDetail() {
           <h2 className="text-base font-semibold text-gray-800 mb-2" style={{ fontFamily: 'var(--p-font-display)' }}>
             Segment Survival Curve
           </h2>
-          <p className="text-xs text-gray-400 mb-4">
+          <p className="text-xs text-gray-500 mb-4">
             Highlighted: <span style={{ color: segColor, fontWeight: 600 }}>
               {SEGMENT_LABELS[patient.cluster].split(' ').slice(0, 3).join(' ')}
             </span>

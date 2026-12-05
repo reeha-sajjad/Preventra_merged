@@ -79,12 +79,12 @@ export function EmergencyAccessDialog({ onClose }) {
               </p>
             </div>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="text-gray-400 hover:text-gray-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} aria-label="Close" className="text-gray-500 hover:text-gray-600"><X size={18} /></button>
         </div>
 
         <div className="px-5 py-4 space-y-4">
           <form onSubmit={lookup}>
-            <label htmlFor="ea-number" className="text-xs font-semibold uppercase tracking-wider text-gray-400">Patient number</label>
+            <label htmlFor="ea-number" className="text-xs font-semibold uppercase tracking-wider text-gray-500">Patient number</label>
             <div className="mt-1.5 flex gap-2">
               <input id="ea-number" value={number} inputMode="numeric" autoFocus
                 onChange={(e) => { setNumber(e.target.value); setFound(null); setError(null); }}
@@ -95,7 +95,7 @@ export function EmergencyAccessDialog({ onClose }) {
                 {busy && !found ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />} Find
               </button>
             </div>
-            <p className="text-[11px] text-gray-400 mt-1.5">The full number only. Nothing about the patient is shown until you give a reason.</p>
+            <p className="text-[11px] text-gray-500 mt-1.5">The full number only. Nothing about the patient is shown until you give a reason.</p>
           </form>
 
           {found?.status === 'on_your_list' && (
@@ -121,7 +121,7 @@ export function EmergencyAccessDialog({ onClose }) {
                 Patient <b className="font-mono">#{found.patient_idx}</b> is in your hospital but not on your care team.
               </p>
               <fieldset className="space-y-1.5">
-                <legend className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1.5">Reason</legend>
+                <legend className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-1.5">Reason</legend>
                 {found.reasons.map((r) => (
                   <label key={r.key} className="flex items-center gap-2.5 rounded-lg border px-3 py-2 cursor-pointer text-sm"
                     style={reason === r.key ? { borderColor: '#B91C1C', background: '#FFF5F5' } : { borderColor: '#E2E8F0' }}>
@@ -132,7 +132,7 @@ export function EmergencyAccessDialog({ onClose }) {
                 ))}
               </fieldset>
               <label className="block">
-                <span className="text-xs font-semibold uppercase tracking-wider text-gray-400">Why (required)</span>
+                <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Why (required)</span>
                 <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={500}
                   placeholder="e.g. Arrived in the ED unconscious, regular doctor off site"
                   className="mt-1.5 w-full text-sm rounded-lg border border-gray-200 px-3 py-2 focus:outline-none focus:ring-1 focus:ring-red-300" />

@@ -34,7 +34,7 @@ function SegmentCard({ seg, delay, showCost }) {
         <div className="flex items-start justify-between gap-2 mb-1">
           <div>
             <h3 className="text-sm font-semibold text-gray-800 leading-snug">{seg.segment}</h3>
-            <span className="text-xs text-gray-400">{seg.n.toLocaleString()} patients</span>
+            <span className="text-xs text-gray-500">{seg.n.toLocaleString()} patients</span>
           </div>
           <span
             className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap flex-shrink-0"
@@ -52,7 +52,7 @@ function SegmentCard({ seg, delay, showCost }) {
           <span className="text-2xl font-bold" style={{ color: barColor, fontFamily: 'var(--p-font-display)' }}>
             {seg.adherencePct}%
           </span>
-          <span className="text-xs text-gray-400 ml-1.5">adherent</span>
+          <span className="text-xs text-gray-500 ml-1.5">adherent</span>
         </div>
 
         {/* Progress bar */}
@@ -70,12 +70,12 @@ function SegmentCard({ seg, delay, showCost }) {
       {/* Stats */}
       <div className="px-4 py-3 space-y-2">
         <div className="flex items-center justify-between">
-          <span className="text-xs text-gray-400">Dropouts</span>
+          <span className="text-xs text-gray-500">Dropouts</span>
           <span className="text-sm font-semibold text-gray-700 font-mono">{seg.dropouts.toLocaleString()}</span>
         </div>
         {showCost && (
           <div className="flex items-center justify-between">
-            <span className="text-xs text-gray-400">$ at risk</span>
+            <span className="text-xs text-gray-500">$ at risk</span>
             <span className="text-sm font-semibold text-gray-700 font-mono">{fmt(seg.atRisk)}</span>
           </div>
         )}
@@ -93,11 +93,11 @@ function PopulationBar({ totalN, segmentCards }) {
           <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">
             Patient Population
           </span>
-          <span className="text-xs font-mono font-semibold text-gray-400">
+          <span className="text-xs font-mono font-semibold text-gray-500">
             — {totalN.toLocaleString()} total
           </span>
         </div>
-        <span className="hidden sm:block text-xs font-semibold uppercase tracking-wider text-gray-400">
+        <span className="hidden sm:block text-xs font-semibold uppercase tracking-wider text-gray-500">
           Share of Total
         </span>
       </div>
@@ -123,7 +123,7 @@ function PopulationBar({ totalN, segmentCards }) {
           <div
             key={i}
             style={{ width: `${seg.shareOfTotal * 100}%` }}
-            className="text-[11px] text-gray-400 font-mono overflow-hidden whitespace-nowrap"
+            className="text-[11px] text-gray-500 font-mono overflow-hidden whitespace-nowrap"
           >
             {Math.round(seg.shareOfTotal * 100)}%
           </div>
@@ -299,7 +299,7 @@ export default function ExecutiveSummary() {
             <h2 className="font-display text-base font-semibold text-gray-800" style={{ fontFamily: 'var(--p-font-display)' }}>
               Who's dropping out, and why
             </h2>
-            <p className="text-xs text-gray-400 mt-0.5">
+            <p className="text-xs text-gray-500 mt-0.5">
               Four behavior segments identified from {totalN.toLocaleString()} patients · click a segment to drill down
             </p>
           </div>

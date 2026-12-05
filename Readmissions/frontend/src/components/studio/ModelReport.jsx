@@ -56,7 +56,7 @@ export default function ModelReport({ evaluation, verdict, explanation, trainRep
         <Card title="ROC curve" icon={<Activity size={18} />}><RocChart points={m.roc_curve} auroc={m.auroc} /></Card>
         <Card title="Calibration" icon={<Scale size={18} />}>
           <CalibrationChart bins={m.calibration_bins} />
-          <p className="mt-1 text-[11px] text-gray-400">Dashed line = perfect calibration.</p>
+          <p className="mt-1 text-[11px] text-gray-500">Dashed line = perfect calibration.</p>
         </Card>
         <Card title="Score distribution" icon={<BarChart3 size={18} />}>
           <HistogramChart histogram={m.score_histogram} threshold={m.threshold} />
@@ -79,7 +79,7 @@ export default function ModelReport({ evaluation, verdict, explanation, trainRep
                   <td className="py-2 pr-2">
                     {c.name}
                     {c.kind !== 'baseline' && (
-                      <div className="text-[11px] text-gray-400">
+                      <div className="text-[11px] text-gray-500">
                         {c.kind === 'base' ? 'model being retrained' : 'currently active'}
                       </div>
                     )}
@@ -119,7 +119,7 @@ export default function ModelReport({ evaluation, verdict, explanation, trainRep
                     <tr key={`${s.column}-${s.level}`} className={low ? 'text-amber-800' : 'text-gray-700'}>
                       <td className="py-1.5">{s.column} = <b>{s.level}</b></td>
                       <td>{s.n.toLocaleString()}</td><td>{s.positives.toLocaleString()}</td>
-                      <td>{s.auroc != null ? fmt(s.auroc) : <span className="text-xs text-gray-400">too few to say</span>}</td>
+                      <td>{s.auroc != null ? fmt(s.auroc) : <span className="text-xs text-gray-500">too few to say</span>}</td>
                     </tr>
                   );
                 })}

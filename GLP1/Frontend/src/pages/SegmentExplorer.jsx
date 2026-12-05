@@ -130,7 +130,7 @@ export default function SegmentExplorer() {
               <div className="grid grid-cols-2 gap-2.5">
                 {METRIC_FIELDS.map(([label, fmt]) => (
                   <div key={label} className="rounded-lg p-3" style={{ background: '#F7FAFC' }}>
-                    <div className="text-[10px] text-gray-400 uppercase tracking-wider mb-1">{label}</div>
+                    <div className="text-[10px] text-gray-500 uppercase tracking-wider mb-1">{label}</div>
                     <div className="font-display text-lg font-semibold" style={{ color }}>{fmt(seg)}</div>
                   </div>
                 ))}
@@ -156,7 +156,7 @@ export default function SegmentExplorer() {
               </div>
 
               <div className="pt-1 space-y-2">
-                <div className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Key Characteristics</div>
+                <div className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Key Characteristics</div>
                 {[
                   `Age: ${seg.age.toFixed(0)}y avg`,
                   `HbA1c: ${seg.hba1c}% (${seg.hba1c >= 6.5 ? 'Diabetic' : seg.hba1c >= 5.7 ? 'Pre-diabetic' : 'Normal'})`,

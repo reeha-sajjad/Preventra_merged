@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     google_api_key:  str  = ""
     gemini_model:    str  = "gemini-3.6-flash"
     chatbot_enabled: bool = True
+    # Longest wait for one Gemini reply, and for a whole chatbot answer (all its steps), in seconds.
+    llm_timeout_seconds:     float = 45.0
+    chatbot_deadline_seconds: float = 90.0
 
 
     class Config:

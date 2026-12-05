@@ -34,7 +34,7 @@ export default function InsurerHome() {
             <h1 className="text-xl font-semibold text-primary-dark" style={{ fontFamily: 'var(--p-font-display)' }}>
               {data.insurer.name}
             </h1>
-            <p className="text-xs text-gray-400 mt-0.5">
+            <p className="text-xs text-gray-500 mt-0.5">
               Your members on GLP-1 therapy, across {stats.hospitals} hospital{stats.hospitals === 1 ? '' : 's'}.
             </p>
           </div>
@@ -64,10 +64,10 @@ export default function InsurerHome() {
         <section className="card overflow-hidden lg:col-span-3" style={{ padding: 0 }}>
           <div className="px-5 py-4 border-b border-gray-100">
             <h2 className="text-base font-semibold text-gray-800" style={{ fontFamily: 'var(--p-font-display)' }}>Critical-risk members</h2>
-            <p className="text-xs text-gray-400 mt-0.5">Most likely to stop first. Their clinical details need a reason to open.</p>
+            <p className="text-xs text-gray-500 mt-0.5">Most likely to stop first. Their clinical details need a reason to open.</p>
           </div>
           {data.high_risk_members.length === 0 ? (
-            <p className="p-8 text-center text-sm text-gray-400">No members at critical risk.</p>
+            <p className="p-8 text-center text-sm text-gray-500">No members at critical risk.</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="data-table">
@@ -77,7 +77,7 @@ export default function InsurerHome() {
                     <tr key={m.patient_idx} className="cursor-pointer" onClick={() => navigate(`/patients/${m.patient_idx}`)}>
                       <td>
                         <span className="font-mono text-xs font-semibold text-gray-800">{m.member_id || '—'}</span>
-                        <span className="block text-[11px] text-gray-400">Patient #{m.patient_idx}</span>
+                        <span className="block text-[11px] text-gray-500">Patient #{m.patient_idx}</span>
                       </td>
                       <td><RiskBadge prob={m.dropout_prob} /></td>
                       <td className="text-xs text-gray-600">{m.hospital || '—'}</td>
@@ -144,7 +144,7 @@ export default function InsurerHome() {
             <h2 className="text-base font-semibold text-gray-800 flex items-center gap-2" style={{ fontFamily: 'var(--p-font-display)' }}>
               <PieChart size={15} className="text-gray-400" /> Where the spend at risk is
             </h2>
-            <p className="text-xs text-gray-400 mt-0.5">Your members by behaviour segment: how many take it as prescribed, and the drug spend on those likely to stop.</p>
+            <p className="text-xs text-gray-500 mt-0.5">Your members by behaviour segment: how many take it as prescribed, and the drug spend on those likely to stop.</p>
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs font-semibold" style={{ color: 'var(--color-primary)' }}>
             <Link to="/segments">Segment Explorer</Link>
@@ -185,7 +185,7 @@ function Tile({ icon: Icon, label, value, sub, color }) {
         <Icon size={12} style={{ color }} /> {label}
       </div>
       <div className="font-display text-2xl font-semibold text-gray-800 mt-1 leading-none">{value}</div>
-      {sub && <div className="text-[11px] text-gray-400 mt-1">{sub}</div>}
+      {sub && <div className="text-[11px] text-gray-500 mt-1">{sub}</div>}
     </div>
   );
 }

@@ -57,7 +57,7 @@ export default function MyPeople() {
           <h1 className="text-xl font-semibold text-primary-dark flex items-center gap-2" style={{ fontFamily: 'var(--p-font-display)' }}>
             <HeartHandshake size={17} className="text-gray-400" /> People you care for
           </h1>
-          <p className="text-xs text-gray-400 mt-0.5">
+          <p className="text-xs text-gray-500 mt-0.5">
             Everyone who added you as their caretaker. What you open here is recorded in their hospital&rsquo;s access log.
           </p>
         </div>
@@ -77,7 +77,7 @@ export default function MyPeople() {
         <div className="px-5 py-4 border-b border-gray-100">
           <h2 className="text-base font-semibold text-gray-800" style={{ fontFamily: 'var(--p-font-display)' }}>
             {view === 'critical' ? 'Critical risk' : view === 'dose' ? 'Doses due' : view === 'refill' ? 'Refill problems' : 'Everyone'}
-            <span className="ml-2 text-xs font-normal text-gray-400">{shown.length}</span>
+            <span className="ml-2 text-xs font-normal text-gray-500">{shown.length}</span>
           </h2>
         </div>
         {people.length === 0 ? (
@@ -86,7 +86,7 @@ export default function MyPeople() {
             using the email you signed up with - or ask their hospital to, with their agreement.
           </p>
         ) : shown.length === 0 ? (
-          <p className="p-8 text-center text-sm text-gray-400">Nobody here right now.</p>
+          <p className="p-8 text-center text-sm text-gray-500">Nobody here right now.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="data-table">
@@ -99,15 +99,15 @@ export default function MyPeople() {
                   <tr key={p.patient_idx} className="cursor-pointer" onClick={() => navigate(`/patients/${p.patient_idx}`)}>
                     <td>
                       <div className="text-sm font-semibold text-gray-800">{p.name}</div>
-                      <div className="text-[11px] text-gray-400 font-mono">Patient #{p.patient_idx}</div>
+                      <div className="text-[11px] text-gray-500 font-mono">Patient #{p.patient_idx}</div>
                     </td>
                     <td><RiskBadge prob={p.dropout_prob} /></td>
                     <td className="text-sm text-gray-700">
                       {p.drug || '—'}
-                      {p.schedule && <div className="text-[11px] text-gray-400">{p.schedule}</div>}
+                      {p.schedule && <div className="text-[11px] text-gray-500">{p.schedule}</div>}
                     </td>
                     <td className="text-xs text-gray-600">
-                      {p.last_dose ? <>{ago(p.last_dose.at)}<div className="text-[11px] text-gray-400">by {p.last_dose.by}</div></> : 'None logged'}
+                      {p.last_dose ? <>{ago(p.last_dose.at)}<div className="text-[11px] text-gray-500">by {p.last_dose.by}</div></> : 'None logged'}
                     </td>
                     <td className="text-xs whitespace-nowrap" style={{ color: p.next_due?.state === 'overdue' ? '#C62828' : '#4A5568' }}>
                       {dueText(p.next_due)}
@@ -149,11 +149,11 @@ function Tile({ icon: Icon, label, value, sub, color, active, onClick }) {
     <button type="button" onClick={onClick} aria-pressed={active}
       className="min-w-0 text-left rounded-xl border p-2.5 sm:p-3 transition-colors hover:bg-blue-50/30"
       style={{ borderColor: active ? 'var(--color-primary)' : '#EDF2F7' }}>
-      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-gray-400 min-w-0">
+      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-gray-500 min-w-0">
         <Icon size={12} style={{ color }} className="flex-shrink-0" /> <span className="leading-tight">{label}</span>
       </div>
       <div className="font-display text-2xl font-semibold text-gray-800 mt-1 leading-none">{value.toLocaleString()}</div>
-      {sub && <div className="text-[11px] text-gray-400 mt-1">{sub}</div>}
+      {sub && <div className="text-[11px] text-gray-500 mt-1">{sub}</div>}
     </button>
   );
 }

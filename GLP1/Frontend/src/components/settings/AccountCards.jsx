@@ -14,7 +14,7 @@ function CardHeader({ icon: Icon, title, sub }) {
       </div>
       <div>
         <div className="font-semibold text-gray-800">{title}</div>
-        <div className="text-xs text-gray-400">{sub}</div>
+        <div className="text-xs text-gray-500">{sub}</div>
       </div>
     </div>
   );
@@ -53,7 +53,7 @@ export function AccountCard() {
         <dl className="divide-y divide-gray-100">
           {rows.map(([k, v]) => (
             <div key={k} className="grid gap-1 py-2.5 sm:grid-cols-[180px_1fr] sm:gap-4">
-              <dt className="text-xs font-semibold uppercase tracking-wider text-gray-400">{k}</dt>
+              <dt className="text-xs font-semibold uppercase tracking-wider text-gray-500">{k}</dt>
               <dd className="text-sm text-gray-700">{v}</dd>
             </div>
           ))}
@@ -96,14 +96,14 @@ export function PasswordCard() {
   // forms. The eye is outside the <label>, so the field's name stays just its label.
   const input = (k, label, autoComplete) => (
     <div>
-      <label htmlFor={`pw-${k}`} className="text-xs font-semibold uppercase tracking-wider text-gray-400">{label}</label>
+      <label htmlFor={`pw-${k}`} className="text-xs font-semibold uppercase tracking-wider text-gray-500">{label}</label>
       <div className="relative mt-1.5">
         <input id={`pw-${k}`} type={shown[k] ? 'text' : 'password'} value={form[k]} onChange={set(k)}
           autoComplete={autoComplete} required
           className="w-full text-sm rounded-lg border border-gray-200 pl-3 pr-10 py-2 focus:outline-none focus:ring-1 focus:ring-blue-400" />
         <button type="button" onClick={() => setShown((s) => ({ ...s, [k]: !s[k] }))}
           aria-label={`${shown[k] ? 'Hide' : 'Show'} ${label.toLowerCase()}`}
-          className="absolute inset-y-0 right-0 w-10 flex items-center justify-center text-gray-400 hover:text-gray-600 rounded-r-lg">
+          className="absolute inset-y-0 right-0 w-10 flex items-center justify-center text-gray-500 hover:text-gray-600 rounded-r-lg">
           {shown[k] ? <EyeOff size={15} /> : <Eye size={15} />}
         </button>
       </div>

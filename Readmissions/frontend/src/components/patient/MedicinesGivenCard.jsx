@@ -62,9 +62,9 @@ export default function MedicinesGivenCard({ patientId = null, mode = 'home' }) 
         </div>
         <div className="text-right">
           <div className="text-2xl font-semibold text-gray-900">
-            {data.last_4_weeks} <span className="text-sm font-normal text-gray-400">of {data.expected_4_weeks}</span>
+            {data.last_4_weeks} <span className="text-sm font-normal text-gray-500">of {data.expected_4_weeks}</span>
           </div>
-          <div className="text-[11px] text-gray-400">days in the last 4 weeks</div>
+          <div className="text-[11px] text-gray-500">days in the last 4 weeks</div>
         </div>
       </div>
       {staff ? (

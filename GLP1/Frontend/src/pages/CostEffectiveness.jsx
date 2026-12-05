@@ -91,7 +91,7 @@ export default function CostEffectiveness() {
 
           {/* Segment selector */}
           <div className="card p-5">
-            <div className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-3">
+            <div className="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-3">
               Segments to Compare
             </div>
             <div className="space-y-2">
@@ -111,7 +111,7 @@ export default function CostEffectiveness() {
 
           {/* Outcome metric toggle */}
           <div className="card p-5">
-            <div className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-3">
+            <div className="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-3">
               Outcome Metric
             </div>
             <div className="flex rounded-lg overflow-hidden border border-gray-200">
@@ -130,7 +130,7 @@ export default function CostEffectiveness() {
 
           {/* Comparator toggle */}
           <div className="card p-5">
-            <div className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-3">
+            <div className="text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-3">
               vs Comparator
             </div>
             <div className="flex flex-col gap-2">
@@ -146,7 +146,7 @@ export default function CostEffectiveness() {
                 </button>
               ))}
             </div>
-            <p className="text-[10px] text-gray-400 mt-3 leading-relaxed">
+            <p className="text-[10px] text-gray-500 mt-3 leading-relaxed">
               Benchmarks: STEP 1–4 (Semaglutide), SURMOUNT-1 (Tirzepatide), SCALE (Liraglutide).
               ICER threshold: $50,000.
             </p>

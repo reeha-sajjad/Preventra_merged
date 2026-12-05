@@ -102,7 +102,7 @@ export default function FollowUps() {
               <button key={k} type="button" onClick={() => setWhose(k)} aria-pressed={whose === k}
                 className={`rounded-full border px-3 py-1 font-medium ${whose === k
                   ? 'border-ns-navy bg-ns-navy text-white' : 'border-gray-200 text-gray-600 hover:bg-gray-50'}`}>
-                {label} <span className={whose === k ? 'text-white/80' : 'text-gray-400'}>{n}</span>
+                {label} <span className={whose === k ? 'text-white/80' : 'text-gray-500'}>{n}</span>
               </button>
             ))}
           </div>
@@ -120,7 +120,7 @@ export default function FollowUps() {
                 : whose === 'taken' ? 'You have not taken any requests'
                 : tab === 'active' ? 'No follow-ups waiting' : 'Nothing finished in the last 30 days'}
             </div>
-            <div className="mt-0.5 text-xs text-gray-400">New requests from doctors and nurses appear here.</div>
+            <div className="mt-0.5 text-xs text-gray-500">New requests from doctors and nurses appear here.</div>
           </div>
         )}
 
@@ -144,10 +144,10 @@ export default function FollowUps() {
                       <td className="px-5 py-3 align-top">
                         <button type="button" onClick={() => open(f.patient_id)}
                           className="font-semibold text-gray-800 hover:underline">{f.patient_id}</button>
-                        <div className="mt-0.5 max-w-[180px] truncate text-[11px] text-gray-400">
+                        <div className="mt-0.5 max-w-[180px] truncate text-[11px] text-gray-500">
                           {[...f.doctors, ...f.nurses].join(', ') || 'No care team'}
                         </div>
-                        <div className="mt-0.5 max-w-[180px] truncate text-[11px] text-gray-400">
+                        <div className="mt-0.5 max-w-[180px] truncate text-[11px] text-gray-500">
                           Case manager: {f.case_manager || 'none'}{f.for_me ? ' (you)' : ''}
                         </div>
                       </td>
@@ -175,11 +175,11 @@ export default function FollowUps() {
                             ))}
                           </div>
                         )}
-                        <div className={`text-[11px] ${f.overdue ? 'text-risk-high' : 'text-gray-400'}`}>
+                        <div className={`text-[11px] ${f.overdue ? 'text-risk-high' : 'text-gray-500'}`}>
                           {ago(f.requested_at)}{f.overdue ? ' · overdue' : ''}
                         </div>
                         {f.source === 'clinical_alert' && (
-                          <div className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-gray-400">
+                          <div className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-gray-500">
                             <Bell size={10} /> from an alert reply
                           </div>
                         )}
@@ -187,14 +187,14 @@ export default function FollowUps() {
                       <td className="min-w-[220px] max-w-[320px] px-5 py-3 align-top text-xs text-gray-600">
                         {f.note || <span className="text-gray-300">—</span>}
                         {f.notes.length > 0 && (
-                          <div className="mt-0.5 text-[11px] text-gray-400">+ {f.notes.length} more note{f.notes.length === 1 ? '' : 's'}</div>
+                          <div className="mt-0.5 text-[11px] text-gray-500">+ {f.notes.length} more note{f.notes.length === 1 ? '' : 's'}</div>
                         )}
                         {tab === 'done' && f.appointment && <div className="mt-0.5 text-[11px] font-medium text-gray-700">Appointment: {appointmentText(f.appointment)}</div>}
                         {tab === 'done' && f.outcome_note && <div className="mt-0.5 text-[11px] text-gray-500">Outcome: {f.outcome_note}</div>}
                       </td>
                       <td className="px-5 py-3 align-top">
                         <StatusPill f={f} />
-                        {tab === 'done' && <div className="mt-0.5 text-[11px] text-gray-400">{f.done_by?.name} · {ago(f.done_at)}</div>}
+                        {tab === 'done' && <div className="mt-0.5 text-[11px] text-gray-500">{f.done_by?.name} · {ago(f.done_at)}</div>}
                         {tab === 'active' && !othersTook && (
                           <div className="mt-2 flex flex-wrap gap-2">
                             {f.status === 'open' && (

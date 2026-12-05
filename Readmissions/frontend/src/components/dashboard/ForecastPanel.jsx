@@ -211,7 +211,7 @@ export default function ForecastPanel({ patientId }) {
             <strong className="capitalize">{forecast.confidence} confidence.</strong>{' '}
             {forecast.confidence_reason}
           </p>
-          <p className="text-xs text-gray-400 flex items-start gap-1.5 leading-relaxed">
+          <p className="text-xs text-gray-500 flex items-start gap-1.5 leading-relaxed">
             <Info size={12} className="shrink-0 mt-0.5" />
             {forecast.basis}
           </p>

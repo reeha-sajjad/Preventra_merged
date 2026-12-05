@@ -37,14 +37,14 @@ export default function DownstreamCostPanel() {
           </div>
           <div className="text-xs text-gray-600 mt-0.5 leading-tight">{c.cluster_label ?? SEGMENT_SHORT[c.cluster_id]}</div>
           <div className="font-display text-xl font-semibold text-gray-800 mt-3">{fmtMoney(cost)}</div>
-          <div className="text-[11px] text-gray-400 mt-0.5">avg per patient / {horizon}-yr</div>
+          <div className="text-[11px] text-gray-500 mt-0.5">avg per patient / {horizon}-yr</div>
           <div className="mt-3 grid grid-cols-2 gap-2 text-[11px]">
             <div>
-              <div className="text-gray-400">ESRD @ 5yr</div>
+              <div className="text-gray-500">ESRD @ 5yr</div>
               <div className="font-mono font-semibold">{fmtPct(c.esrd_probability_5yr)}</div>
             </div>
             <div>
-              <div className="text-gray-400">CV @ 5yr</div>
+              <div className="text-gray-500">CV @ 5yr</div>
               <div className="font-mono font-semibold">{fmtPct(c.cv_event_probability_5yr)}</div>
             </div>
           </div>
@@ -109,7 +109,7 @@ export default function DownstreamCostPanel() {
         <div>
           <div className="text-sm font-semibold text-gray-700 mb-2">Cost breakdown by driver (5-year, per-patient avg)</div>
           {loading ? <SkeletonChart h={300} /> : <CostDriverStackedBar data={clusters} height={300} />}
-          <div className="text-[11px] text-gray-400 mt-2 leading-relaxed">
+          <div className="text-[11px] text-gray-500 mt-2 leading-relaxed">
             Uncontrolled T2D includes both S1 (Uncontrolled) and S2 (CKD/nephropathy) cost buckets per the scope decision.
             CV event captures both acute-episode cost and follow-up years. ESRD is dialysis PPPY.
           </div>

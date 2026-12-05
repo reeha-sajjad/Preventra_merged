@@ -111,7 +111,7 @@ export default function FollowUpCard({ patientId }) {
             <ul className="mt-3 space-y-1.5 border-t border-gray-200 pt-3">
               {active.notes.map((n, i) => (
                 <li key={i} className="text-xs text-gray-600">
-                  <b className="text-gray-700">{n.by.name}</b> <span className="text-gray-400">· {ago(n.at)}</span><br />{n.text}
+                  <b className="text-gray-700">{n.by.name}</b> <span className="text-gray-500">· {ago(n.at)}</span><br />{n.text}
                 </li>
               ))}
             </ul>
@@ -152,7 +152,7 @@ export default function FollowUpCard({ patientId }) {
       {!active && recent && (
         <div className="mb-3 rounded-lg border border-gray-100 px-4 py-3 text-sm text-gray-600">
           <div className="flex flex-wrap items-center gap-2"><StatusPill f={recent} />
-            <span className="text-xs text-gray-400">by {recent.done_by?.name} · {ago(recent.done_at)}</span></div>
+            <span className="text-xs text-gray-500">by {recent.done_by?.name} · {ago(recent.done_at)}</span></div>
           {recent.appointment && (
             <p className="mt-1.5 flex items-center gap-1.5 font-medium text-gray-800">
               <CalendarClock size={14} className="text-ns-navy" /> {appointmentText(recent.appointment)}
@@ -212,7 +212,7 @@ export default function FollowUpCard({ patientId }) {
         </form>
       )}
       {data && !active && !asks && !recent && (
-        <p className="text-sm text-gray-400">No follow-up has been requested for this patient.</p>
+        <p className="text-sm text-gray-500">No follow-up has been requested for this patient.</p>
       )}
 
       {error && <p className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}

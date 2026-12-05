@@ -39,7 +39,7 @@ function FlagLine({ flag, showWho }) {
         <div className="min-w-0">
           <div className="text-sm font-medium text-gray-800">{flag.kind_label}</div>
           <div className="text-xs text-gray-600 mt-0.5 break-words">{flag.note}</div>
-          {showWho && <div className="text-[11px] text-gray-400 mt-0.5">{flag.sent_by} · {when(flag.sent_at)}</div>}
+          {showWho && <div className="text-[11px] text-gray-500 mt-0.5">{flag.sent_by} · {when(flag.sent_at)}</div>}
         </div>
         <Status flag={flag} />
       </div>
@@ -47,7 +47,7 @@ function FlagLine({ flag, showWho }) {
         <div className="mt-1.5 text-xs rounded-lg px-2.5 py-1.5" style={{ background: '#F7FAFC' }}>
           <span className="font-semibold text-gray-700">{flag.insurer}:</span>{' '}
           <span className="text-gray-600">{flag.reply_note || flag.status_label}</span>
-          <span className="text-gray-400"> · {when(flag.replied_at)}</span>
+          <span className="text-gray-500"> · {when(flag.replied_at)}</span>
         </div>
       )}
     </li>
@@ -113,7 +113,7 @@ export function PatientFlags({ patientId, insurerName }) {
       )}
 
       {data.flags.length === 0 ? (
-        !open && <p className="text-xs text-gray-400 mt-1">None sent.</p>
+        !open && <p className="text-xs text-gray-500 mt-1">None sent.</p>
       ) : (
         <ul className="divide-y divide-gray-100">
           {data.flags.map((f) => <FlagLine key={f.id} flag={f} showWho />)}
@@ -154,10 +154,10 @@ export function InsurerInbox() {
         <h2 className="flex items-center gap-2 text-base font-semibold text-gray-900">
           <Receipt size={15} className="text-gray-400" /> From hospitals
         </h2>
-        <p className="text-xs text-gray-400 mt-0.5">Billing questions, prior authorisations and coverage checks waiting on you.</p>
+        <p className="text-xs text-gray-500 mt-0.5">Billing questions, prior authorisations and coverage checks waiting on you.</p>
       </div>
       {data.flags.length === 0 ? (
-        <p className="p-8 text-center text-sm text-gray-400">Nothing open.</p>
+        <p className="p-8 text-center text-sm text-gray-500">Nothing open.</p>
       ) : (
         <ul className="divide-y divide-gray-100">
           {data.flags.map((f) => (
@@ -169,7 +169,7 @@ export function InsurerInbox() {
                     <span className="text-sm font-medium text-gray-800">{f.kind_label}</span>
                   </div>
                   <div className="text-xs text-gray-600 mt-0.5 break-words">{f.note}</div>
-                  <div className="text-[11px] text-gray-400 mt-0.5">{f.hospital} · {f.sent_by} · {when(f.sent_at)}</div>
+                  <div className="text-[11px] text-gray-500 mt-0.5">{f.hospital} · {f.sent_by} · {when(f.sent_at)}</div>
                   {f.reply_note && <div className="text-[11px] text-gray-500 mt-0.5">Your reply: {f.reply_note}</div>}
                 </div>
                 <div className="flex items-center gap-2">

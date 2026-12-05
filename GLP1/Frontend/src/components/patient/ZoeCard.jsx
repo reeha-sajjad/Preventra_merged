@@ -122,7 +122,7 @@ export default function ZoeCard({ patientIdx = null, patientName = null }) {
               </div>
               <button type="button" aria-label={`Remove ${a.kind_label} on ${whenLabel(a)}`}
                 onClick={() => api.removeZoeAppointment(a.id, patientIdx).then(saved).catch((e) => setError(e.message))}
-                className="self-start text-gray-400 hover:text-gray-700"><X size={15} /></button>
+                className="self-start text-gray-500 hover:text-gray-700"><X size={15} /></button>
             </li>
           );
         })}
@@ -263,11 +263,11 @@ function AppointmentForm({ plan, patientIdx, onSaved, onCancel }) {
         <label className="block text-sm text-gray-700">Date
           <input type="date" value={date} min={today} onChange={(e) => setDate(e.target.value)} className={field} required />
         </label>
-        <label className="block text-sm text-gray-700">Time <span className="text-gray-400">(optional)</span>
+        <label className="block text-sm text-gray-700">Time <span className="text-gray-500">(optional)</span>
           <input type="time" value={time} onChange={(e) => setTime(e.target.value)} className={field} />
         </label>
       </div>
-      <label className="block text-sm text-gray-700">Note <span className="text-gray-400">(optional)</span>
+      <label className="block text-sm text-gray-700">Note <span className="text-gray-500">(optional)</span>
         <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={80} placeholder="For example, bring my medicine list"
                className={field} />
       </label>
@@ -323,7 +323,7 @@ function DoseLog({ given, ticking, onTick, onUndo }) {
         {slots.map((sl) => (
           <div key={sl.label} className="rounded-lg px-2 py-2 text-center border"
                style={{ background: sl.hit ? '#EAF5EC' : '#F8FAFC', borderColor: sl.hit ? '#BFE0C6' : '#EDF2F7' }}>
-            <div className="text-[10px] font-semibold uppercase tracking-wide text-gray-400">{sl.label}</div>
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">{sl.label}</div>
             <div className="text-sm font-semibold mt-0.5" style={{ color: sl.hit ? '#1E6B34' : '#A0AEC0' }}>
               {sl.hit ? '✓' : '—'}
             </div>
@@ -337,7 +337,7 @@ function DoseLog({ given, ticking, onTick, onUndo }) {
             <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5 text-xs">
               <span className="text-gray-700">
                 {new Date(e.given_at).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}
-                <span className="text-gray-400"> · by {e.logged_by}</span>
+                <span className="text-gray-500"> · by {e.logged_by}</span>
                 {e.note && <span className="text-gray-500"> · {e.note}</span>}
               </span>
               {e.can_undo && (

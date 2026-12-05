@@ -226,7 +226,7 @@ export default function Chatbot() {
               ))}
               {loading && (
                 <div className="flex justify-start">
-                  <div className="bg-white border border-gray-200 rounded-2xl rounded-bl-sm px-4 py-2.5 flex items-center gap-2 text-gray-400">
+                  <div className="bg-white border border-gray-200 rounded-2xl rounded-bl-sm px-4 py-2.5 flex items-center gap-2 text-gray-500">
                     <Loader2 size={16} className="animate-spin" />
                     <span className="text-sm">Thinking…</span>
                   </div>
@@ -239,7 +239,7 @@ export default function Chatbot() {
           {showSuggestions && messages.length > 0 && (
             <div className="max-h-[40%] shrink-0 overflow-y-auto border-t border-gray-200 bg-gray-50 px-3 py-3">
               <div className={column}>
-                <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">
+                <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
                   Common questions
                 </div>
                 <SuggestionList questions={questions} onPick={ask} disabled={loading} grid={expanded} />

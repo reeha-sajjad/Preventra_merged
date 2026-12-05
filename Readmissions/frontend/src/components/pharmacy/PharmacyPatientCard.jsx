@@ -33,7 +33,7 @@ export default function PharmacyPatientCard({ summary }) {
       <div className="grid gap-4 sm:grid-cols-3">
         <div>
           <div className="text-xs font-medium uppercase tracking-wide text-gray-500">Latest refill</div>
-          <div className={`mt-0.5 text-sm font-semibold ${refill?.text || 'text-gray-400'}`}>
+          <div className={`mt-0.5 text-sm font-semibold ${refill?.text || 'text-gray-500'}`}>
             {refill ? `${refill.label}${summary.refill_week ? ` (week ${summary.refill_week})` : ''}` : 'No record yet'}
           </div>
         </div>
@@ -47,7 +47,7 @@ export default function PharmacyPatientCard({ summary }) {
           <div className="text-xs font-medium uppercase tracking-wide text-gray-500">Follow-up</div>
           <div className="mt-1">
             {!followup ? <span className="text-sm text-gray-300">Loading…</span>
-              : current ? <ReportStatus f={current} /> : <span className="text-sm text-gray-400">None open</span>}
+              : current ? <ReportStatus f={current} /> : <span className="text-sm text-gray-500">None open</span>}
           </div>
         </div>
       </div>

@@ -17,7 +17,7 @@ export default function CareTeamCard({ team, patientIdx, canAssign, onChanged })
   const doctors = team.doctors || (team.doctor ? [team.doctor] : []);
   const item = (Icon, label, value, missing) => (
     <div>
-      <div className="flex items-center gap-1.5 text-[11px] text-gray-400 uppercase tracking-wider font-medium">
+      <div className="flex items-center gap-1.5 text-[11px] text-gray-500 uppercase tracking-wider font-medium">
         <Icon size={13} /> {label}
       </div>
       <div className="text-sm font-semibold mt-0.5" style={{ color: value ? '#2D3748' : missing ? '#C62828' : '#A0AEC0' }}>
@@ -71,13 +71,13 @@ function HospitalContact({ team }) {
       </h2>
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <div className="flex items-center gap-1.5 text-[11px] text-gray-400 uppercase tracking-wider font-medium">
+          <div className="flex items-center gap-1.5 text-[11px] text-gray-500 uppercase tracking-wider font-medium">
             <Building2 size={13} /> Hospital
           </div>
           <div className="text-sm font-semibold mt-0.5 text-gray-800">{team.hospital || 'None on file'}</div>
         </div>
         <div>
-          <div className="flex items-center gap-1.5 text-[11px] text-gray-400 uppercase tracking-wider font-medium">
+          <div className="flex items-center gap-1.5 text-[11px] text-gray-500 uppercase tracking-wider font-medium">
             <ClipboardList size={13} /> Case manager
           </div>
           {cm ? (
@@ -89,7 +89,7 @@ function HospitalContact({ team }) {
               )}
             </div>
           ) : (
-            <div className="text-sm mt-0.5 text-gray-400">None assigned yet</div>
+            <div className="text-sm mt-0.5 text-gray-500">None assigned yet</div>
           )}
         </div>
       </div>

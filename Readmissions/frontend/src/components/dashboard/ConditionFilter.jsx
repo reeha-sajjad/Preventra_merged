@@ -60,7 +60,7 @@ export default function ConditionFilter({ groups, selected, match, onChange }) {
         >
           <span>{label}</span>
           {selected.length > 1 && (
-            <span className="text-xs text-gray-400">{match === 'all' ? 'all of' : 'any of'}</span>
+            <span className="text-xs text-gray-500">{match === 'all' ? 'all of' : 'any of'}</span>
           )}
           <ChevronDown size={14} className="text-gray-400" />
         </button>
@@ -121,7 +121,7 @@ export default function ConditionFilter({ groups, selected, match, onChange }) {
                     {on ? '✓' : ''}
                   </span>
                   <span className="flex-1 text-gray-700">{g.label}</span>
-                  <span className="text-xs text-gray-400">{g.count}</span>
+                  <span className="text-xs text-gray-500">{g.count}</span>
                 </button>
               );
             })}

@@ -33,11 +33,11 @@ export default function HospitalStrip() {
   const tile = (Icon, label, value, sub, color, to) => {
     const body = (
       <>
-        <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-gray-400">
+        <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-gray-500">
           <Icon size={12} style={{ color }} /> {label}
         </div>
         <div className="font-display text-2xl font-semibold text-gray-800 mt-1 leading-none">{value}</div>
-        {sub && <div className="text-[11px] text-gray-400 mt-1">{sub}</div>}
+        {sub && <div className="text-[11px] text-gray-500 mt-1">{sub}</div>}
       </>
     );
     return to
@@ -53,7 +53,7 @@ export default function HospitalStrip() {
             <Building2 size={17} className="text-gray-400" />
             {data.hospital?.name || (isInsurer ? 'Your members' : 'All hospitals')}
           </h2>
-          <p className="text-xs text-gray-400 mt-0.5">
+          <p className="text-xs text-gray-500 mt-0.5">
             {isInsurer ? 'GLP-1 therapy across your members, in every hospital'
               : 'GLP-1 therapy, dropout risk and care-team coverage for your patients'}
           </p>
@@ -86,36 +86,36 @@ export default function HospitalStrip() {
 
       <div className="grid gap-5 md:grid-cols-3 mt-5 pt-5 border-t border-gray-100">
         <div>
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-2 flex items-center gap-1.5">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-500 mb-2 flex items-center gap-1.5">
             <Pill size={12} /> Drug mix
           </div>
           <ul className="space-y-1.5">
             {data.drug_mix.map((d) => (
               <li key={d.drug} className="flex items-center justify-between text-xs">
                 <span className="font-mono text-gray-600">{d.drug}</span>
-                <span className="font-semibold text-gray-800">{d.count.toLocaleString()} <span className="font-normal text-gray-400">· {pct(d.count)}%</span></span>
+                <span className="font-semibold text-gray-800">{d.count.toLocaleString()} <span className="font-normal text-gray-500">· {pct(d.count)}%</span></span>
               </li>
             ))}
           </ul>
         </div>
         <div>
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-2 flex items-center gap-1.5">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-500 mb-2 flex items-center gap-1.5">
             <Building2 size={12} /> Insurer mix
           </div>
           <ul className="space-y-1.5">
             {data.insurer_mix.map((m) => (
               <li key={m.id || 'none'} className="flex items-center justify-between text-xs">
                 <span className="text-gray-600">{m.name}</span>
-                <span className="font-semibold text-gray-800">{m.count.toLocaleString()} <span className="font-normal text-gray-400">· {pct(m.count)}%</span></span>
+                <span className="font-semibold text-gray-800">{m.count.toLocaleString()} <span className="font-normal text-gray-500">· {pct(m.count)}%</span></span>
               </li>
             ))}
           </ul>
         </div>
         {data.drug_spend && (
           <div>
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-2">Drug spend (annual)</div>
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-500 mb-2">Drug spend (annual)</div>
             <div className="font-display text-2xl font-semibold text-gray-800">{fmtMoney(data.drug_spend.annual)}</div>
-            <div className="text-xs text-gray-400 mt-1">
+            <div className="text-xs text-gray-500 mt-1">
               of which <b style={{ color: '#C62828' }}>{fmtMoney(data.drug_spend.wasted)}</b> on patients who drop out
             </div>
           </div>

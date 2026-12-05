@@ -147,7 +147,7 @@ export default function TrainingRun({ jobId, onClose, onModelsChanged }) {
               : s.status === 'waiting' ? 'border-amber-300 bg-amber-50' : s.status === 'failed' ? 'border-red-200 bg-red-50'
                 : 'border-gray-200 bg-white'}`}>
               <div className="flex items-center gap-1.5 text-sm font-medium text-gray-800">
-                <StepIcon status={s.status} /> <span className="text-xs text-gray-400">{i + 1}</span> {label}
+                <StepIcon status={s.status} /> <span className="text-xs text-gray-500">{i + 1}</span> {label}
               </div>
               {s.detail && <div className="mt-1 line-clamp-2 text-[11px] text-gray-500" title={s.detail}>{s.detail}</div>}
             </li>
@@ -246,7 +246,7 @@ export default function TrainingRun({ jobId, onClose, onModelsChanged }) {
         <div className="max-h-72 overflow-auto border-t border-gray-100 bg-gray-50 px-5 py-3 font-mono text-xs text-gray-700">
           {(job.logs || []).map((l, i) => (
             <div key={i} className="whitespace-pre-wrap">
-              <span className="text-gray-400">{l.t.slice(11)}</span>{' '}
+              <span className="text-gray-500">{l.t.slice(11)}</span>{' '}
               <span className="text-indigo-600">[{l.step}]</span> {l.message}
             </div>
           ))}

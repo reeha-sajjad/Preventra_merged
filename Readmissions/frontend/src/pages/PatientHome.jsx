@@ -326,7 +326,7 @@ function TeamRow({ icon: Icon, role, names, empty = 'Not assigned yet', muted = 
       )}
       <div className="min-w-0">
         <div className="text-xs text-gray-500">{role}</div>
-        <div className={`font-medium ${names.length || !muted ? 'text-gray-900' : 'text-gray-400'}`}>
+        <div className={`font-medium ${names.length || !muted ? 'text-gray-900' : 'text-gray-500'}`}>
           {names.length ? names.join(', ') : empty}
           {detail && <span className="font-normal text-gray-500"> · {detail}</span>}
         </div>
@@ -416,7 +416,7 @@ function NextAppointment({ appt, say, them }) {
                `Nothing booked for ${them} yet. If they need one, ask a case manager to get in touch.`)}
         </p>
       )}
-      {appt?.booked_by && <p className="mt-3 text-xs text-gray-400">Booked by {appt.booked_by}</p>}
+      {appt?.booked_by && <p className="mt-3 text-xs text-gray-500">Booked by {appt.booked_by}</p>}
     </section>
   );
 }

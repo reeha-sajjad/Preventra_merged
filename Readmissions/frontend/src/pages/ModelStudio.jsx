@@ -85,7 +85,7 @@ export default function ModelStudio() {
             const m = overview.active?.[t];
             return (
               <div key={t} className="rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm">
-                <div className="text-xs font-semibold uppercase tracking-wide text-gray-400">Active · {label}</div>
+                <div className="text-xs font-semibold uppercase tracking-wide text-gray-500">Active · {label}</div>
                 <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2 font-semibold text-gray-800">
                   {m?.name || '—'}
                   {m?.builtin && <span className="text-xs font-normal text-gray-500">built-in</span>}

@@ -8,7 +8,7 @@ export function KPICard({ label, value, sub, trend, trendLabel, color, icon: Ico
   return (
     <div className="card card-hover p-5 animate-fade-up flex flex-col gap-3" style={{ animationDelay: `${delay}s` }}>
       <div className="flex items-center justify-between">
-        <span className="text-xs font-semibold uppercase tracking-wider text-gray-400">{label}</span>
+        <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">{label}</span>
         {Icon && (
           <div className="w-8 h-8 rounded-lg flex items-center justify-center"
                style={{ background: color ? `${color}18` : '#EBF4FF' }}>
@@ -18,7 +18,7 @@ export function KPICard({ label, value, sub, trend, trendLabel, color, icon: Ico
       </div>
       <div>
         <div className="font-display text-2xl font-semibold text-gray-800 leading-none">{value}</div>
-        {sub && <div className="text-xs text-gray-400 mt-1">{sub}</div>}
+        {sub && <div className="text-xs text-gray-500 mt-1">{sub}</div>}
       </div>
       {trendLabel && (
         <div className="flex items-center gap-1 text-xs font-medium" style={{ color: trendColor }}>
@@ -101,7 +101,7 @@ export function SectionHeader({ title, sub, action }) {
     <div className="flex items-start justify-between gap-3 flex-wrap mb-4">
       <div>
         <h2 className="font-display text-base font-semibold text-gray-800">{title}</h2>
-        {sub && <p className="text-xs text-gray-400 mt-0.5">{sub}</p>}
+        {sub && <p className="text-xs text-gray-500 mt-0.5">{sub}</p>}
       </div>
       {action}
     </div>
@@ -132,7 +132,7 @@ export function ChartTooltip({ active, payload, label, formatter }) {
 // ── Empty State ───────────────────────────────────────────────────────────────
 export function EmptyState({ message = 'No data available' }) {
   return (
-    <div className="flex items-center justify-center h-40 text-sm text-gray-400">{message}</div>
+    <div className="flex items-center justify-center h-40 text-sm text-gray-500">{message}</div>
   );
 }
 

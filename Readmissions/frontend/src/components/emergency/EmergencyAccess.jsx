@@ -76,7 +76,7 @@ export function EmergencyAccessDialog({ onClose }) {
               <p className="mt-0.5 text-xs text-gray-500">Open a patient of your hospital who is not on your list, for 24 hours.</p>
             </div>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="text-gray-400 hover:text-gray-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} aria-label="Close" className="text-gray-500 hover:text-gray-600"><X size={18} /></button>
         </div>
 
         <div className="space-y-4 px-5 py-4">

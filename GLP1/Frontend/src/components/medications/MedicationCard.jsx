@@ -50,7 +50,7 @@ export default function MedicationCard({ patientIdx }) {
           </div>
           <div>
             <h2 className="text-base font-semibold text-gray-800" style={{ fontFamily: 'var(--p-font-display)' }}>Medication</h2>
-            <p className="text-xs text-gray-400">The GLP-1 drug this patient is on, and any changes.</p>
+            <p className="text-xs text-gray-500">The GLP-1 drug this patient is on, and any changes.</p>
           </div>
         </div>
         {data?.can_record && !form && (
@@ -67,22 +67,22 @@ export default function MedicationCard({ patientIdx }) {
         <>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="rounded-xl border border-gray-100 p-3">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">Now on</div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Now on</div>
               <div className="text-lg font-semibold text-gray-800 mt-0.5">{data.current_label}</div>
               {data.current_drug !== 'STOPPED' && (
-                <div className={`text-sm mt-0.5 ${data.current_dose_label ? 'font-semibold' : 'text-gray-400'}`}
+                <div className={`text-sm mt-0.5 ${data.current_dose_label ? 'font-semibold' : 'text-gray-500'}`}
                      style={data.current_dose_label ? { color: 'var(--color-primary)' } : undefined}>
                   {data.current_dose_label || 'Dose not recorded yet'}
                 </div>
               )}
               {changed && data.changes[0] && (
-                <div className="text-[11px] text-gray-400 mt-0.5">since {data.changes[0].effective_date}</div>
+                <div className="text-[11px] text-gray-500 mt-0.5">since {data.changes[0].effective_date}</div>
               )}
             </div>
             <div className="rounded-xl border border-gray-100 p-3">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">Risk score based on</div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Risk score based on</div>
               <div className="text-lg font-semibold text-gray-800 mt-0.5">{data.original_label}</div>
-              <div className="text-[11px] text-gray-400 mt-0.5">the drug in the data the model scored</div>
+              <div className="text-[11px] text-gray-500 mt-0.5">the drug in the data the model scored</div>
             </div>
           </div>
           {changed && (
@@ -93,7 +93,7 @@ export default function MedicationCard({ patientIdx }) {
 
           {data.changes.length > 0 && (
             <div className="mt-4">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-2 flex items-center gap-1.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-500 mb-2 flex items-center gap-1.5">
                 <History size={12} /> Changes
               </div>
               <ul className="divide-y divide-gray-100">
@@ -106,7 +106,7 @@ export default function MedicationCard({ patientIdx }) {
                         {c.reason_label}
                       </span>
                     </div>
-                    <div className="text-[11px] text-gray-400 mt-0.5">
+                    <div className="text-[11px] text-gray-500 mt-0.5">
                       From {c.effective_date} · recorded by {c.recorded_by.name}
                     </div>
                     {c.note && <div className="text-xs text-gray-600 mt-0.5">&ldquo;{c.note}&rdquo;</div>}
@@ -122,7 +122,7 @@ export default function MedicationCard({ patientIdx }) {
         <form onSubmit={save} className="mt-4 rounded-xl border border-gray-200 p-4 space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block">
-              <span className="text-xs font-semibold uppercase tracking-wider text-gray-400">Change to</span>
+              <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Change to</span>
               <select value={form.to_drug}
                 onChange={(e) => setForm({ ...form, to_drug: e.target.value, dose: '',
                                            reason: e.target.value === data.current_drug ? 'dose_change' : form.reason === 'dose_change' ? '' : form.reason })}
@@ -135,7 +135,7 @@ export default function MedicationCard({ patientIdx }) {
             </label>
             {form.to_drug && data.dose_options?.[form.to_drug] && (
               <label className="block">
-                <span className="text-xs font-semibold uppercase tracking-wider text-gray-400">
+                <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">
                   Dose {form.to_drug === data.current_drug ? '(required)' : '(if known)'}
                 </span>
                 <select value={form.dose} onChange={(e) => setForm({ ...form, dose: e.target.value })}
@@ -148,14 +148,14 @@ export default function MedicationCard({ patientIdx }) {
               </label>
             )}
             <label className="block">
-              <span className="text-xs font-semibold uppercase tracking-wider text-gray-400">From</span>
+              <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">From</span>
               <input type="date" value={form.effective_date} max={today}
                 onChange={(e) => setForm({ ...form, effective_date: e.target.value })}
                 className="mt-1.5 w-full text-sm rounded-lg border border-gray-200 px-3 py-2 focus:outline-none focus:ring-1 focus:ring-blue-400" />
             </label>
           </div>
           <label className="block">
-            <span className="text-xs font-semibold uppercase tracking-wider text-gray-400">Reason</span>
+            <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Reason</span>
             <select value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })}
               className="mt-1.5 w-full text-sm rounded-lg border border-gray-200 px-3 py-2 bg-white focus:outline-none focus:ring-1 focus:ring-blue-400">
               <option value="">Choose…</option>
@@ -163,14 +163,14 @@ export default function MedicationCard({ patientIdx }) {
             </select>
           </label>
           <label className="block">
-            <span className="text-xs font-semibold uppercase tracking-wider text-gray-400">
+            <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">
               Note {form.reason === 'other' ? '(required)' : '(optional)'}
             </span>
             <textarea value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} rows={2} maxLength={500}
               placeholder="e.g. nausea for three weeks on the current dose"
               className="mt-1.5 w-full text-sm rounded-lg border border-gray-200 px-3 py-2 focus:outline-none focus:ring-1 focus:ring-blue-400" />
           </label>
-          <p className="text-[11px] text-gray-400">
+          <p className="text-[11px] text-gray-500">
             This records the change for the care team. Prescribe in the hospital&rsquo;s own system; the risk score is not changed.
           </p>
           <div className="flex justify-end gap-2">

@@ -154,7 +154,7 @@ export default function NotificationBell() {
           <div className="flex items-start justify-between gap-3 px-4 pt-4 pb-3 border-b border-gray-100">
             <div>
               <div className="font-semibold text-gray-800 text-sm">Notifications</div>
-              <div className="text-xs text-gray-400 mt-0.5">
+              <div className="text-xs text-gray-500 mt-0.5">
                 {!total ? 'Your patients' : isCarerBell
                   ? `${total.toLocaleString()} ${total === 1 ? 'person needs' : 'people need'} you`
                   : isInsurerBell
@@ -197,7 +197,7 @@ export default function NotificationBell() {
                 <CheckCheck size={18} style={{ color: '#2E7D32' }} />
               </div>
               <div className="mt-3 text-sm font-medium text-gray-700">You&rsquo;re all caught up</div>
-              <div className="mt-0.5 text-xs text-gray-400">New alerts and follow-up requests will show up here.</div>
+              <div className="mt-0.5 text-xs text-gray-500">New alerts and follow-up requests will show up here.</div>
             </div>
           ) : (
             <ul className="max-h-[420px] overflow-y-auto divide-y divide-gray-100">
@@ -222,7 +222,7 @@ export default function NotificationBell() {
                         );
                       })}
                       {i.main_reason && (
-                        <div className="text-[11px] text-gray-400 mt-0.5 truncate">Main reason: {i.main_reason}</div>
+                        <div className="text-[11px] text-gray-500 mt-0.5 truncate">Main reason: {i.main_reason}</div>
                       )}
                     </div>
                     <ChevronRight size={15} className="mt-1 text-gray-300 group-hover:text-gray-500 flex-shrink-0" />

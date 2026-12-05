@@ -61,11 +61,11 @@ export default function FollowUps() {
   const items = mine ? all.filter((i) => i.mine || i.my_patient) : all;
   const tile = (Icon, label, value, sub, color) => (
     <div className="rounded-xl border border-gray-100 p-3">
-      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-gray-400">
+      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-gray-500">
         <Icon size={12} style={{ color }} /> {label}
       </div>
       <div className="font-display text-2xl font-semibold text-gray-800 mt-1 leading-none">{value}</div>
-      <div className="text-[11px] text-gray-400 mt-1">{sub}</div>
+      <div className="text-[11px] text-gray-500 mt-1">{sub}</div>
     </div>
   );
 
@@ -77,7 +77,7 @@ export default function FollowUps() {
             <h2 className="text-base font-semibold text-gray-800 flex items-center gap-2" style={{ fontFamily: 'var(--p-font-display)' }}>
               <CalendarClock size={17} className="text-gray-400" /> Follow-up requests
             </h2>
-            <p className="text-xs text-gray-400 mt-0.5 max-w-xl">
+            <p className="text-xs text-gray-500 mt-0.5 max-w-xl">
               Doctors and nurses ask for a patient to be followed up, and pharmacies report refill problems. Take a request, contact the patient,
               book them in the hospital&rsquo;s own system, then mark it done.
             </p>
@@ -118,7 +118,7 @@ export default function FollowUps() {
             <div className="mt-3 text-sm font-medium text-gray-700">
               {mine ? 'None of these are yours' : tab === 'active' ? 'No follow-ups waiting' : 'Nothing finished in the last 30 days'}
             </div>
-            <div className="mt-0.5 text-xs text-gray-400">New requests from doctors and nurses appear here and in your bell.</div>
+            <div className="mt-0.5 text-xs text-gray-500">New requests from doctors and nurses appear here and in your bell.</div>
           </div>
         )}
 
@@ -139,7 +139,7 @@ export default function FollowUps() {
                       <td>
                         <button type="button" onClick={() => navigate(`/patients/${f.patient_idx}`)}
                           className="font-mono text-xs font-semibold text-gray-700 hover:underline">#{f.patient_idx}</button>
-                        <div className="text-[11px] text-gray-400 mt-0.5 max-w-[180px] truncate">
+                        <div className="text-[11px] text-gray-500 mt-0.5 max-w-[180px] truncate">
                           {[...f.doctors, ...f.nurses].join(', ') || 'No care team'}
                         </div>
                         {/* Whose patient: their main case manager has first call on it. */}
@@ -182,13 +182,13 @@ export default function FollowUps() {
                       <td className="text-xs text-gray-600 max-w-[260px]">
                         {f.note || <span className="text-gray-300">—</span>}
                         {f.notes.length > 0 && (
-                          <div className="text-[11px] text-gray-400 mt-0.5">+ {f.notes.length} more note{f.notes.length === 1 ? '' : 's'}</div>
+                          <div className="text-[11px] text-gray-500 mt-0.5">+ {f.notes.length} more note{f.notes.length === 1 ? '' : 's'}</div>
                         )}
                         {tab === 'done' && f.outcome_note && <div className="text-[11px] text-gray-500 mt-0.5">Outcome: {f.outcome_note}</div>}
                       </td>
                       <td>
                         <StatusPill f={f} />
-                        {tab === 'done' && <div className="text-[11px] text-gray-400 mt-0.5">{f.done_by?.name} · {ago(f.done_at)}</div>}
+                        {tab === 'done' && <div className="text-[11px] text-gray-500 mt-0.5">{f.done_by?.name} · {ago(f.done_at)}</div>}
                       </td>
                       <td className="text-right whitespace-nowrap">
                         {tab === 'active' && !othersTook && (

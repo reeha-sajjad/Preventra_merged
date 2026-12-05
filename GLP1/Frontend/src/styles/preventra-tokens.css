@@ -81,3 +81,85 @@ h1, h2, h3, h4, h5, h6 {
 .font-mono {
   font-variant-numeric: tabular-nums;
 }
+
+/* ---------------------------------------------------------------- Phase 2: shared chrome (sidebar and top bar)
+   Each app keeps its own menu items and logic; these classes make them look the same.
+   Width 240px, 68px collapsed, top bar 60px (DESIGN.md, Geometry). */
+:root {
+  --p-sidebar-w: 240px;
+  --p-sidebar-w-collapsed: 68px;
+  --p-topnav-h: 60px;
+}
+.p-sidebar {
+  background: var(--p-ink);
+  color: #fff;
+  border-right: 1px solid rgba(255, 255, 255, .06);
+}
+.p-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: var(--p-topnav-h);
+  padding: 0 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, .08);
+  flex-shrink: 0;
+}
+.p-brand img { height: 28px; width: auto; flex-shrink: 0; }
+.p-brand-name { font-family: var(--p-font-display); font-size: 16px; font-weight: 600; line-height: 1.2; color: #fff; }
+.p-brand-app { font-size: 11px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; color: rgba(255, 255, 255, .6); }
+.p-nav-section {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, .5);
+}
+.p-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: var(--p-radius);
+  font-size: 14px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, .75);
+  text-decoration: none;
+  transition: background .15s, color .15s;
+}
+.p-nav-link:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+.p-nav-link.active { background: rgba(255, 255, 255, .12); color: #fff; box-shadow: inset 3px 0 0 var(--p-brand); }
+.p-collapse-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 36px;
+  border-radius: var(--p-radius);
+  font-size: 12px;
+  color: rgba(255, 255, 255, .6);
+}
+.p-collapse-btn:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+.p-topnav {
+  height: var(--p-topnav-h);
+  background: var(--p-surface);
+  border-bottom: 1px solid var(--p-line);
+}
+.p-topnav-title {
+  font-family: var(--p-font-display);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--p-ink);
+}
+
+/* ---------------------------------------------------------------- Readability pass: keyboard focus
+   A visible ring for keyboard users only (:focus-visible never shows on a mouse click).
+   Inputs keep their own focus styles. Teal-ink on light screens; the brand teal on the navy sidebar. */
+:where(a, button, summary, [role="button"], [role="tab"], [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid var(--p-focus);
+  outline-offset: 2px;
+}
+.p-sidebar :where(a, button):focus-visible {
+  outline-color: var(--p-brand);
+}

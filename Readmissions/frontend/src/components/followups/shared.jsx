@@ -65,7 +65,7 @@ export function DoneDialog({ followup, onClose, onDone }) {
               Patient {followup.patient_id} · asked by {followup.requested_by?.pharmacy || followup.requested_by?.name}
             </p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="text-gray-400 hover:text-gray-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} aria-label="Close" className="text-gray-500 hover:text-gray-600"><X size={18} /></button>
         </div>
         <div className="space-y-4 px-5 py-4">
           <fieldset className="space-y-2">

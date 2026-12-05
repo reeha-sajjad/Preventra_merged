@@ -68,7 +68,7 @@ function RiskBar({ prob, prediction }) {
         <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full" style={{ background: meta.bg, color: meta.color }}>
           {meta.label}
         </span>
-        <span className="text-[10px] text-gray-400">·</span>
+        <span className="text-[10px] text-gray-500">·</span>
         <span className="text-[10px]" style={{ color: isDropout ? '#C62828' : '#2E7D32' }}>
           {prediction}
         </span>
@@ -147,7 +147,7 @@ function ColumnSettings({ visible, setVisible, columns }) {
                   )}
                 </div>
                 <span className="text-gray-700">{col.label}</span>
-                {col.alwaysOn && <span className="text-[9px] text-gray-400 ml-auto">Required</span>}
+                {col.alwaysOn && <span className="text-[9px] text-gray-500 ml-auto">Required</span>}
                 <input
                   type="checkbox"
                   checked={visible.includes(col.key)}
@@ -351,7 +351,7 @@ export default function PatientRiskPanel() {
                  title={doctorsOf(p).map(x => x.name).join(', ')}>
               {doctorsOf(p).length ? doctorsOf(p).map(x => x.name).join(', ') : 'No doctor'}
             </div>
-            <div className="text-[10px] text-gray-400 truncate mt-0.5">
+            <div className="text-[10px] text-gray-500 truncate mt-0.5">
               {(p.nurses || []).length ? p.nurses.map(n => n.name).join(', ') : 'No hospital nurse'}
             </div>
             {p.case_manager && (
@@ -403,7 +403,7 @@ export default function PatientRiskPanel() {
   /* ── Filter select component ── */
   const FilterSelect = ({ label, value, onChange, options }) => (
     <div className="flex-1" style={{ minWidth: 140 }}>
-      <label className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">{label}</label>
+      <label className="block text-[10px] font-semibold uppercase tracking-wider text-gray-500 mb-1">{label}</label>
       <select value={value} onChange={e => { onChange(e.target.value); setPage(0); }}
         className="w-full text-xs rounded-lg border border-gray-200 px-2.5 py-2 bg-white focus:outline-none focus:ring-1 focus:ring-blue-400">
         {options.map(o => <option key={o}>{o}</option>)}
@@ -467,7 +467,7 @@ export default function PatientRiskPanel() {
           <h1 className="text-xl font-semibold text-primary-dark" style={{ fontFamily: 'var(--p-font-display)' }}>
             {isInsurer ? 'All members' : 'Patients'}
           </h1>
-          <p className="text-xs text-gray-400 mt-0.5">
+          <p className="text-xs text-gray-500 mt-0.5">
             {filtered.length} {isInsurer ? 'members' : 'patients'} · {highRisk} critical risk{!redacted && ` · ${financial} financial barrier`}
           </p>
         </div>
@@ -523,7 +523,7 @@ export default function PatientRiskPanel() {
 
       {careLabel && (
         <div className="flex items-center gap-2 mb-4 text-xs">
-          <span className="text-gray-400">Showing</span>
+          <span className="text-gray-500">Showing</span>
           <span className="inline-flex items-center gap-1.5 font-medium px-2.5 py-1 rounded-full"
                 style={{ background: '#EBF4FF', color: 'var(--color-primary)' }}>
             {careLabel}
@@ -539,7 +539,7 @@ export default function PatientRiskPanel() {
             <span className="text-xs font-semibold text-gray-600 flex items-center gap-1.5">
               <Filter size={12} /> Filter Options
             </span>
-            <button onClick={() => setFiltersOpen(false)} className="text-gray-400 hover:text-gray-600">
+            <button onClick={() => setFiltersOpen(false)} className="text-gray-500 hover:text-gray-600">
               <X size={14} />
             </button>
           </div>
@@ -551,7 +551,7 @@ export default function PatientRiskPanel() {
 
             {/* Min risk slider */}
             <div className="flex-1" style={{ minWidth: 160 }}>
-              <label className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
+              <label className="block text-[10px] font-semibold uppercase tracking-wider text-gray-500 mb-1">
                 Min Risk: <span className="font-mono text-blue-600">{minRisk}%</span>
               </label>
               <input type="range" min={0} max={90} step={5} value={minRisk}
@@ -560,7 +560,7 @@ export default function PatientRiskPanel() {
 
             {/* Financial toggle */}
             {!redacted && <div className="flex-shrink-0">
-              <label className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">Financial Only</label>
+              <label className="block text-[10px] font-semibold uppercase tracking-wider text-gray-500 mb-1">Financial Only</label>
               <label className="flex items-center gap-2 cursor-pointer mt-1">
                 <div className="relative flex-shrink-0">
                   <input type="checkbox" checked={financialOnly}
@@ -627,7 +627,7 @@ export default function PatientRiskPanel() {
 
       {/* ── Risk Legend strip ────────────────────────────────────── */}
       <div className="flex items-center gap-4 mb-4 px-1 flex-wrap">
-        <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">Risk Levels:</span>
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Risk Levels:</span>
         {[
           ['Critical', '≥75%', '#C62828', '#FFEBEE'],
           ['High', '50–74%', '#EF6C00', '#FFF3E0'],
@@ -637,7 +637,7 @@ export default function PatientRiskPanel() {
           <span key={label} className="inline-flex items-center gap-1.5 text-[10px]">
             <span className="w-2.5 h-2.5 rounded-sm" style={{ background: color }} />
             <span className="font-medium" style={{ color }}>{label}</span>
-            <span className="text-gray-400">{range}</span>
+            <span className="text-gray-500">{range}</span>
           </span>
         ))}
       </div>
@@ -687,7 +687,7 @@ export default function PatientRiskPanel() {
                     {isInsurer && p.member_id && (
                       <span className="block text-xs font-mono font-semibold text-gray-700">{p.member_id}</span>
                     )}
-                    <span className="text-xs font-mono text-gray-400">#{String(p.patient_idx).padStart(3, '0')}</span>
+                    <span className="text-xs font-mono text-gray-500">#{String(p.patient_idx).padStart(3, '0')}</span>
                   </td>
                   {visibleColumns.map(col => (
                     <td key={col.key}>{renderCell(col, p)}</td>
@@ -707,7 +707,7 @@ export default function PatientRiskPanel() {
         </div>
 
         {visible.length === 0 && (
-          <div className="flex flex-col items-center justify-center h-40 text-sm text-gray-400 gap-2">
+          <div className="flex flex-col items-center justify-center h-40 text-sm text-gray-500 gap-2">
             <Search size={20} className="text-gray-300" />
             No patients match the current filters.
           </div>

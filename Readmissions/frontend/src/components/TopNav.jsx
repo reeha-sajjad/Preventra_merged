@@ -32,7 +32,7 @@ export default function TopNav({ onMenuClick = () => {} }) {
   const now = new Date();
 
   return (
-    <header className="flex shrink-0 items-center justify-between gap-3 border-b border-gray-200 bg-white px-4 py-3 sm:px-6 sm:py-4">
+    <header className="p-topnav flex shrink-0 items-center justify-between gap-3 px-4 sm:px-6">
       <div className="flex min-w-0 items-center gap-2">
         <button
           onClick={onMenuClick}
@@ -41,7 +41,7 @@ export default function TopNav({ onMenuClick = () => {} }) {
         >
           <Menu size={22} />
         </button>
-        <h2 className="truncate text-lg font-semibold text-gray-800 sm:text-xl">{title}</h2>
+        <h1 className="p-topnav-title truncate">{title}</h1>
       </div>
 
       <div className="flex shrink-0 items-center gap-2 sm:gap-4">

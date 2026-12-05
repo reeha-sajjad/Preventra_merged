@@ -183,7 +183,7 @@ export default function SurvivalAnalysis() {
                   <div className="font-display text-2xl font-semibold" style={{ color: sc.color }}>
                     {med > 180 ? '>180' : `Day ${med}`}
                   </div>
-                  <div className="text-[11px] text-gray-400 mt-1">
+                  <div className="text-[11px] text-gray-500 mt-1">
                     {med > 180 ? 'Majority never dropout' : '50% discontinued by this day'}
                   </div>
                 </div>

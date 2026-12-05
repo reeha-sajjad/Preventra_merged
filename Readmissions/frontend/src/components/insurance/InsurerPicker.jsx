@@ -34,7 +34,7 @@ export default function InsurerPicker({ value, onChange, idPrefix = 'payer', exc
         </select>
       </label>
       <label htmlFor={`${idPrefix}-member`} className="block text-sm text-gray-700">
-        Member ID <span className="text-gray-400">(optional)</span>
+        Member ID <span className="text-gray-500">(optional)</span>
         <input id={`${idPrefix}-member`} value={value.member_id || ''} onChange={set('member_id')}
           disabled={!value.insurer}
           placeholder={chosen?.format === 'mbi' ? 'e.g. 1EG4-TE5-MK73' : 'As printed on the card'}

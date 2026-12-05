@@ -105,7 +105,7 @@ export function PasswordCard() {
           className="w-full rounded-md border border-gray-300 py-2 pl-3 pr-10 text-sm focus:border-ns-navy focus:outline-none focus:ring-1 focus:ring-ns-navy" />
         <button type="button" onClick={() => setShown((s) => ({ ...s, [k]: !s[k] }))}
           aria-label={`${shown[k] ? 'Hide' : 'Show'} ${label.toLowerCase()}`}
-          className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-md text-gray-400 hover:text-gray-600">
+          className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-md text-gray-500 hover:text-gray-600">
           {shown[k] ? <EyeOff size={15} /> : <Eye size={15} />}
         </button>
       </div>

@@ -10,6 +10,7 @@ Session history is kept in an in-memory dict for v1 (24h TTL, 1000 sessions LRU)
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 import uuid
@@ -116,8 +117,12 @@ async def post_message(req: ChatRequest, user: dict = Depends(actor)) -> ChatRes
     reply_text = ""
     error: str | None = None
 
+    started = time.monotonic()
     try:
         for _ in range(_MAX_TOOL_ITERATIONS):
+            # Each step is another round trip; stop starting new ones once the answer has taken too long.
+            if time.monotonic() - started > settings.chatbot_deadline_seconds:
+                raise TimeoutError("chatbot deadline reached")
             response = await llm.chat(
                 messages=_trim(conversation),
                 tools=[chatbot_tools.TOOL_SET],
@@ -155,6 +160,11 @@ async def post_message(req: ChatRequest, user: dict = Depends(actor)) -> ChatRes
                 "I gathered several pieces of data but couldn't finish the answer within the "
                 "tool-call limit. Try rephrasing or asking one thing at a time."
             )
+    except (TimeoutError, asyncio.TimeoutError) as exc:
+        logger.warning("Chatbot answer timed out after %.0fs", time.monotonic() - started)
+        reply_text = ("That is taking longer than it should - the assistant or the database is slow to "
+                      "answer right now. Please try again, or ask a shorter question.")
+        error = f"Timeout: {exc}"
     except RuntimeError as exc:
         logger.error("Chatbot config error: %s", exc)
         reply_text = (

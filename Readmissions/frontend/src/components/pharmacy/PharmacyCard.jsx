@@ -72,7 +72,7 @@ export default function PharmacyCard({ patientId }) {
         </form>
       ) : (
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-          <span className={`text-sm ${data.pharmacy ? 'text-gray-800' : 'text-gray-400'}`}>
+          <span className={`text-sm ${data.pharmacy ? 'text-gray-800' : 'text-gray-500'}`}>
             {data.pharmacy ? data.pharmacy.name : 'No pharmacy on file.'}
           </span>
           {data.can_set && (
@@ -82,7 +82,7 @@ export default function PharmacyCard({ patientId }) {
             </button>
           )}
           {data.last_change && (
-            <p className="w-full text-xs text-gray-400">
+            <p className="w-full text-xs text-gray-500">
               {data.last_change.to ? (data.last_change.from ? `Changed from ${data.last_change.from}` : 'Set')
                 : `Removed ${data.last_change.from}`}
               {data.last_change.by ? ` by ${data.last_change.by}` : ''}

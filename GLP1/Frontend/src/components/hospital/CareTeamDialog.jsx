@@ -103,26 +103,26 @@ export default function CareTeamDialog({ patientIdxs, hospitalId, current, onClo
     const shown = everyone.filter(matches);
     return (
       <fieldset>
-        <legend className="text-xs font-semibold uppercase tracking-wider text-gray-400">
+        <legend className="text-xs font-semibold uppercase tracking-wider text-gray-500">
           {title}{single && picked[kind].size ? ` · ${picked[kind].size} assigned` : ''}
         </legend>
         {everyone.length === 0 && (
-          <p className="mt-1.5 text-sm text-gray-400">No {kind} accounts in this hospital yet.</p>
+          <p className="mt-1.5 text-sm text-gray-500">No {kind} accounts in this hospital yet.</p>
         )}
         {everyone.length > 0 && shown.length === 0 && (
-          <p className="mt-1.5 text-sm text-gray-400">No {kind}s match your search.</p>
+          <p className="mt-1.5 text-sm text-gray-500">No {kind}s match your search.</p>
         )}
         <div className="mt-1.5 max-h-44 overflow-y-auto space-y-1">
           {shown.map((p) => single ? (
             <label key={p.id} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-gray-50 cursor-pointer">
               <input type="checkbox" checked={picked[kind].has(p.id)} onChange={() => toggle(kind, p.id)} />
               <span className="flex-1 text-gray-700">{p.name}</span>
-              <span className="text-xs text-gray-400">{p.patients} patients</span>
+              <span className="text-xs text-gray-500">{p.patients} patients</span>
             </label>
           ) : (
             <div key={p.id} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-gray-50">
               <span className="flex-1 text-gray-700">{p.name}</span>
-              <span className="text-xs text-gray-400 mr-1">{p.patients} patients</span>
+              <span className="text-xs text-gray-500 mr-1">{p.patients} patients</span>
               {['add', 'remove'].map((action) => {
                 const on = picked[kind][p.id] === action;
                 const color = action === 'add' ? '#2E7D32' : '#C62828';
@@ -153,12 +153,12 @@ export default function CareTeamDialog({ patientIdxs, hospitalId, current, onClo
             <h2 className="text-base font-semibold text-gray-800">
               {single ? `Care team for patient #${patientIdxs[0]}` : `Care team for ${patientIdxs.length} patients`}
             </h2>
-            <p className="text-xs text-gray-400 mt-0.5">
+            <p className="text-xs text-gray-500 mt-0.5">
               {single ? 'Tick everyone who looks after this patient.'
                 : 'Add or remove people for all selected patients. Anyone left alone stays as they are.'}
             </p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="text-gray-400 hover:text-gray-600">
+          <button type="button" onClick={onClose} aria-label="Close" className="text-gray-500 hover:text-gray-600">
             <X size={18} />
           </button>
         </div>
@@ -175,7 +175,7 @@ export default function CareTeamDialog({ patientIdxs, hospitalId, current, onClo
             {section('nurse', 'Hospital nurses')}
             {people.case_manager.length > 0 && (
               <label className="block">
-                <span className="text-xs font-semibold uppercase tracking-wider text-gray-400">Case manager</span>
+                <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Case manager</span>
                 <select value={caseManager} onChange={(e) => setCaseManager(e.target.value)}
                   className="mt-1.5 w-full text-sm rounded-lg border border-gray-200 px-3 py-2 bg-white focus:outline-none focus:ring-1 focus:ring-blue-400">
                   {!single && <option value={KEEP}>Leave as it is</option>}
@@ -184,7 +184,7 @@ export default function CareTeamDialog({ patientIdxs, hospitalId, current, onClo
                     <option key={p.id} value={p.id}>{p.name} · {p.patients} patients</option>
                   ))}
                 </select>
-                <span className="mt-1 block text-[11px] text-gray-400">
+                <span className="mt-1 block text-[11px] text-gray-500">
                   One per patient: their point of contact. New follow-up requests go to this person first.
                 </span>
               </label>

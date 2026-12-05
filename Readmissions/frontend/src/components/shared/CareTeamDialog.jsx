@@ -82,7 +82,7 @@ export default function CareTeamDialog({ patientIds, hospitalId, current, onClos
             {single ? `Care team for ${patientIds[0]}` : `Care team for ${patientIds.length} patients`}
           </h2>
           <button type="button" onClick={onClose} aria-label="Close"
-            className="rounded-full p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600"><X size={18} /></button>
+            className="rounded-full p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-600"><X size={18} /></button>
         </div>
         <div className="space-y-5 px-5 py-4">
           {!staff && !error && <div className="h-24 animate-pulse rounded-lg bg-gray-100" />}
@@ -131,7 +131,7 @@ export default function CareTeamDialog({ patientIds, hospitalId, current, onClos
                     <input type="checkbox" checked={nurseIds.includes(n.id)} onChange={() => toggleNurse(n.id)}
                       className="accent-ns-navy" />
                     <span className="flex-1 text-gray-800">{n.name}</span>
-                    <span className="text-xs text-gray-400">{n.patients} patients</span>
+                    <span className="text-xs text-gray-500">{n.patients} patients</span>
                   </label>
                 ))}
               </div>

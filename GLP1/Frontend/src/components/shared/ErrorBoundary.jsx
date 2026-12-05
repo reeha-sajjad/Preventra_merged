@@ -14,7 +14,7 @@ export class ErrorBoundary extends Component {
           <div className="text-sm font-semibold text-red-600 mb-1">
             Failed to load this section
           </div>
-          <div className="text-xs text-gray-400 mb-3">
+          <div className="text-xs text-gray-500 mb-3">
             {this.state.error.message}
           </div>
           <button

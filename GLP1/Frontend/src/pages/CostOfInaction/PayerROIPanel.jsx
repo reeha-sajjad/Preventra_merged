@@ -225,7 +225,7 @@ export default function PayerROIPanel() {
         <div className="px-5 py-6 sm:px-8 sm:py-8 border-t border-gray-100">
           <div className="mb-4 animate-fade-up" style={{ animationDelay: '0.32s' }}>
             <div className="text-sm font-semibold text-gray-900">Net ROI by cluster</div>
-            <div className="text-[11px] text-gray-400 mt-0.5">At 1, 3, 5, and 10-year horizons</div>
+            <div className="text-[11px] text-gray-500 mt-0.5">At 1, 3, 5, and 10-year horizons</div>
           </div>
           <div className="animate-fade-up" style={{ animationDelay: '0.4s' }}>
             {loading && !data
@@ -239,7 +239,7 @@ export default function PayerROIPanel() {
       <div className="card p-8 animate-fade-up" style={{ animationDelay: '0.48s' }}>
         <div className="mb-6">
           <div className="text-sm font-semibold text-gray-900">10-year Net ROI trajectory</div>
-          <div className="text-[11px] text-gray-400 mt-0.5">Per-year return by cluster — steeper slopes indicate faster payoff</div>
+          <div className="text-[11px] text-gray-500 mt-0.5">Per-year return by cluster — steeper slopes indicate faster payoff</div>
         </div>
         {loading && !data
           ? <SkeletonChart h={300} />

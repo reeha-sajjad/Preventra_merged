@@ -202,7 +202,7 @@ export function FieldLabel({ label, hint }) {
   return (
     <label className="block text-sm font-medium text-gray-700 mb-1.5">
       {label}
-      {hint && <span className="ml-1 text-gray-400 text-xs font-normal">({hint})</span>}
+      {hint && <span className="ml-1 text-gray-500 text-xs font-normal">({hint})</span>}
     </label>
   );
 }
@@ -271,11 +271,11 @@ export function LabField({ field, value, onChange }) {
           onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}
           className={`${CONTROL_CLASS} pr-16`}
         />
-        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 pointer-events-none">
+        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-500 pointer-events-none">
           {field.unit}
         </span>
       </div>
-      <p className="text-xs text-gray-400 mt-1">Normal {field.ref} {field.unit}</p>
+      <p className="text-xs text-gray-500 mt-1">Normal {field.ref} {field.unit}</p>
     </div>
   );
 }
@@ -328,7 +328,7 @@ export function CheckboxField({ label, weight, checked, onChange }) {
       />
       <span className="text-sm text-gray-700 group-hover:text-gray-900 leading-snug">
         {label}
-        {weight ? <span className="ml-1 text-xs text-gray-400">+{weight}</span> : null}
+        {weight ? <span className="ml-1 text-xs text-gray-500">+{weight}</span> : null}
       </span>
     </label>
   );

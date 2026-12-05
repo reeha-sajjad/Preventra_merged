@@ -253,7 +253,7 @@ export default function UpdatePatient() {
                 <TrendingUp size={20} className="text-gray-400" />
                 <span>Recalculated Result</span>
               </h2>
-              <span className="text-xs text-gray-400 font-mono">{id}</span>
+              <span className="text-xs text-gray-500 font-mono">{id}</span>
             </div>
 
             <div className="flex items-center justify-center space-x-10 py-4">

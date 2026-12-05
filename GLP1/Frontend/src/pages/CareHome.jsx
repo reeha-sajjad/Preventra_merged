@@ -80,7 +80,7 @@ export default function CareHome() {
             those patients appear here.
           </p>
           <div className="mt-4 flex justify-center"><EmergencyAccessButton /></div>
-          <p className="mt-2 text-[11px] text-gray-400">Treating a patient who isn&rsquo;t on your list in an emergency? Use emergency access.</p>
+          <p className="mt-2 text-[11px] text-gray-500">Treating a patient who isn&rsquo;t on your list in an emergency? Use emergency access.</p>
         </div>
       </div>
     );
@@ -99,7 +99,7 @@ export default function CareHome() {
               <Stethoscope size={17} className="text-gray-400" />
               Your patients
             </h2>
-            <p className="text-xs text-gray-400 mt-0.5">
+            <p className="text-xs text-gray-500 mt-0.5">
               {total.toLocaleString()} {total === 1 ? 'patient' : 'patients'} on GLP-1 therapy assigned to you
               {roleLabel ? ` as ${/^[aeiou]/i.test(roleLabel) ? 'an' : 'a'} ${roleLabel.toLowerCase()}` : ''}
             </p>
@@ -137,7 +137,7 @@ export default function CareHome() {
                 <li key={b.key} className="flex items-center justify-between text-xs">
                   <span className="flex items-center gap-2 text-gray-600">
                     <span className="w-2 h-2 rounded-full" style={{ background: b.color }} />
-                    {b.label} <span className="text-gray-400">· {b.range}</span>
+                    {b.label} <span className="text-gray-500">· {b.range}</span>
                   </span>
                   <Count n={b.n} share={pct(b.n)} />
                 </li>
@@ -170,7 +170,7 @@ export default function CareHome() {
               <h2 className="text-base font-semibold text-gray-800" style={{ fontFamily: 'var(--p-font-display)' }}>
                 Needs attention
               </h2>
-              <p className="text-xs text-gray-400 mt-0.5">
+              <p className="text-xs text-gray-500 mt-0.5">
                 {critical.n
                   ? `${critical.n.toLocaleString()} of your patients are at critical risk of stopping their GLP-1 therapy, highest first`
                   : 'None of your patients is at critical risk right now'}
@@ -227,7 +227,7 @@ export default function CareHome() {
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-xs text-gray-700 truncate font-medium">{reason}</span>
                     <span className="text-xs font-mono font-semibold ml-2 flex-shrink-0 text-gray-600">
-                      {n.toLocaleString()} <span className="font-normal text-gray-400">· {pct(n)}%</span>
+                      {n.toLocaleString()} <span className="font-normal text-gray-500">· {pct(n)}%</span>
                     </span>
                   </div>
                   <div className="h-1.5 rounded-full overflow-hidden" style={{ background: '#EDF2F7' }}>
@@ -256,7 +256,7 @@ export default function CareHome() {
               <div key={s.cluster} className="flex items-center justify-between gap-3 py-2.5">
                 <SegmentDot cluster={s.cluster} />
                 <div className="flex items-center gap-4 text-xs flex-shrink-0">
-                  <span className="text-gray-400">
+                  <span className="text-gray-500">
                     {s.critical ? <><b style={{ color: '#C62828' }}>{s.critical.toLocaleString()}</b> critical</> : 'none critical'}
                   </span>
                   <span className="w-20 text-right"><Count n={s.n} share={pct(s.n)} /></span>
@@ -275,11 +275,11 @@ export default function CareHome() {
 function Tile({ icon: Icon, label, value, sub, color, to }) {
   const body = (
     <>
-      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-gray-400">
+      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-gray-500">
         <Icon size={12} style={{ color }} /> {label}
       </div>
       <div className="font-display text-2xl font-semibold text-gray-800 mt-1 leading-none">{value.toLocaleString()}</div>
-      {sub && <div className="text-[11px] text-gray-400 mt-1">{sub}</div>}
+      {sub && <div className="text-[11px] text-gray-500 mt-1">{sub}</div>}
     </>
   );
   return to
@@ -289,7 +289,7 @@ function Tile({ icon: Icon, label, value, sub, color, to }) {
 
 function MiniHeading({ icon: Icon, children }) {
   return (
-    <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-2 flex items-center gap-1.5">
+    <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-500 mb-2 flex items-center gap-1.5">
       <Icon size={12} /> {children}
     </div>
   );
@@ -298,7 +298,7 @@ function MiniHeading({ icon: Icon, children }) {
 function Count({ n, share }) {
   return (
     <span className="font-semibold text-gray-800">
-      {n.toLocaleString()} <span className="font-normal text-gray-400">· {share}%</span>
+      {n.toLocaleString()} <span className="font-normal text-gray-500">· {share}%</span>
     </span>
   );
 }

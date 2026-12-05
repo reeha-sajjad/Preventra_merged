@@ -42,7 +42,7 @@ export default function AppSwitcher({ onNavigate = () => {} }) {
   return (
     <div className="border-t border-gray-700 p-4">
       {hasGlp1 && (
-        <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-gray-400">
+        <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
           <ArrowLeftRight size={14} />
           Switch app
         </div>
@@ -74,7 +74,7 @@ export default function AppSwitcher({ onNavigate = () => {} }) {
       )}
 
       {claims.email && (
-        <div className="mt-3 truncate text-xs text-gray-400" title={claims.email}>
+        <div className="mt-3 truncate text-xs text-gray-500" title={claims.email}>
           {claims.email}
           {ROLE_LABELS[claims.role] && <span className="text-gray-500"> · {ROLE_LABELS[claims.role]}</span>}
         </div>
@@ -83,7 +83,7 @@ export default function AppSwitcher({ onNavigate = () => {} }) {
       <button
         type="button"
         onClick={signOut}
-        className="mt-2 flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-gray-400 transition-colors hover:bg-gray-800 hover:text-white"
+        className="mt-2 flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-gray-500 transition-colors hover:bg-gray-800 hover:text-white"
       >
         <LogOut size={16} />
         Sign out

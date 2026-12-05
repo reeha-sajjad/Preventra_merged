@@ -480,7 +480,7 @@ function AlertCard({ alert, doctorId, routedTo, actions, urgencies, onOpenPatien
             <div className="text-xs text-gray-500">
               → {forecast.projected_score}% in {forecast.horizon_weeks} wks
             </div>
-            <div className="text-xs text-gray-400 mt-1">week {alert.week_number}</div>
+            <div className="text-xs text-gray-500 mt-1">week {alert.week_number}</div>
           </div>
         </div>
 
@@ -497,7 +497,7 @@ function AlertCard({ alert, doctorId, routedTo, actions, urgencies, onOpenPatien
           ))}
         </ul>
 
-        <p className="text-xs text-gray-400 mt-3">
+        <p className="text-xs text-gray-500 mt-3">
           {routedTo ? `Routed to ${routedTo}` : 'Routed to you'}: {alert.routing_reason} · review {forecast.recommended_review_by}
         </p>
       </div>
@@ -624,7 +624,7 @@ function RegisterForm({ specialties, groups, onDone, onCancel }) {
     <form onSubmit={submit} className="bg-white rounded-lg border border-gray-200 p-5 space-y-4">
       <div className="flex items-center justify-between">
         <h2 className="text-base font-semibold text-ns-navy">Register a clinician</h2>
-        <button type="button" onClick={onCancel} className="text-gray-400 hover:text-gray-600">
+        <button type="button" onClick={onCancel} className="text-gray-500 hover:text-gray-600">
           <X size={18} />
         </button>
       </div>
@@ -661,7 +661,7 @@ function RegisterForm({ specialties, groups, onDone, onCancel }) {
       <div>
         <label className="block text-xs font-semibold uppercase tracking-wide text-gray-500 mb-1.5">
           Conditions covered
-          <span className="font-normal normal-case tracking-normal text-gray-400">
+          <span className="font-normal normal-case tracking-normal text-gray-500">
             {' '}— optional; alerts for these route here first
           </span>
         </label>
@@ -713,7 +713,7 @@ function ScanProgress({ scan, onDismiss }) {
           {running ? `Forecast sweep — ${scan.current_step}` : `Sweep ${scan.status.toLowerCase()}`}
         </span>
         {!running && (
-          <button onClick={onDismiss} className="text-gray-400 hover:text-gray-600">
+          <button onClick={onDismiss} className="text-gray-500 hover:text-gray-600">
             <X size={16} />
           </button>
         )}

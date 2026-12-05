@@ -76,13 +76,13 @@ export default function MedicinesCard({ patientId }) {
       )}
 
       {data.medicines.length === 0 && !editing && (
-        <p className="mt-4 text-sm text-gray-400">No medicines recorded yet.</p>
+        <p className="mt-4 text-sm text-gray-500">No medicines recorded yet.</p>
       )}
       {data.medicines.length > 0 && (
         <div className="mt-4 overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b text-left text-xs uppercase tracking-wide text-gray-400">
+              <tr className="border-b text-left text-xs uppercase tracking-wide text-gray-500">
                 <th className="py-2 pr-3 font-medium">Medicine</th>
                 <th className="py-2 pr-3 font-medium">Dose</th>
                 <th className="py-2 pr-3 font-medium">How</th>
@@ -164,7 +164,7 @@ export default function MedicinesCard({ patientId }) {
         <div className="mt-4 space-y-2 rounded-lg border border-red-100 bg-red-50/50 p-4">
           <div className="flex items-start justify-between">
             <p className="text-sm font-medium text-gray-800">Stop {stopping.drug} {stopping.dose}?</p>
-            <button type="button" onClick={() => setStopping(null)} aria-label="Close" className="text-gray-400"><X size={16} /></button>
+            <button type="button" onClick={() => setStopping(null)} aria-label="Close" className="text-gray-500"><X size={16} /></button>
           </div>
           <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200}
             placeholder="Why (optional), e.g. side effects" className={field} />

@@ -61,15 +61,15 @@ export function DoneDialog({ followup, onClose, onDone }) {
         <div className="flex items-start justify-between px-5 py-4 border-b border-gray-100">
           <div>
             <h2 className="text-base font-semibold text-gray-800">Mark follow-up done</h2>
-            <p className="text-xs text-gray-400 mt-0.5">
+            <p className="text-xs text-gray-500 mt-0.5">
               Patient #{followup.patient_idx} · asked by {followup.requested_by?.pharmacy || followup.requested_by?.name}
             </p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="text-gray-400 hover:text-gray-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} aria-label="Close" className="text-gray-500 hover:text-gray-600"><X size={18} /></button>
         </div>
         <div className="px-5 py-4 space-y-4">
           <fieldset className="space-y-2">
-            <legend className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2">What happened</legend>
+            <legend className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-2">What happened</legend>
             {OUTCOMES.map((o) => (
               <label key={o.key}
                 className="flex items-center gap-3 rounded-lg border px-3 py-2.5 cursor-pointer transition-colors"
@@ -78,18 +78,18 @@ export function DoneDialog({ followup, onClose, onDone }) {
                 <o.icon size={16} style={{ color: o.color }} />
                 <span className="flex-1">
                   <span className="block text-sm font-medium text-gray-800">{o.label}</span>
-                  <span className="block text-xs text-gray-400">{o.hint}</span>
+                  <span className="block text-xs text-gray-500">{o.hint}</span>
                 </span>
               </label>
             ))}
           </fieldset>
           <label className="block">
-            <span className="text-xs font-semibold uppercase tracking-wider text-gray-400">Note for the care team (optional)</span>
+            <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Note for the care team (optional)</span>
             <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={2}
               placeholder="e.g. Tuesday clinic, 10:30"
               className="mt-1.5 w-full text-sm rounded-lg border border-gray-200 px-3 py-2 focus:outline-none focus:ring-1 focus:ring-blue-400" />
           </label>
-          <p className="text-[11px] text-gray-400">Book the appointment in the hospital&rsquo;s own system first. This only records that it was dealt with.</p>
+          <p className="text-[11px] text-gray-500">Book the appointment in the hospital&rsquo;s own system first. This only records that it was dealt with.</p>
           {error && <p className="rounded-md px-3 py-2 text-sm" style={{ background: '#FFEBEE', color: '#C62828' }}>{error}</p>}
         </div>
         <div className="flex justify-end gap-2 px-5 py-3 border-t border-gray-100">
@@ -142,10 +142,10 @@ export function HandOverDialog({ followup, onClose, onDone }) {
             <h2 className="text-base font-semibold text-gray-800">
               {followup.status === 'open' ? 'Assign follow-up' : 'Hand over follow-up'}
             </h2>
-            <p className="text-xs text-gray-400 mt-0.5">Patient #{followup.patient_idx}
+            <p className="text-xs text-gray-500 mt-0.5">Patient #{followup.patient_idx}
               {followup.taken_by ? ` · now with ${followup.taken_by.name}` : ''}</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="text-gray-400 hover:text-gray-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} aria-label="Close" className="text-gray-500 hover:text-gray-600"><X size={18} /></button>
         </div>
         <div className="px-5 py-4 space-y-3">
           {!people && !error && <div className="h-10 rounded-lg bg-gray-100 animate-pulse" />}
@@ -154,7 +154,7 @@ export function HandOverDialog({ followup, onClose, onDone }) {
           )}
           {people && people.length > 0 && (
             <label className="block">
-              <span className="text-xs font-semibold uppercase tracking-wider text-gray-400">Give it to</span>
+              <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Give it to</span>
               <select value={to} onChange={(e) => setTo(e.target.value)}
                 className="mt-1.5 w-full text-sm rounded-lg border border-gray-200 px-3 py-2 bg-white focus:outline-none focus:ring-1 focus:ring-blue-400">
                 <option value="">Choose a case manager…</option>
@@ -162,7 +162,7 @@ export function HandOverDialog({ followup, onClose, onDone }) {
               </select>
             </label>
           )}
-          <p className="text-[11px] text-gray-400">They become the person handling it. The change is kept in the request&rsquo;s history.</p>
+          <p className="text-[11px] text-gray-500">They become the person handling it. The change is kept in the request&rsquo;s history.</p>
           {error && <p className="rounded-md px-3 py-2 text-sm" style={{ background: '#FFEBEE', color: '#C62828' }}>{error}</p>}
         </div>
         <div className="flex justify-end gap-2 px-5 py-3 border-t border-gray-100">

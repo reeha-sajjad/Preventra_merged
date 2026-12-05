@@ -78,7 +78,7 @@ export default function InsuranceCard({ patientId, compact = false }) {
 
   const body = changing ? payerForm : !data.insurer ? (
     <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-      <p className="text-sm text-gray-400">No insurer on file.</p>
+      <p className="text-sm text-gray-500">No insurer on file.</p>
       {canSet && (
         <button type="button" onClick={startChange}
           className="inline-flex items-center gap-1 text-xs font-medium text-ns-navy">
@@ -107,7 +107,7 @@ export default function InsuranceCard({ patientId, compact = false }) {
   ) : (
     <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
       <span className="text-sm text-gray-800">{data.insurer.name}</span>
-      <span className={`font-mono text-sm ${data.member_id ? 'font-semibold text-gray-900' : 'text-gray-400'}`}>
+      <span className={`font-mono text-sm ${data.member_id ? 'font-semibold text-gray-900' : 'text-gray-500'}`}>
         {data.member_id || 'No member ID yet'}
       </span>
       {data.can_edit && (
@@ -123,7 +123,7 @@ export default function InsuranceCard({ patientId, compact = false }) {
         </button>
       )}
       {canSet && lastChange && (
-        <p className="w-full text-xs text-gray-400">
+        <p className="w-full text-xs text-gray-500">
           {lastChange.from ? `Changed from ${lastChange.from}` : 'Set'}
           {lastChange.by ? ` by ${lastChange.by}` : ''}
           {lastChange.at ? ` on ${new Date(lastChange.at).toLocaleDateString()}` : ''}

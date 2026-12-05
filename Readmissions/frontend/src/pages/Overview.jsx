@@ -153,7 +153,7 @@ export default function Overview() {
               <li key={b}>
                 <Link to={`/patients?filter=${b}`} className="flex items-center justify-between rounded-md px-2 py-1.5 hover:bg-gray-50">
                   <span className="flex items-center gap-2 text-gray-700"><span className={`h-3 w-3 rounded-full ${c}`} />{b}</span>
-                  <span className="font-semibold text-gray-900">{bands[b].toLocaleString()} <span className="font-normal text-gray-400">· {pct(bands[b])}%</span></span>
+                  <span className="font-semibold text-gray-900">{bands[b].toLocaleString()} <span className="font-normal text-gray-500">· {pct(bands[b])}%</span></span>
                 </Link>
               </li>
             ))}
@@ -173,7 +173,7 @@ export default function Overview() {
                 </div>
               </li>
             ))}
-            {!(data.insurer_mix || []).length && <li className="text-gray-400">No patients yet.</li>}
+            {!(data.insurer_mix || []).length && <li className="text-gray-500">No patients yet.</li>}
           </ul>
         </section>
       </div>

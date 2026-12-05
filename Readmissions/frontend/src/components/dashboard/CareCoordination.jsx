@@ -128,12 +128,12 @@ export default function CareCoordination({ patientId }) {
         <div>
           <div className="text-sm font-medium text-gray-700 mb-1.5">Assigned Coordinator</div>
           <div className="text-sm text-gray-800">
-            {careActions?.coordinator_name || <span className="text-gray-400">None assigned yet</span>}
+            {careActions?.coordinator_name || <span className="text-gray-500">None assigned yet</span>}
           </div>
         </div>
       )}
       {careActions?.assigned_at && (
-        <p className="text-xs text-gray-400 -mt-3">Last assigned: {careActions.assigned_at}</p>
+        <p className="text-xs text-gray-500 -mt-3">Last assigned: {careActions.assigned_at}</p>
       )}
 
       {/* Notes timeline */}
@@ -141,12 +141,12 @@ export default function CareCoordination({ patientId }) {
         <h3 className="text-sm font-semibold text-gray-700 mb-2">Notes Timeline</h3>
         <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
           {(careActions?.notes || []).length === 0 && (
-            <p className="text-sm text-gray-400 italic">No notes yet.</p>
+            <p className="text-sm text-gray-500 italic">No notes yet.</p>
           )}
           {[...(careActions?.notes || [])].reverse().map((note, idx) => (
             <div key={idx} className="bg-gray-50 border border-gray-100 rounded-lg p-3">
               <p className="text-sm text-gray-800">{note.text}</p>
-              <p className="text-xs text-gray-400 mt-1">{note.author} — {note.created_at}</p>
+              <p className="text-xs text-gray-500 mt-1">{note.author} — {note.created_at}</p>
             </div>
           ))}
         </div>

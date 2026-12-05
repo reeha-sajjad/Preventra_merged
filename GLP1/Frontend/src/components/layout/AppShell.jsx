@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useRole } from '../../context/RoleContext';
 import { useAuth } from '../../context/AuthContext';
@@ -48,7 +48,7 @@ function NavItem({ item, collapsed, isCostView, extra = {}, badges = {} }) {
   return (
     <NavLink
       key={to} to={to} {...extra}
-      className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+      className={({ isActive }) => `p-nav-link ${isActive ? 'active' : ''}`}
       title={collapsed ? label : undefined}
       style={{ opacity: mismatch ? 0.5 : 1 }}
     >
@@ -79,6 +79,11 @@ export default function AppShell({ children }) {
   const isPatient = isPatientRole || isCaretaker;
   const { logout, user, token } = useAuth();
   const location = useLocation();
+  // The content area is its own scroller and keeps its position between pages, so a new page could
+  // open half-way down (on Cost of Inaction: straight onto the dark Payer ROI panel while the panels
+  // above were still loading). Start every page at the top.
+  const mainRef = useRef(null);
+  useEffect(() => { mainRef.current?.scrollTo({ top: 0 }); }, [location.pathname]);
   const allowed = (item) => !item.only || roleFlags[item.only];
 
   // Follow-ups waiting for someone to take them - the sidebar badge.
@@ -124,23 +129,22 @@ export default function AppShell({ children }) {
 
       {/* ── Sidebar ─────────────────────────────────────────────── */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex flex-col h-full flex-shrink-0
+        className={`p-sidebar fixed inset-y-0 left-0 z-40 flex flex-col h-full flex-shrink-0
           transition-transform duration-300 ease-in-out
           lg:static lg:translate-x-0 lg:z-auto lg:transition-all
           ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}`}
         style={{
-          width: isCollapsed ? 68 : 240,
-          background: 'var(--bg-sidebar)',
-          borderRight: '1px solid rgba(255,255,255,0.06)',
+          // Shared chrome (styles/preventra-tokens.css): same width, colour and border as Readmissions.
+          width: isCollapsed ? 'var(--p-sidebar-w-collapsed)' : 'var(--p-sidebar-w)',
         }}
       >
         {/* Logo */}
-        <div className="flex items-center gap-3 px-4 h-[60px] flex-shrink-0 border-b border-white/10">
-                    <img src="/preventra-logo.png" alt="Preventra" className="flex-shrink-0 h-10 w-auto object-contain" />
+        <div className="p-brand">
+          <img src="/logo-mark.png" alt="Preventra" />
           {!isCollapsed && (
             <div className="animate-fade-in overflow-hidden flex-1">
-              <div className="text-white font-display text-sm font-semibold leading-tight">GLP-1</div>
-              <div className="text-white/40 text-[10px] tracking-widest uppercase">Analytics</div>
+              <div className="p-brand-name">Preventra</div>
+              <div className="p-brand-app">GLP-1 Analytics</div>
             </div>
           )}
           <button
@@ -168,21 +172,21 @@ export default function AppShell({ children }) {
         <nav className="flex-1 overflow-y-auto px-2 py-2 space-y-0.5" onClick={() => setMobileOpen(false)}>
           {isPatient ? (
             // A patient sees one thing: their own record, in plain words.
-            <NavLink to="/" end className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+            <NavLink to="/" end className={({ isActive }) => `p-nav-link ${isActive ? 'active' : ''}`}
               title={isCollapsed ? (isCaretaker ? 'People I care for' : 'My health') : undefined}>
               <UserCircle size={17} className="nav-icon flex-shrink-0" />
               {!isCollapsed && <span className="animate-fade-in">{isCaretaker ? 'People I care for' : 'My health'}</span>}
             </NavLink>
           ) : (<>
           {/* Section: Overview */}
-          {!isCollapsed && <div className="text-[10px] text-white/25 uppercase tracking-widest px-3 pt-3 pb-1">Overview</div>}
+          {!isCollapsed && <div className="p-nav-section px-3 pt-3 pb-1">Overview</div>}
           {NAV_ITEMS.filter((i) => i.section === 'overview' && allowed(i)).map(item => (
             <NavItem key={item.label} item={item} collapsed={isCollapsed} isCostView={isCostView}
               extra={item.to === '/' ? { end: true } : {}} badges={badges} />
           ))}
 
           {/* Section: Analytics */}
-          {!isCollapsed && <div className="text-[10px] text-white/25 uppercase tracking-widest px-3 pt-4 pb-1">Analytics</div>}
+          {!isCollapsed && <div className="p-nav-section px-3 pt-4 pb-1">Analytics</div>}
           {NAV_ITEMS.filter((i) => i.section === 'analytics' && allowed(i)).map(item => (
             <NavItem key={item.label} item={item} collapsed={isCollapsed} isCostView={isCostView} />
           ))}
@@ -191,7 +195,7 @@ export default function AppShell({ children }) {
               not dimmed, for everyone else (the backend refuses them anyway) */}
           {isCostView && !isCollapsed && (
             <div className="flex items-center gap-2 px-3 pt-4 pb-1">
-              <div className="text-[10px] text-white/25 uppercase tracking-widest">Financial</div>
+              <div className="p-nav-section">Financial</div>
               <div className="text-[9px] bg-blue-500/30 text-blue-300 px-1.5 py-0.5 rounded-full">Primary</div>
             </div>
           )}
@@ -200,8 +204,8 @@ export default function AppShell({ children }) {
           ))}
 
           {/* Settings */}
-          {!isCollapsed && <div className="text-[10px] text-white/25 uppercase tracking-widest px-3 pt-4 pb-1">System</div>}
-          <NavLink to="/settings" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+          {!isCollapsed && <div className="p-nav-section px-3 pt-4 pb-1">System</div>}
+          <NavLink to="/settings" className={({ isActive }) => `p-nav-link ${isActive ? 'active' : ''}`}
             title={isCollapsed ? 'Settings' : undefined}>
             <Settings size={17} className="nav-icon flex-shrink-0" />
             {!isCollapsed && <span className="animate-fade-in">Settings & Data Info</span>}
@@ -211,7 +215,7 @@ export default function AppShell({ children }) {
         {/* Switch App */}
       {!collapsed && user?.app_access?.includes('readmissions') && (
         <div className="mx-3 mb-2 pt-2 border-t border-white/10">
-          <div className="text-[10px] text-white/25 uppercase tracking-widest px-1 pb-1">
+          <div className="p-nav-section px-1 pb-1">
             Switch App
           </div>
           <a
@@ -245,10 +249,11 @@ export default function AppShell({ children }) {
         <div className="hidden lg:block border-t border-white/10 p-2">
           <button
             onClick={() => setCollapsed(c => !c)}
-            className="w-full flex items-center justify-center h-9 rounded-lg text-white/40 hover:text-white hover:bg-white/08 transition-colors"
+            className="p-collapse-btn"
+            aria-label={isCollapsed ? 'Expand menu' : 'Collapse menu'}
           >
             {isCollapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
-            {!isCollapsed && <span className="ml-2 text-xs animate-fade-in">Collapse</span>}
+            {!isCollapsed && <span className="animate-fade-in">Collapse</span>}
           </button>
         </div>
       </aside>
@@ -256,8 +261,7 @@ export default function AppShell({ children }) {
       {/* ── Main area ────────────────────────────────────────────── */}
       <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
         {/* Topnav */}
-        <header className="flex-shrink-0 flex items-center justify-between gap-3 px-4 lg:px-6"
-          style={{ height: 60, background: 'var(--bg-surface)', borderBottom: '1px solid var(--border)' }}>
+        <header className="p-topnav flex-shrink-0 flex items-center justify-between gap-3 px-4 lg:px-6">
           <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={() => setMobileOpen(true)}
@@ -267,8 +271,8 @@ export default function AppShell({ children }) {
               <Menu size={20} />
             </button>
             <div className="min-w-0">
-              <h1 className="font-display text-xl font-semibold text-primary-dark leading-tight truncate">{pageTitle}</h1>
-              <p className="hidden sm:block text-xs text-gray-400 leading-none mt-0.5">GLP-1 Adherence & Cost Intelligence Platform</p>
+              <h1 className="p-topnav-title truncate">{pageTitle}</h1>
+              <p className="hidden sm:block text-xs text-gray-500 leading-none mt-0.5">GLP-1 Adherence & Cost Intelligence Platform</p>
             </div>
           </div>
           <div className="flex items-center gap-3 flex-shrink-0">
@@ -282,14 +286,14 @@ export default function AppShell({ children }) {
               <span className="hidden sm:inline">{roleLabel}</span>
             </div>
             {/* Data freshness */}
-            <div className="hidden md:block text-xs text-gray-400">
+            <div className="hidden md:block text-xs text-gray-500">
               Data as of <span className="font-medium text-gray-600">May 2026</span>
             </div>
           </div>
         </header>
 
         {/* Page content */}
-        <main className="flex-1 overflow-auto p-4 lg:p-6">
+        <main ref={mainRef} className="flex-1 overflow-auto p-4 lg:p-6">
           {children}
         </main>
       </div>

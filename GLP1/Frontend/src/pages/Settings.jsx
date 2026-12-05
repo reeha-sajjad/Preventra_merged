@@ -71,13 +71,13 @@ function AboutModel({ info }) {
         </div>
         <div>
           <div className="font-semibold text-gray-800">About the dropout-risk model</div>
-          <div className="text-xs text-gray-400">What the risk scores on these pages are, and where they come from</div>
+          <div className="text-xs text-gray-500">What the risk scores on these pages are, and where they come from</div>
         </div>
       </div>
       <dl className="divide-y divide-gray-100">
         {rows.map(([k, v]) => (
           <div key={k} className="grid gap-1 py-3 sm:grid-cols-[180px_1fr] sm:gap-4">
-            <dt className="text-xs font-semibold uppercase tracking-wider text-gray-400">{k}</dt>
+            <dt className="text-xs font-semibold uppercase tracking-wider text-gray-500">{k}</dt>
             <dd className="text-sm text-gray-700 leading-relaxed">{v}</dd>
           </div>
         ))}
@@ -104,7 +104,7 @@ function ModelPerformance({ info }) {
         </div>
         <div>
           <div className="font-semibold text-gray-800">Model performance</div>
-          <div className="text-xs text-gray-400">{info.name} · visible to superadmins only</div>
+          <div className="text-xs text-gray-500">{info.name} · visible to superadmins only</div>
         </div>
       </div>
 
@@ -139,7 +139,7 @@ function ModelPerformance({ info }) {
         ].map(([k, v]) => (
           <div key={k} className="text-center">
             <div className="font-display text-xl text-gray-800">{v}</div>
-            <div className="text-[10px] text-gray-400 uppercase tracking-wider mt-0.5">{k}</div>
+            <div className="text-[10px] text-gray-500 uppercase tracking-wider mt-0.5">{k}</div>
           </div>
         ))}
       </div>

@@ -31,7 +31,7 @@ export default function CareTeamCard({ summary, onChanged }) {
         <div>
           <dt className="flex items-center gap-1.5 text-gray-500"><Stethoscope size={14} /> Doctor</dt>
           <dd className="mt-0.5 font-medium text-gray-800">
-            {doctor ? <>{doctor.name}{doctor.specialty && <span className="text-gray-400 font-normal"> · {doctor.specialty}</span>}</>
+            {doctor ? <>{doctor.name}{doctor.specialty && <span className="text-gray-500 font-normal"> · {doctor.specialty}</span>}</>
               : <span className="text-risk-high">Not assigned</span>}
           </dd>
         </div>
@@ -43,11 +43,11 @@ export default function CareTeamCard({ summary, onChanged }) {
         </div>
         <div>
           <dt className="flex items-center gap-1.5 text-gray-500"><PhoneCall size={14} /> Case manager</dt>
-          <dd className="mt-0.5 font-medium text-gray-800">{caseManager?.name || <span className="text-gray-400">None assigned</span>}</dd>
+          <dd className="mt-0.5 font-medium text-gray-800">{caseManager?.name || <span className="text-gray-500">None assigned</span>}</dd>
         </div>
         <div>
           <dt className="flex items-center gap-1.5 text-gray-500"><Building size={14} /> Insurer</dt>
-          <dd className="mt-0.5 font-medium text-gray-800">{insurer?.name || <span className="text-gray-400">None on file</span>}</dd>
+          <dd className="mt-0.5 font-medium text-gray-800">{insurer?.name || <span className="text-gray-500">None on file</span>}</dd>
         </div>
       </dl>
       {editing && (
@@ -73,11 +73,11 @@ function HospitalContact({ summary }) {
       <dl className="grid gap-3 text-sm sm:grid-cols-3">
         <div>
           <dt className="flex items-center gap-1.5 text-gray-500"><Building2 size={14} /> Hospital</dt>
-          <dd className="mt-0.5 font-medium text-gray-800">{summary.hospital || <span className="text-gray-400">None on file</span>}</dd>
+          <dd className="mt-0.5 font-medium text-gray-800">{summary.hospital || <span className="text-gray-500">None on file</span>}</dd>
         </div>
         <div>
           <dt className="flex items-center gap-1.5 text-gray-500"><ClipboardList size={14} /> Coordinator</dt>
-          <dd className="mt-0.5 font-medium text-gray-800">{summary.coordinator || <span className="text-gray-400">None assigned yet</span>}</dd>
+          <dd className="mt-0.5 font-medium text-gray-800">{summary.coordinator || <span className="text-gray-500">None assigned yet</span>}</dd>
         </div>
         <div>
           <dt className="flex items-center gap-1.5 text-gray-500"><Mail size={14} /> Case managers</dt>
@@ -87,7 +87,7 @@ function HospitalContact({ summary }) {
                 <span className="font-medium text-gray-800">{p.name}</span>{' '}
                 <a href={`mailto:${p.email}`} className="text-xs text-ns-navy hover:underline">{p.email}</a>
               </div>
-            )) : <span className="text-gray-400">None on file</span>}
+            )) : <span className="text-gray-500">None on file</span>}
           </dd>
         </div>
       </dl>

@@ -49,7 +49,7 @@ export default function ReportDialog({ patientId, problems, onClose, onDone }) {
             <h2 className="text-base font-semibold text-gray-800">Report a refill problem</h2>
             <p className="mt-0.5 text-xs text-gray-500">Patient {patientId} · goes to the hospital&rsquo;s case managers</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="text-gray-400 hover:text-gray-600"><X size={18} /></button>
+          <button type="button" onClick={onClose} aria-label="Close" className="text-gray-500 hover:text-gray-600"><X size={18} /></button>
         </div>
         <div className="space-y-4 px-5 py-4">
           <fieldset className="grid gap-2 sm:grid-cols-2">
