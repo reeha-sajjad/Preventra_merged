@@ -267,7 +267,7 @@ export default function ExecutiveSummary() {
             style={{ background: '#FFEBEE', color: '#C62828', border: '1px solid #FFCDD2' }}>
             <span className="flex items-center gap-2.5">
               <Bell size={15} />
-              <b>{dropouts.toLocaleString()}</b> patients are currently non-adherent and at dropout risk.
+              <b>{dropouts.toLocaleString()}</b> patients are not staying on their GLP-1 as prescribed.
             </span>
             <Link to="/patients"
               className="flex items-center gap-1 text-xs font-semibold whitespace-nowrap underline-offset-2 hover:underline"
@@ -282,7 +282,7 @@ export default function ExecutiveSummary() {
       <div className="exec-kpi-grid">
         <KPICard label="Total Patients" value={(summaryKPIs.totalPatients ?? summaryKPIs.total_patients ?? 0).toLocaleString()} icon={Users} color="#1B4F8A" delay={0} />
         <KPICard label="Overall Adherence" value={`${((summaryKPIs.adherenceRate ?? summaryKPIs.adherence_rate ?? 0)*100).toFixed(0)}%`} icon={Activity}
-          sub="vs 47% published benchmark" trend={0} trendLabel="Aligned with benchmark" color="#2E7D32" delay={0.05} />
+          sub="Patients staying on therapy" color="#2E7D32" delay={0.05} />
         <KPICard label="Population Dropout" value={`${((summaryKPIs.dropoutRate ?? summaryKPIs.dropout_rate ?? 0)*100).toFixed(0)}%`} icon={TrendingDown}
           sub="Patients discontinuing therapy" trend={-1} trendLabel="Above ideal" color="#C62828" delay={0.10} />
         {/* Cost figures are for the roles with the cost screens. */}

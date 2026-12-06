@@ -40,7 +40,7 @@ const INTERPRETATIONS = {
 const RECOMMENDATIONS = {
   'Financial pressure relative to income': {
     label: 'Copay Assistance',
-    text:  'Connect patient to manufacturer copay assistance program. Average saving: $300–600/year.',
+    text:  'Connect the patient to the drug maker\'s copay assistance programme or a patient foundation to lower what they pay each month.',
     color: '#EF6C00', bg: '#FFF3E0',
   },
   'Provider & pharmacy refill reliability': {
@@ -110,11 +110,13 @@ function StatItem({ label, value, sub, icon: Icon, iconColor }) {
 }
 
 /* ── SHAP Driver Card ─────────────────────────────────────────────── */
-function DriverCard({ rank, driver, direction, shap }) {
+function DriverCard({ rank, driver, direction, shap, maxShap }) {
   const isRisk  = direction?.includes('increases');
   const color   = isRisk ? '#EF6C00' : '#2E7D32';
   const bgColor = isRisk ? '#FFF8F0' : '#F0FFF4';
-  const barWidth = Math.min(100, (Math.abs(shap ?? 0) / 0.5) * 100);
+  // Bars compare this patient's drivers with each other: the biggest is full width. (A fixed 0.5 scale
+  // drew every driver above 0.5 as a full bar, so 2.24 and 0.66 looked the same.)
+  const barWidth = maxShap > 0 ? Math.max(4, (Math.abs(shap ?? 0) / maxShap) * 100) : 0;
 
   return (
     <div className="rounded-xl p-5 transition-all flex flex-col justify-between h-full"
@@ -416,11 +418,15 @@ export default function PatientDetail() {
             SHAP-based attribution for this patient's predicted dropout probability
           </p>
           <div className="flex flex-col flex-1 gap-3">
-            {[
-              { driver: patient.driver_1, direction: patient.driver_1_direction, shap: patient.driver_1_shap },
-              { driver: patient.driver_2, direction: patient.driver_2_direction, shap: patient.driver_2_shap },
-              { driver: patient.driver_3, direction: patient.driver_3_direction, shap: patient.driver_3_shap },
-            ].map((d, i) => (
+            {(() => {
+              const drivers = [
+                { driver: patient.driver_1, direction: patient.driver_1_direction, shap: patient.driver_1_shap },
+                { driver: patient.driver_2, direction: patient.driver_2_direction, shap: patient.driver_2_shap },
+                { driver: patient.driver_3, direction: patient.driver_3_direction, shap: patient.driver_3_shap },
+              ];
+              const maxShap = Math.max(0, ...drivers.map((d) => Math.abs(d.shap ?? 0)));
+              return drivers.map((d) => ({ ...d, maxShap }));
+            })().map((d, i) => (
               <div key={i} className="flex-1 flex flex-col">
                 <DriverCard rank={i + 1} {...d} />
               </div>

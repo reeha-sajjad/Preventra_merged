@@ -62,9 +62,7 @@ export default function SurvivalAnalysis() {
       <div className="card p-5">
         <SectionHeader
           title="Kaplan-Meier Survival Curves"
-          sub={`Probability of remaining on GLP-1 therapy${survivalData.nPatients ? ` · ${survivalData.nPatients.toLocaleString()} of your ${isInsurer ? 'members' : 'patients'}` : ''}${
-            survivalData.logrank ? ` · Log-rank χ² = ${survivalData.logrank.test_statistic}, ${
-              survivalData.logrank.p_value < 0.000001 ? 'p < 0.000001' : `p = ${survivalData.logrank.p_value.toPrecision(2)}`}` : ''}`} />
+          sub={`Probability of remaining on GLP-1 therapy${survivalData.nPatients ? ` · ${survivalData.nPatients.toLocaleString()} of your ${isInsurer ? 'members' : 'patients'}` : ''}`} />
 
         <ResponsiveContainer width="100%" height={340}>
           <LineChart data={mergedData} margin={{ top: 8, right: 24, bottom: 28, left: 8 }}>
@@ -205,20 +203,10 @@ export default function SurvivalAnalysis() {
         <CheckpointTable data={survivalCheckpoints} />
         <div className="mt-4 p-4 rounded-xl text-xs leading-relaxed text-gray-600"
              style={{ background: '#F7FAFC', border: '1px solid #E2E8F0' }}>
-          <b>Clinical interpretation:</b> The Low Friction Strong Adherer segment (green) shows minimal
-          dropout — only 14.6% have discontinued by day 180. The Low Urgency Dropout Risk segment (red)
-          is the fastest-collapsing cohort, with nearly 1 in 5 patients gone by day 30 and 79.2% by
-          day 180. Clusters 1 and 3 decay steadily across the full window, suggesting sustained
-          intervention outperforms a single early touchpoint.
+          <b>How to read this:</b> each row is the share of a segment that has stopped therapy by that day,
+          for the patients you can see. A segment that loses many patients by day 30 needs early contact;
+          one that declines steadily needs check-ins across the whole period.
         </div>
-      </div>
-
-      {/* ── Statistical note ───────────────────────────────────── */}
-      <div className="flex items-center gap-3 px-4 py-3 rounded-xl text-xs"
-           style={{ background: '#E8F5E9', border: '1px solid #C8E6C9', color: '#1B5E20' }}>
-        <span className="font-bold">Statistically Significant</span>
-        Multivariate log-rank test: χ² = 2354.82 · p &lt; 0.000001 · Segment membership
-        meaningfully predicts dropout timing.
       </div>
     </div>
   );
