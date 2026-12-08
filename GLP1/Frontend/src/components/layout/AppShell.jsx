@@ -10,6 +10,7 @@ import {
 import { api } from '../../data/api';
 import HospitalPicker from '../hospital/HospitalPicker';
 import NotificationBell from './NotificationBell';
+import { PageBoundary } from '../shared/PageBoundary';
 
 // `section` is the menu heading an item sits under. `only` names the RoleContext flag a page needs; pages for other roles are
 // hidden, not dimmed (the backend refuses them anyway).
@@ -294,7 +295,8 @@ export default function AppShell({ children }) {
 
         {/* Page content */}
         <main ref={mainRef} className="flex-1 overflow-auto p-4 lg:p-6">
-          {children}
+          {/* A crash while a page loads stays inside the page and retries once (see PageBoundary). */}
+          <PageBoundary key={location.pathname}>{children}</PageBoundary>
         </main>
       </div>
     </div>

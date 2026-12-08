@@ -26,7 +26,7 @@ const clock = (hhmm) => {
 function doseMessage(plan, now = new Date()) {
   const { medicine, dose, days } = plan;
   if (medicine.stopped || !medicine.frequency && !medicine.needs_form) return null;
-  if (!dose) return { tone: 'setup', text: `Tell me when you take your ${medicine.label} and I’ll remind you here.` };
+  if (!dose) return { tone: 'setup', text: `Add the time you take your ${medicine.label} to see your schedule here.` };
   const at = clock(dose.time);
   const [h, m] = dose.time.split(':').map(Number);
   const passed = now.getHours() * 60 + now.getMinutes() > h * 60 + m;
@@ -84,16 +84,40 @@ export default function ZoeCard({ patientIdx = null, patientName = null }) {
   return (
     <section className="card p-6" aria-labelledby="zoe-title">
       <div className="flex items-start gap-3">
-        <div aria-hidden="true" className="w-10 h-10 flex-shrink-0 rounded-full flex items-center justify-center text-white text-lg"
-             style={{ background: 'linear-gradient(140deg, #2E6DB4, #1B4F8A)', fontFamily: 'var(--p-font-display)' }}>Z</div>
+        <div aria-hidden="true" className="w-10 h-10 flex-shrink-0 rounded-full flex items-center justify-center"
+             style={{ background: '#EBF3FC', color: '#1B4F8A' }}><Pill size={18} /></div>
         <div className="min-w-0 flex-1">
-          <h2 id="zoe-title" className="text-base font-semibold text-gray-800">Zoe</h2>
+          <h2 id="zoe-title" className="text-base font-semibold text-gray-800">
+            {caretaker ? `${patientName ? `${patientName}’s` : 'Their'} medicine` : 'Your medicine'}
+          </h2>
           <p className="text-xs text-gray-500">
-            {caretaker ? `${patientName ? `${patientName}’s` : 'Their'} reminders, shared with them and anyone else caring for them.`
-                       : 'Your reminders, shared with the people who help with your care.'}
+            {caretaker ? 'Dose, when to take it, and upcoming appointments - shared with them and anyone else caring for them.'
+                       : 'Your dose, when to take it, and upcoming appointments - shared with the people who help with your care.'}
           </p>
         </div>
       </div>
+
+      {/* The plain facts first: what, how much, how often, when. */}
+      {!plan.medicine.stopped && (
+        <dl className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {[
+            ['Medicine', plan.medicine.label],
+            ['Dose', plan.medicine.dose_label || 'Not recorded yet - ask your care team'],
+            ['How often', plan.medicine.frequency === 'daily' ? 'Once a day'
+              : plan.medicine.frequency === 'weekly' ? 'Once a week' : 'As prescribed'],
+            ['When', plan.dose
+              ? (plan.medicine.frequency === 'daily' || plan.dose.day == null
+                  ? `Every day at ${clock(plan.dose.time)}`
+                  : `Every ${plan.days[plan.dose.day]} at ${clock(plan.dose.time)}`)
+              : 'Not set yet'],
+          ].map(([k, v]) => (
+            <div key={k} className="rounded-xl px-3 py-2.5" style={{ background: '#F8FAFC' }}>
+              <dt className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">{k}</dt>
+              <dd className="mt-0.5 text-sm font-medium text-gray-800">{v}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
 
       <ul className="mt-4 space-y-2.5">
         {dose && (
@@ -127,7 +151,7 @@ export default function ZoeCard({ patientIdx = null, patientName = null }) {
           );
         })}
         {!dose && soon.length === 0 && (
-          <li className="text-sm text-gray-500">No reminders yet. Add an appointment and I’ll remind you here.</li>
+          <li className="text-sm text-gray-500">No upcoming appointments.</li>
         )}
       </ul>
 
@@ -147,7 +171,7 @@ export default function ZoeCard({ patientIdx = null, patientName = null }) {
             <button type="button" onClick={() => setEditing('dose')}
               className="inline-flex items-center gap-1.5 text-sm font-semibold px-3.5 py-2 rounded-lg text-white"
               style={{ background: 'var(--color-primary)' }}>
-              <BellRing size={14} /> Set my dose reminder
+              <BellRing size={14} /> Set my dose time
             </button>
           )}
           <button type="button" onClick={() => setEditing('appointment')}

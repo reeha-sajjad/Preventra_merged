@@ -155,6 +155,14 @@ export default function PayerROIPanel() {
               </p>
             </div>
 
+            {/* The pricing scenario must always be visible: the post-generic case uses projected 2032+ prices. */}
+            {DEMO_POST_GENERIC_MODE && (
+              <div className="mt-3 inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium"
+                   style={{ background: 'rgba(252,165,165,0.15)', color: '#FCA5A5' }}>
+                <Building2 size={12} />
+                Pricing: projected post-generic GLP-1 prices (2032+), not today’s prices
+              </div>
+            )}
             {!DEMO_POST_GENERIC_MODE && (
               <div className="mt-4 flex items-center gap-2">
                 <Building2 size={12} style={{ color: HERO_LABEL }} />

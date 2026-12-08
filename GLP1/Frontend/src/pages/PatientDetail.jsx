@@ -136,7 +136,11 @@ function DriverCard({ rank, driver, direction, shap, maxShap }) {
           </div>
         </div>
         <span className="text-xs font-mono font-semibold text-gray-500 flex-shrink-0 mt-1">
-          SHAP: {Math.abs(shap ?? 0).toFixed(3)}
+          {/* SHAP is in log-odds: e^|shap| is how many times this factor multiplies the odds. Words, not the raw score. */}
+          <span title={`Model score: ${Math.abs(shap ?? 0).toFixed(3)}`}>
+            {(() => { const x = Math.exp(Math.abs(shap ?? 0));
+              return `Odds of stopping ${isRisk ? 'up' : 'down'} about ${x >= 2 ? x.toFixed(0) : x.toFixed(1)}×`; })()}
+          </span>
         </span>
       </div>
       <div className="h-2.5 rounded-full overflow-hidden bg-white">

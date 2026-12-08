@@ -63,7 +63,7 @@ def _require_patient(user: dict, scope: Optional[list], patient_idx: Optional[in
     """The patient whose reminders these are: a patient's own, or - for a
     caretaker - the one they picked from those who linked them."""
     if user["role"] not in ("patient", "caretaker"):
-        raise HTTPException(status_code=403, detail="Zoe is for patients and their caretakers")
+        raise HTTPException(status_code=403, detail="The medicine schedule is for patients and their caretakers")
     from core.followups import own_patient                  # avoid an import cycle
     return own_patient(user, scope, patient_idx)
 
@@ -76,7 +76,9 @@ async def _drug(user: dict, idx: int) -> dict:
     meds = await medications.history(user, idx)
     drug = str(meds["current_drug"] or "").upper()
     return {"drug": drug, "label": meds["current_label"], "stopped": drug == "STOPPED",
-            "frequency": FREQUENCY.get(drug)}
+            "frequency": FREQUENCY.get(drug),
+            # The prescribed amount (e.g. "0.5 mg"), so the patient's medicine card can show it.
+            "dose_label": meds.get("current_dose_label")}
 
 
 def _upcoming(appointments: list) -> list:

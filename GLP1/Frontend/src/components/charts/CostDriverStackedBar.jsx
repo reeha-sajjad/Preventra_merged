@@ -8,12 +8,14 @@ const DRIVER_COLORS = {
   ESRD:             '#C62828',
   CV_event:         '#EF6C00',
   Uncontrolled_T2D: '#1E88E5',
+  Baseline:         '#A0AEC0',
 };
 
 const DRIVER_LABEL = {
   ESRD:             'ESRD / Dialysis',
   CV_event:         'CV Event',
   Uncontrolled_T2D: 'Uncontrolled T2D',
+  Baseline:         'Baseline care (controlled)',
 };
 
 const fmtMoney = (n) => {
@@ -31,12 +33,19 @@ const fmtMoney = (n) => {
  *   height: chart height in px (default 300)
  */
 export default function CostDriverStackedBar({ data, height = 300 }) {
-  const chartData = (data ?? []).map(c => ({
-    name:             SEGMENT_SHORT[c.cluster_id] ?? `Cluster ${c.cluster_id}`,
-    ESRD:             c.cost_by_driver_5yr?.ESRD ?? 0,
-    CV_event:         c.cost_by_driver_5yr?.CV_event ?? 0,
-    Uncontrolled_T2D: c.cost_by_driver_5yr?.Uncontrolled_T2D ?? 0,
-  }));
+  // The card total also includes the yearly cost of the "controlled" state, which the driver split leaves
+  // out. Show it as a grey base so each bar adds up to the per-patient figure on the cluster card.
+  const chartData = (data ?? []).map(c => {
+    const ESRD = c.cost_by_driver_5yr?.ESRD ?? 0;
+    const CV_event = c.cost_by_driver_5yr?.CV_event ?? 0;
+    const Uncontrolled_T2D = c.cost_by_driver_5yr?.Uncontrolled_T2D ?? 0;
+    const total = c.avg_downstream_cost_5yr ?? 0;
+    return {
+      name: SEGMENT_SHORT[c.cluster_id] ?? `Cluster ${c.cluster_id}`,
+      Baseline: Math.max(0, total - ESRD - CV_event - Uncontrolled_T2D),
+      ESRD, CV_event, Uncontrolled_T2D,
+    };
+  });
 
   return (
     <ResponsiveContainer width="100%" height={height}>
@@ -51,6 +60,7 @@ export default function CostDriverStackedBar({ data, height = 300 }) {
           iconSize={8}
           wrapperStyle={{ paddingTop: 8 }}
         />
+        <Bar dataKey="Baseline"         stackId="a" fill={DRIVER_COLORS.Baseline} />
         <Bar dataKey="Uncontrolled_T2D" stackId="a" fill={DRIVER_COLORS.Uncontrolled_T2D} />
         <Bar dataKey="CV_event"         stackId="a" fill={DRIVER_COLORS.CV_event} />
         <Bar dataKey="ESRD"             stackId="a" fill={DRIVER_COLORS.ESRD} />

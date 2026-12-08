@@ -32,10 +32,12 @@ function ScenarioSlider({ label, sub, value, min, max, step, onChange, format })
   );
 }
 
-const fmtMoney = n =>
-  n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` :
-  n >= 1e3 ? `$${(n / 1e3).toFixed(0)}K` :
-  `$${n}`;
+// Negative amounts read "−$70K", not "$-69786".
+const fmtMoney = (n) => {
+  const sign = n < 0 ? '−' : '';
+  const a = Math.abs(n);
+  return sign + (a >= 1e6 ? `$${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `$${(a / 1e3).toFixed(0)}K` : `$${Math.round(a)}`);
+};
 
 export default function BudgetSimulator() {
   const { isInsurer } = useRole();
@@ -58,17 +60,20 @@ export default function BudgetSimulator() {
   const totalWasteRecovered   = results.reduce((a, r) => a + r.wasteRecovered, 0);
   const totalInterventionCost = results.reduce((a, r) => a + r.interventionCost, 0);
 
-  // 12-month cumulative savings trajectory
+  // 12-month cumulative position: the programme cost is paid at the start (month 0), the recovered
+  // spend arrives evenly over the year. The line starts below zero and crosses it at break-even, and the
+  // break-even month is read from this same line, so the marker and the line always agree.
   const monthlyData = Array.from({ length: 13 }, (_, i) => ({
     month:            i,
-    withIntervention: Math.round((totalNet / 12) * i),
+    withIntervention: Math.round(-totalInterventionCost + (totalWasteRecovered / 12) * i),
     baseline:         0,
   }));
 
-  const breakEvenMonth =
-    totalNet > 0
-      ? Math.ceil(totalInterventionCost / (totalWasteRecovered / 12))
-      : null;
+  // Exact break-even point (can fall part-way through a month, e.g. 7.5); the marker sits there, on the
+  // crossing. The headline names the month it falls in.
+  const monthlyRecovery = totalWasteRecovered / 12;
+  const breakEvenExact = monthlyRecovery > 0 && totalNet > 0 ? totalInterventionCost / monthlyRecovery : null;
+  const breakEvenMonth = breakEvenExact != null ? Math.max(1, Math.ceil(breakEvenExact)) : null;
 
   const segmentCards = isLoading
     ? Array.from({ length: 4 }, (_, i) => <SkeletonCard key={i} h={240} />)
@@ -275,25 +280,27 @@ export default function BudgetSimulator() {
               </linearGradient>
             </defs>
             <CartesianGrid strokeDasharray="3 3" stroke="#EDF2F7" />
-            <XAxis dataKey="month" tickFormatter={v => v === 0 ? 'Start' : `M${v}`} tick={{ fontSize: 11 }} />
+            <XAxis dataKey="month" type="number" domain={[0, 12]} ticks={[0,1,2,3,4,5,6,7,8,9,10,11,12]}
+              tickFormatter={v => v === 0 ? 'Start' : `M${v}`} tick={{ fontSize: 11 }} />
             <YAxis tickFormatter={v => fmtMoney(v)} tick={{ fontSize: 11 }} />
-            {breakEvenMonth && breakEvenMonth <= 12 && (
-              <ReferenceLine x={breakEvenMonth} stroke="var(--color-primary)" strokeDasharray="5 3"
-                label={{ value: `Break-even M${breakEvenMonth}`, position: 'top', fontSize: 9, fill: 'var(--color-primary)' }} />
+            {breakEvenExact != null && breakEvenExact <= 12 && (
+              <ReferenceLine x={breakEvenExact} stroke="var(--color-primary)" strokeDasharray="5 3"
+                label={{ value: `Break-even (month ${breakEvenMonth})`, position: 'insideTopRight', fontSize: 10, fill: 'var(--color-primary)' }} />
             )}
             <ReferenceLine y={0} stroke="#CBD5E0" />
             <Tooltip
-              formatter={v => [fmtMoney(v), '']}
+              formatter={(v, name) => [fmtMoney(v), name]}
               labelFormatter={v => v === 0 ? 'Start' : `Month ${v}`} />
-            <Area type="monotone" dataKey="withIntervention" name="With Intervention"
+            <Area type="monotone" dataKey="withIntervention" name="With programme (cumulative)"
               stroke={totalNet > 0 ? '#43A047' : '#EF5350'}
               fill="url(#savingGrad)" strokeWidth={2.5} />
-            <Area type="monotone" dataKey="baseline" name="No Intervention"
+            <Area type="monotone" dataKey="baseline" name="No programme ($0 change)"
               stroke="#CBD5E0" fill="none" strokeDasharray="5 3" strokeWidth={1.5} />
           </AreaChart>
         </ResponsiveContainer>
         <div className="mt-3 text-[11px] text-gray-500 leading-relaxed">
-          Savings assumed to accrue linearly over 12 months. Intervention cost is applied upfront.
+          The programme cost is paid at the start, so the line begins below zero; recovered spend then builds up
+          evenly each month. The dashed grey line is doing nothing (no cost, no change).
           {breakEvenMonth && breakEvenMonth <= 12
             ? ` Break-even achieved at month ${breakEvenMonth}.`
             : ' Adjust parameters to reach positive ROI.'}
