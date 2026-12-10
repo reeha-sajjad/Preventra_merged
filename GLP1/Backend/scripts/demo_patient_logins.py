@@ -49,6 +49,11 @@ from pymongo import MongoClient
 from core.config import settings
 
 CREATED_BY = "GLP1/Backend/scripts/demo_patient_logins.py"
+# Real-sounding names for the demo logins (glp1.patient1 gets the first). Made up.
+DEMO_NAMES = ["Emma Richardson", "James Whitmore", "Sophie Bennett", "Thomas Gallagher", "Charlotte Hayward",
+              "William Ashford", "Lucy Pemberton", "George Harrington", "Hannah Kingsley", "Oliver Prescott",
+              "Amelia Lawrence", "Henry Caldwell", "Isla Montgomery", "Jack Thornton", "Grace Fairfax",
+              "Daniel Whitaker", "Ruby Sinclair", "Samuel Radcliffe", "Evie Marshall", "Benjamin Holloway"]
 
 # Must match Readmissions/api/auth.py, which checks these passwords at sign-in.
 MIN_PASSWORD_LENGTH = 8
@@ -168,7 +173,7 @@ def run(client: MongoClient, hospital: str, logins: int, password: str, dry: boo
                     "must_change_password": False, "updated_at": now()}})
             else:
                 uid = str(users.insert_one({
-                    "email": email, "password_hash": password_hash, "name": f"GLP-1 Demo Patient {i}",
+                    "email": email, "password_hash": password_hash, "name": DEMO_NAMES[(i - 1) % len(DEMO_NAMES)],
                     "role": "patient", "status": "active", "hospital_id": hid, "insurer_id": None,
                     "must_change_password": False, "app_access": ["glp1"],
                     "created_at": now(), "created_by": CREATED_BY}).inserted_id)

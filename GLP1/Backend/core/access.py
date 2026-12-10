@@ -44,6 +44,7 @@ info) describe the model rather than any patient and are not filtered. Cost and
 ROI screens are for the roles that own the budget.
 """
 
+import os
 from typing import Optional
 
 from fastapi import Depends, HTTPException, Request
@@ -112,8 +113,15 @@ CARE_TEAM_ROLES = ("doctor", "nurse")
 MOOD_ROLES = ("doctor", "nurse", "case_manager")
 
 
+# The mood screen is switched OFF for now (December 2026): no patient is asked the
+# questions, no mood card, bell item, Today block or mood ask is shown to anyone.
+# Nothing is deleted - set GLP1_MOOD_SCREEN=on in the backend's environment to
+# bring it all back. The tests switch it on (tests/conftest.py).
+MOOD_SCREEN_ON = os.getenv("GLP1_MOOD_SCREEN", "off").strip().lower() == "on"
+
+
 def sees_mood(user: dict) -> bool:
-    return user.get("role") in MOOD_ROLES
+    return MOOD_SCREEN_ON and user.get("role") in MOOD_ROLES
 
 
 TREATMENT_REASON = "treatment"

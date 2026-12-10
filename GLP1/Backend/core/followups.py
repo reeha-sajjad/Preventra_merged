@@ -67,6 +67,7 @@ from bson.errors import InvalidId
 from fastapi import HTTPException
 from pymongo.errors import DuplicateKeyError
 
+from core import access
 from core.access import CARE_TEAM_ROLES, hospital_of, overview_only, require_patient, scope_query, sees_mood
 from core.mongo import get_db, get_shared_identity_db
 
@@ -260,7 +261,8 @@ async def for_patient(user: dict, scope: Optional[list], patient_idx: int) -> di
                 "recent": patient_view(recent[0], role) if recent else None,
                 "can_request": False, "can_handle": False, "can_ask": True,
                 "reasons": [{"key": k, "label": v} for k, v in PATIENT_REASONS.items()
-                            if role == "patient" or k not in PATIENT_ONLY_REASONS]}
+                            if k not in PATIENT_ONLY_REASONS
+                            or (role == "patient" and access.MOOD_SCREEN_ON)]}
     if overview_only(user):
         # A pharmacy: whether someone is on it, never what the care team wrote.
         return {"active": pharmacy_view(active, user) if active else None,

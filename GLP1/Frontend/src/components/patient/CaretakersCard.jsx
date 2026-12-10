@@ -61,7 +61,7 @@ export default function CaretakersCard({ patientIdx = null }) {
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium text-gray-800 truncate">{c.name}</div>
                 <div className="text-xs text-gray-500 truncate">
-                  {c.email}{c.added?.by?.role && c.added.by.role !== 'patient' ? ` · added by ${c.added.by.name}` : ''}
+                  {c.email}{c.added?.by?.role && !['patient', 'script'].includes(c.added.by.role) ? ` · added by ${c.added.by.name}` : ''}
                 </div>
               </div>
               <button type="button" onClick={() => remove(c)} aria-label={`Remove ${c.name}`}

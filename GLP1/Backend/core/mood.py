@@ -221,7 +221,7 @@ async def flagged(idxs, now: Optional[datetime] = None) -> dict:
     rings the bell. Only a patient's latest screen counts: a better screen after
     a flagged one clears it."""
     idxs = [int(i) for i in idxs]
-    if not idxs:
+    if not idxs or not access.MOOD_SCREEN_ON:      # switched off: nothing rings
         return {}
     since = (now or _now()) - timedelta(days=BELL_DAYS)
     docs = await _col().find({"patient_idx": {"$in": idxs}, "at": {"$gte": since}}).to_list(length=None)

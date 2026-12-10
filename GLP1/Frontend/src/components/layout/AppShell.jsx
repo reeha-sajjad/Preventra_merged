@@ -171,13 +171,20 @@ export default function AppShell({ children }) {
 
         {/* Nav links — any tap inside closes the mobile drawer */}
         <nav className="flex-1 overflow-y-auto px-2 py-2 space-y-0.5" onClick={() => setMobileOpen(false)}>
-          {isPatient ? (
-            // A patient sees one thing: their own record, in plain words.
+          {isPatient ? (<>
+            {/* A patient sees their own record, in plain words, and their account settings. */}
             <NavLink to="/" end className={({ isActive }) => `p-nav-link ${isActive ? 'active' : ''}`}
               title={isCollapsed ? (isCaretaker ? 'People I care for' : 'My health') : undefined}>
               <UserCircle size={17} className="nav-icon flex-shrink-0" />
               {!isCollapsed && <span className="animate-fade-in">{isCaretaker ? 'People I care for' : 'My health'}</span>}
             </NavLink>
+            {/* Their account and password (pages/Settings.jsx shows nothing else to them) */}
+            <NavLink to="/settings" className={({ isActive }) => `p-nav-link ${isActive ? 'active' : ''}`}
+              title={isCollapsed ? 'Settings' : undefined}>
+              <Settings size={17} className="nav-icon flex-shrink-0" />
+              {!isCollapsed && <span className="animate-fade-in">Settings</span>}
+            </NavLink>
+            </>
           ) : (<>
           {/* Section: Overview */}
           {!isCollapsed && <div className="p-nav-section px-3 pt-3 pb-1">Overview</div>}

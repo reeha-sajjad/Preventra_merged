@@ -33,6 +33,9 @@ const CARE_TEAM_ROLES = ['doctor', 'nurse'];
 // Who reads a patient's mood screen (Backend/core/access.py MOOD_ROLES). Hiding
 // the card is a courtesy; the server refuses everyone else.
 const MOOD_ROLES = ['doctor', 'nurse', 'case_manager'];
+// The mood screen is switched off for now (Backend/core/access.py MOOD_SCREEN_ON):
+// set this to true together with GLP1_MOOD_SCREEN=on to bring the cards back.
+const MOOD_SCREEN_ON = false;
 // Who handles follow-up requests (Backend/core/followups.py HANDLE_ROLES).
 // Case managers are the ones they are for; admins can step in.
 const FOLLOW_UP_ROLES = ['superadmin', 'hospital_admin', 'case_manager'];
@@ -64,7 +67,7 @@ export function RoleProvider({ children }) {
       isCareTeam:   CARE_TEAM_ROLES.includes(role),
       handlesFollowUps: FOLLOW_UP_ROLES.includes(role),
       isCaseManager: role === 'case_manager',
-      seesMood: MOOD_ROLES.includes(role),
+      seesMood: MOOD_SCREEN_ON && MOOD_ROLES.includes(role),
       // A pharmacy's staff: their home is the pharmacy page (pages/PharmacyHome.jsx).
       isPharmacy: role === 'pharmacy',
       notPharmacy: role !== 'pharmacy',

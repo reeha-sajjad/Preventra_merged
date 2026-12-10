@@ -18,7 +18,7 @@ from typing import Optional
 
 from fastapi import HTTPException
 
-from core import followups, mood
+from core import access, followups, mood
 from core.access import doctor_ids, hospital_of, scope_query
 from core.hospital import _hospital_name, care_filter, care_teams
 from core.mongo import get_db
@@ -123,5 +123,6 @@ async def today(user: dict, scope: Optional[list], mine: bool = False) -> dict:
         for i in unattended[:SHOWN]]}
 
     # ---- patients whose latest mood screen is flagged
-    out["mood"] = await mood.today_list(list(by_idx_set), risk)
+    # None while the mood screen is switched off (core/access.MOOD_SCREEN_ON): the page hides the block.
+    out["mood"] = await mood.today_list(list(by_idx_set), risk) if access.MOOD_SCREEN_ON else None
     return out

@@ -64,10 +64,10 @@ COST = re.compile(r"financ|cost|income|pocket|insur|afford", re.I)
 
 TEAM = [
     # (key, email prefix, name, focus)
-    ("clinical", "casemanager", "Hina Qureshi", "Clinical & side effects"),
-    ("refills1", "casemanager.refills1", "Usman Tariq", "Pharmacy & refills"),
-    ("refills2", "casemanager.refills2", "Mariam Javed", "Pharmacy & refills"),
-    ("cost", "casemanager.cost", "Saad Rehman", "Cost & coverage"),
+    ("clinical", "casemanager", "Megan Doyle", "Clinical & side effects"),
+    ("refills1", "casemanager.refills1", "Samuel Porter", "Pharmacy & refills"),
+    ("refills2", "casemanager.refills2", "Isabel Wade", "Pharmacy & refills"),
+    ("cost", "casemanager.cost", "Nathan Holt", "Cost & coverage"),
 ]
 
 

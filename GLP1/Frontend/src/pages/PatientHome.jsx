@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Gauge, Pill, Stethoscope, HeartPulse, UserRound, Store, Building2, CheckCircle2, Eye, PhoneCall, ShieldAlert, Clock, CreditCard } from 'lucide-react';
+import { ArrowLeft, Gauge, Pill, Stethoscope, HeartPulse, UserRound, Store, Building2, CheckCircle2, Eye, PhoneCall, ShieldAlert, CreditCard } from 'lucide-react';
 import { api } from '../data/api';
 import PageState from '../components/shared/PageState';
 import AskDialog from '../components/patient/AskDialog';
 import ZoeCard from '../components/patient/ZoeCard';
-import MoodCard from '../components/mood/MoodCard';
 import CaretakersCard from '../components/patient/CaretakersCard';
 import InsuranceCard from '../components/insurance/InsuranceCard';
 
@@ -135,41 +134,19 @@ export default function PatientHome() {
           <ZoeCard key={data.patient_idx} patientIdx={caretaker ? data.patient_idx : null}
                    patientName={caretaker ? data.caring_for.patient_name : null} />
 
-          {/* The patient's own mood questions - never a caretaker's (Backend/core/mood.py) */}
-          {!caretaker && <MoodCard />}
-
-          {/* Medicine */}
-          <section className="card p-6" aria-labelledby="med-title">
-            <h2 id="med-title" className="flex items-center gap-2 text-base font-semibold text-gray-800">
-              <Pill size={17} className="text-gray-400" /> Your medicine
-            </h2>
-            {medicine.stopped ? (
+          {/* The medicine itself is on Zoe's card above. Only a stopped treatment,
+              which that card does not show, gets a line of its own. */}
+          {medicine.stopped && (
+            <section className="card p-6" aria-labelledby="med-title">
+              <h2 id="med-title" className="flex items-center gap-2 text-base font-semibold text-gray-800">
+                <Pill size={17} className="text-gray-400" /> Your medicine
+              </h2>
               <p className="mt-3 text-sm text-gray-700">
                 Your doctor recorded that you stopped GLP-1 treatment
                 {medicine.changed_on ? ` on ${formatDate(medicine.changed_on)}` : ''}.
               </p>
-            ) : (
-              <div className="mt-3 flex flex-wrap items-baseline gap-x-6 gap-y-2">
-                <div className="text-2xl text-gray-900" style={{ fontFamily: 'var(--p-font-display)' }}>
-                  {medicine.label}
-                  {medicine.dose && <span className="ml-2 text-lg font-semibold" style={{ color: 'var(--color-primary)', fontFamily: 'inherit' }}>{medicine.dose}</span>}
-                </div>
-                {medicine.schedule && (
-                  <div className="flex items-center gap-1.5 text-sm text-gray-600">
-                    <Clock size={14} className="text-gray-400" /> {medicine.schedule}
-                  </div>
-                )}
-              </div>
-            )}
-            {medicine.changed_on && !medicine.stopped && (
-              <p className="mt-2 text-xs text-gray-500">
-                Changed on {formatDate(medicine.changed_on)}{medicine.change_reason ? ` (${medicine.change_reason.toLowerCase()})` : ''}.
-              </p>
-            )}
-            <p className="mt-3 text-xs text-gray-500">
-              Take it as your doctor prescribed. Don’t change or stop it without talking to your care team.
-            </p>
-          </section>
+            </section>
+          )}
 
           {/* What matters for this patient */}
           {data.factors.length > 0 && (
