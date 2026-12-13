@@ -58,7 +58,11 @@ _PEOPLE = ["Emma Richardson", "James Whitmore", "Sophie Bennett", "Thomas Gallag
            "Amelia Lawrence", "Henry Caldwell", "Isla Montgomery", "Jack Thornton", "Grace Fairfax",
            "Daniel Whitaker", "Ruby Sinclair", "Samuel Radcliffe", "Evie Marshall", "Benjamin Holloway",
            "Florence Ainsworth", "Edward Linton", "Matilda Rowe", "Arthur Kendall", "Alice Thorne",
-           "Frederick Mason", "Poppy Clifford", "Harry Beaumont", "Eleanor Stanton", "Joseph Wakefield"]
+           "Frederick Mason", "Poppy Clifford", "Harry Beaumont", "Eleanor Stanton", "Joseph Wakefield",
+           "Imogen Hartwell", "Charles Penrose", "Phoebe Langford", "Thomas Ellwood", "Harriet Lyndon",
+           "Leo Cartwright", "Rosalind Fenton", "Max Aldridge", "Beatrice Colville", "Theodore Ramsay",
+           "Clara Whitcombe", "Hugo Stratton", "Violet Ashby", "Edmund Clarke", "Martha Dunmore",
+           "Felix Harcourt", "Iris Tennant", "Oscar Bramwell", "Elsie Hollins", "Albert Fairley"]
 NAME_POOLS = {
     "patient": _PEOPLE,
     "caretaker": ["Claire Matthews", "David Ellison", "Sarah Lockwood", "Michael Ferris", "Rachel Barnes",
@@ -101,7 +105,11 @@ plan = {}                                    # _id -> {"email":..., "name":...} 
 used = {u.get("name") for u in users.find({"hospital_id": hid}, {"name": 1})}
 used |= {n for n, _ in TEST_ACCOUNTS.values()} | set(NAME_CHANGES.values())
 replace = {}                                 # old string -> new string, for copies inside other records
-for u in users.find({"$or": [{"hospital_id": hid}, {"email": {"$in": list(TEST_ACCOUNTS)}}]}).sort("email", 1):
+def _natural(u):                     # patient2 before patient10, so names follow the login numbers
+    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", u.get("email", ""))]
+
+
+for u in sorted(users.find({"$or": [{"hospital_id": hid}, {"email": {"$in": list(TEST_ACCOUNTS)}}]}), key=_natural):
     old_e, old_n = u.get("email", ""), u.get("name", "") or ""
     new_e, new_n = old_e, old_n
     if old_e in TEST_ACCOUNTS:

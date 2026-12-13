@@ -135,11 +135,15 @@ function DriverCard({ rank, driver, direction, shap, maxShap }) {
             </div>
           </div>
         </div>
-        <span className="text-xs font-mono font-semibold text-gray-500 flex-shrink-0 mt-1">
-          {/* SHAP is in log-odds: e^|shap| is how many times this factor multiplies the odds. Words, not the raw score. */}
+        <span className="text-xs font-semibold text-gray-500 flex-shrink-0 mt-1">
+          {/* Plain words, not a multiplier: an "odds up 24x" figure invites the wrong questions. The first
+              driver is the main one; the others are described against it. The model score stays in the tooltip. */}
           <span title={`Model score: ${Math.abs(shap ?? 0).toFixed(3)}`}>
-            {(() => { const x = Math.exp(Math.abs(shap ?? 0));
-              return `Odds of stopping ${isRisk ? 'up' : 'down'} about ${x >= 2 ? x.toFixed(0) : x.toFixed(1)}×`; })()}
+            {(() => {
+              if (rank === 1) return 'Main driver';
+              const rel = maxShap > 0 ? Math.abs(shap ?? 0) / maxShap : 0;
+              return rel >= 0.66 ? 'Strong effect' : rel >= 0.33 ? 'Moderate effect' : 'Smaller effect';
+            })()}
           </span>
         </span>
       </div>
@@ -419,7 +423,7 @@ export default function PatientDetail() {
             Top Dropout Drivers
           </h2>
           <p className="text-xs text-gray-500 mb-5">
-            SHAP-based attribution for this patient's predicted dropout probability
+            What pushes this patient’s chance of stopping up or down, strongest first
           </p>
           <div className="flex flex-col flex-1 gap-3">
             {(() => {

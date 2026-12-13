@@ -98,8 +98,8 @@ export default function DownstreamCostPanel() {
               <KPICard label="Avg cost per patient"                 value={fmtMoney(avgPerPatient)}
                 sub={`Population mean at ${horizon}-yr horizon`}
                 icon={Users} color="#EF6C00" />
-              <KPICard label="Top cost driver"                       value={topDriver ? topDriver[0].replace('_', ' ') : '—'}
-                sub={topDriver ? `${fmtPct(topDriver[1])} of patients` : ''}
+              <KPICard label="Biggest complication cost"                       value={topDriver ? topDriver[0].replace('_', ' ') : '—'}
+                sub={topDriver ? `the largest complication cost for ${fmtPct(topDriver[1])} of patients` : ''}
                 icon={TrendingUp} color="#1E88E5" />
             </>
           )}

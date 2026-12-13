@@ -4,7 +4,8 @@ import {
 import { ChartTooltip } from '../shared';
 import { SEGMENT_COLORS, SEGMENT_SHORT } from '../../data/mockData';
 
-const fmtROI = (v) => (v == null || !Number.isFinite(v) ? '—' : v.toFixed(2));
+// Net return per $1 of programme spend, in dollars: 1.24 reads "$1.24", -0.5 reads "−$0.50".
+const fmtROI = (v) => (v == null || !Number.isFinite(v) ? '—' : `${v < 0 ? '−' : ''}$${Math.abs(v).toFixed(2)}`);
 
 /**
  * ROI trajectory line chart — one line per cluster over years 1..10.

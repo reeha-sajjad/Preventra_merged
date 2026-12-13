@@ -168,7 +168,7 @@ export default function ExecutiveSummary() {
   const CHARTS = {
     drivers: (
       <>
-        <SectionHeader title="Top Population Dropout Drivers" sub="What pushes patients to stop, averaged across all patients" />
+        <SectionHeader title="Top Population Dropout Drivers" sub="How much each factor moves the dropout risk, as a share of all factors, averaged across patients" />
         <div className="space-y-2.5 mt-1">
           {globalSHAPDrivers.slice(0, 6).map((d, i) => (
             <div key={i} className="flex items-center gap-3">
@@ -185,8 +185,10 @@ export default function ExecutiveSummary() {
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-xs text-gray-700 truncate font-medium">{d.feature}</span>
-                  <span className="text-xs font-mono font-semibold ml-2 flex-shrink-0" style={{ color: '#4A5568' }}>
-                    {d.importance.toFixed(3)}
+                  {/* Shown as a share of all factors' influence (the raw average SHAP value, in log-odds, is in the tooltip). */}
+                  <span className="text-xs font-semibold ml-2 flex-shrink-0" style={{ color: '#4A5568' }}
+                        title={`Average model score: ${d.importance.toFixed(3)}`}>
+                    {Math.round((d.importance / (globalSHAPDrivers.reduce((t, x) => t + (x.importance || 0), 0) || 1)) * 100)}%
                   </span>
                 </div>
                 <div className="h-1.5 rounded-full overflow-hidden" style={{ background: '#EDF2F7' }}>

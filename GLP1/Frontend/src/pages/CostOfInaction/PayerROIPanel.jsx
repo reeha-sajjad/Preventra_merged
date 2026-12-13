@@ -17,7 +17,8 @@ const fmtMoney = (n) => {
   return `${sign}$${Math.round(abs)}`;
 };
 const fmtPct  = (n) => Number.isFinite(n) ? `${(n * 100).toFixed(1)}%` : '—';
-const fmtROIx = (n) => Number.isFinite(n) ? `${n.toFixed(2)}×` : '—';
+// Net return per $1 of programme spend, in dollars (what is left after the programme and the extra drug are paid for).
+const fmtROIx = (n) => Number.isFinite(n) ? `${n < 0 ? '−' : ''}$${Math.abs(n).toFixed(2)}` : '—';
 const fmtInt  = (n) => Number.isFinite(n) ? Math.round(n).toLocaleString() : '—';
 
 const PAYER_SCENARIOS = [
@@ -135,7 +136,8 @@ export default function PayerROIPanel() {
     );
   }
 
-  const heroValue = loading && !data ? '—' : fmtROIx(heroCU);
+  // The words beside it say saved or lost, so the amount itself is shown without a sign.
+  const heroValue = loading && !data ? '—' : fmtROIx(Math.abs(heroCU));
 
   return (
     <div className="space-y-5">
@@ -151,7 +153,7 @@ export default function PayerROIPanel() {
             <div>
               <h2 className="font-display text-base font-semibold text-white leading-tight">Payer ROI</h2>
               <p className="text-xs mt-1 leading-relaxed" style={{ color: HERO_MUTED }}>
-                Net return on adherence program spend — medical savings minus extra drug cost, per $1 invested.
+                What the insurer gains for every $1 it spends on an adherence programme: medical costs avoided, minus the extra drug and the programme itself.
               </p>
             </div>
 
@@ -184,7 +186,7 @@ export default function PayerROIPanel() {
             {/* Hero metric */}
             <div className="mt-8 animate-fade-up" style={{ animationDelay: '0.08s' }}>
               <div className="text-[10px] uppercase tracking-[0.18em] font-semibold mb-4" style={{ color: HERO_LABEL }}>
-                10-year population Net ROI
+                10-year net return
               </div>
               <div className="flex items-baseline gap-3">
                 <span className="font-display font-semibold leading-none tabular-nums transition-colors"
@@ -192,7 +194,7 @@ export default function PayerROIPanel() {
                   {heroValue}
                 </span>
                 <span className="text-[11px] font-medium leading-relaxed" style={{ color: HERO_MUTED }}>
-                  on every $1<br />of program spend
+                  {pop10 >= 0 ? 'saved' : 'lost'} for every $1<br />spent on the programme
                 </span>
               </div>
             </div>
@@ -200,7 +202,7 @@ export default function PayerROIPanel() {
             {/* Supporting stats */}
             <div className="mt-8 pt-6 grid grid-cols-3 gap-4 animate-fade-up"
                  style={{ borderTop: `1px solid ${HERO_DIVIDER}`, animationDelay: '0.16s' }}>
-              <DarkStat label="5-yr ROI"    value={loading && !data ? '—' : fmtROIx(pop5CU)}  color={pop5 >= 0 ? HERO_ACCENT : HERO_NEGATIVE} />
+              <DarkStat label="5-yr net return"    value={loading && !data ? '—' : fmtROIx(pop5CU)}  color={pop5 >= 0 ? HERO_ACCENT : HERO_NEGATIVE} />
               <DarkStat label="Avg drug/yr" value={loading && !data ? '—' : fmtMoney(drugCU)} color="#FFFFFF" />
               <DarkStat label="Patients"    value={loading && !data ? '—' : fmtInt(ptsCU)}    color="#FFFFFF" />
             </div>
@@ -232,7 +234,7 @@ export default function PayerROIPanel() {
         {/* ── Full-width bar chart section ─────────────────────────────── */}
         <div className="px-5 py-6 sm:px-8 sm:py-8 border-t border-gray-100">
           <div className="mb-4 animate-fade-up" style={{ animationDelay: '0.32s' }}>
-            <div className="text-sm font-semibold text-gray-900">Net ROI by cluster</div>
+            <div className="text-sm font-semibold text-gray-900">Net return per $1, by cluster</div>
             <div className="text-[11px] text-gray-500 mt-0.5">At 1, 3, 5, and 10-year horizons</div>
           </div>
           <div className="animate-fade-up" style={{ animationDelay: '0.4s' }}>
@@ -246,7 +248,7 @@ export default function PayerROIPanel() {
       {/* ═══ Trajectory card ═══════════════════════════════════════════════ */}
       <div className="card p-8 animate-fade-up" style={{ animationDelay: '0.48s' }}>
         <div className="mb-6">
-          <div className="text-sm font-semibold text-gray-900">10-year Net ROI trajectory</div>
+          <div className="text-sm font-semibold text-gray-900">Net return per $1 over 10 years</div>
           <div className="text-[11px] text-gray-500 mt-0.5">Per-year return by cluster — steeper slopes indicate faster payoff</div>
         </div>
         {loading && !data

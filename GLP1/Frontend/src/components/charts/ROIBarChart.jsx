@@ -11,7 +11,8 @@ const HORIZON_COLORS = {
   10: '#1E3A8A',   // darkest = longest horizon
 };
 
-const fmtROI = (v) => (v == null || !Number.isFinite(v) ? '—' : v.toFixed(2));
+// Net return per $1 of programme spend, in dollars: 1.24 reads "$1.24", -0.5 reads "−$0.50".
+const fmtROI = (v) => (v == null || !Number.isFinite(v) ? '—' : `${v < 0 ? '−' : ''}$${Math.abs(v).toFixed(2)}`);
 
 /**
  * Grouped bar chart: 4 clusters × 4 horizons (1/3/5/10yr).

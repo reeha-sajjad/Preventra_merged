@@ -19,9 +19,11 @@ class Settings(BaseSettings):
     shared_identity_db_name: str = "shared_identity"
     google_api_key:  str  = ""
     gemini_model:    str  = "gemini-3.6-flash"
+    # Optional: a second Gemini model for the last try when the first is overloaded (GEMINI_FALLBACK_MODEL).
+    gemini_fallback_model: str = ""
     chatbot_enabled: bool = True
     # Longest wait for one Gemini reply, and for a whole chatbot answer (all its steps), in seconds.
-    llm_timeout_seconds:     float = 45.0
+    llm_timeout_seconds:     float = 25.0
     chatbot_deadline_seconds: float = 90.0
 
 

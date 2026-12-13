@@ -143,13 +143,17 @@ async def chat(
         temperature=0.2,
     )
 
+    # Gemini sometimes answers 503 ("overloaded") or hangs. Each try gets its own
+    # timeout (llm_timeout_seconds) and is retried, so one stuck call no longer eats
+    # the whole answer's time. The last try uses gemini_fallback_model, if one is set.
+    models = [settings.gemini_model] * 2 + ([settings.gemini_fallback_model] if settings.gemini_fallback_model else [])
     delay = 1.0
-    for attempt in range(2):
+    for attempt, model in enumerate(models):
+        last = attempt == len(models) - 1
         try:
-            # A hung request used to hold the chat open for minutes; give up after llm_timeout_seconds.
             response = await asyncio.wait_for(
                 client.aio.models.generate_content(
-                    model=settings.gemini_model,
+                    model=model,
                     contents=contents,
                     config=config,
                 ),
@@ -165,10 +169,14 @@ async def chat(
                 "model_content": model_content,
                 "raw": response,
             }
+        except (TimeoutError, asyncio.TimeoutError):
+            if last:
+                raise
+            logger.warning("Gemini (%s) gave no answer in %.0fs, trying again", model, settings.llm_timeout_seconds)
         except APIError as exc:
             status = getattr(exc, "code", None) or getattr(exc, "status_code", None)
             transient = status in (429, 500, 502, 503, 504)
-            if transient and attempt == 0:
+            if transient and not last:
                 logger.warning("Gemini transient error %s, retrying in %.1fs", status, delay)
                 await asyncio.sleep(delay)
                 delay *= 2
