@@ -10,6 +10,9 @@ lifelines==0.29.0
 # --- Tests (Model/consequence/tests/, Backend/tests/) ---
 pytest==9.1.0
 pytest-asyncio==1.4.0
+mongomock==4.3.0
+mongomock-motor==0.0.36
+bcrypt==4.2.1            # the demo-login and case-manager seeding scripts hash passwords
 
 # --- Notebooks (Model/model.ipynb, Processing/cleanup.ipynb) ---
 shap==0.45.0

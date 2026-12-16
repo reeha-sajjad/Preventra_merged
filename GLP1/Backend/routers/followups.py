@@ -23,8 +23,19 @@ class NoteRequest(BaseModel):
     text: str
 
 
+class TryRequest(BaseModel):
+    result: Literal["no_answer", "voicemail", "busy", "call_back", "wrong_number", "text_sent", "letter_sent"]
+    note: Optional[str] = None
+
+
+class MoveRequest(BaseModel):
+    from_id: str
+    to_id: str
+    mode: Literal["cover", "permanent"]
+
+
 class DoneRequest(BaseModel):
-    outcome: Literal["booked", "unreachable", "not_needed"]
+    outcome: Literal["booked", "resolved", "referred", "declined", "unreachable", "not_needed"]
     note: Optional[str] = None
 
 
@@ -59,6 +70,19 @@ async def take_followup(followup_id: str, user: dict = Depends(actor),
                         scope: Optional[list] = Depends(scope_of)):
     """"I'll take it" - only one person can."""
     return await followups.take(user, scope, followup_id)
+
+
+@router.post("/followups/{followup_id}/try")
+async def log_followup_try(followup_id: str, body: TryRequest, user: dict = Depends(actor),
+                           scope: Optional[list] = Depends(scope_of)):
+    """A call that didn't reach the patient; the next try is due tomorrow."""
+    return await followups.log_try(user, scope, followup_id, body.result, body.note)
+
+
+@router.post("/followups/move")
+async def move_case_manager_work(body: MoveRequest, user: dict = Depends(actor)):
+    """Hospital admin: move one case manager's work to another (cover or permanent)."""
+    return await followups.move_work(user, body.from_id, body.to_id, body.mode)
 
 
 @router.post("/followups/{followup_id}/done")

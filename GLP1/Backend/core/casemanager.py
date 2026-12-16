@@ -61,6 +61,8 @@ async def today(user: dict, scope: Optional[list], mine: bool = False) -> dict:
     col = get_db()[followups.COLLECTION]
     base = {"hospital_id": hospital} if hospital else {"hospital_id": "__none__"}
     active = await col.find({**base, "status": {"$in": ["open", "in_progress"]}}).to_list(length=None)
+    # Only the requests this case manager works on (core/followups.visible).
+    active = await followups.visible(user, active)
     if mine:
         # My patients' requests, mine in hand, and those of patients nobody owns.
         owner = await followups.case_managers_of([f["patient_idx"] for f in active])
@@ -83,6 +85,20 @@ async def today(user: dict, scope: Optional[list], mine: bool = False) -> dict:
     missing = [int(f["patient_idx"]) for f in waiting[:5] if int(f["patient_idx"]) not in risk]
     if missing:
         risk.update(await followups._risk(missing))
+    # Calls due today: requests they hold whose next try to reach the patient is due.
+    due = sorted((f for f in active if (f.get("taken_by") or {}).get("id") == user["id"]
+                  and f.get("next_try_at") and _aware(f["next_try_at"]) <= now),
+                 key=lambda f: (f["urgency"] != "urgent", _aware(f["next_try_at"])))
+    missing = [int(f["patient_idx"]) for f in due[:8] if int(f["patient_idx"]) not in risk]
+    if missing:
+        risk.update(await followups._risk(missing))
+    out["followups"]["calls_due"] = [
+        {"id": str(f["_id"]), "patient_idx": f["patient_idx"], "urgency": f["urgency"],
+         "try_days": followups._try_days(f), "tries_needed": followups.TRIES_NEEDED,
+         "last_try": followups.TRY_RESULTS.get((f.get("tries") or [{}])[-1].get("result"), ""),
+         "dropout_prob": risk.get(int(f["patient_idx"]))}
+        for f in due[:8]]
+    out["followups"]["calls_due_total"] = len(due)
     out["followups"]["next"] = [
         {"id": str(f["_id"]), "patient_idx": f["patient_idx"], "urgency": f["urgency"],
          "requested_by": f["requested_by"].get("pharmacy") or f["requested_by"]["name"], "requested_at": _aware(f["requested_at"]).isoformat(),

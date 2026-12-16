@@ -37,3 +37,24 @@ def close_client() -> None:
     if _client is not None:
         _client.close()
         _client = None
+
+
+# Every request finds the caller's patients in patient_access by one of these
+# fields (core/access.patient_scope), and the lists look patients up by number.
+# create_index does nothing when the index already exists, so this is safe on
+# every start.
+_ACCESS_INDEXES = ("patient_idx", "hospital_id", "case_manager_id", "insurer_id", "pharmacy_id",
+                   "patient_account_id", "caretaker_ids", "assigned_nurse_ids", "assigned_doctor_ids",
+                   "assigned_doctor_id")
+
+
+async def ensure_indexes() -> None:
+    db = get_db()
+    try:
+        for field in _ACCESS_INDEXES:
+            await db.patient_access.create_index(field)
+        await db.followups.create_index([("hospital_id", 1), ("status", 1), ("done_at", -1)])
+        await db.followups.create_index("patient_idx")
+        await db.followups.create_index("next_try_at")
+    except Exception as exc:                 # never stop the app starting over an index
+        print(f"  index setup skipped: {exc}")

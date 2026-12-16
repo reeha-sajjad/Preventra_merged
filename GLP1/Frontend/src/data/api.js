@@ -164,9 +164,11 @@ export const api = {
   markHandedSeen:       () => post('/api/followups/handed-seen', {}),
   addFollowUpNote:      (fid, text) => post(`/api/followups/${fid}/note`, { text }),
   takeFollowUp:         (fid)    => post(`/api/followups/${fid}/take`, {}),
-  /** { outcome: 'booked' | 'unreachable' | 'not_needed', note? } */
+  /** { outcome: 'booked' | 'resolved' | 'referred' | 'declined' | 'unreachable' | 'not_needed', note? } */
   getFollowUpHandlers:  ()       => get("/api/followups/handlers"),
   releaseFollowUp:      (fid)    => post(`/api/followups/${fid}/release`, {}),
+  logFollowUpTry:       (fid, body) => post(`/api/followups/${fid}/try`, body),
+  moveCaseManagerWork:  (body)   => post('/api/followups/move', body),
   handOverFollowUp:     (fid, toUserId) => post(`/api/followups/${fid}/hand-over`, { to_user_id: toUserId }),
   getPharmacyHome:      () => get('/api/pharmacy/home'),
   reportPharmacyProblem: (idx, body) => post(`/api/patients/${idx}/pharmacy-report`, body),

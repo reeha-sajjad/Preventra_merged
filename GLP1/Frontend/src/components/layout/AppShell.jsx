@@ -295,7 +295,7 @@ export default function AppShell({ children }) {
             </div>
             {/* Data freshness */}
             <div className="hidden md:block text-xs text-gray-500">
-              Data as of <span className="font-medium text-gray-600">May 2026</span>
+              Data as of <span className="font-medium text-gray-600">December 2026</span>
             </div>
           </div>
         </header>

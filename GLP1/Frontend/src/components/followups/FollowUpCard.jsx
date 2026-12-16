@@ -4,7 +4,7 @@ import { CalendarClock, Loader2, Send, MessageSquarePlus, ArrowRight } from 'luc
 import { api } from '../../data/api';
 import { useRole } from '../../context/RoleContext';
 import { useAuth } from '../../context/AuthContext';
-import { DoneDialog, StatusPill, UrgencyPill } from './shared';
+import { Activity, DoneDialog, StatusPill, TriesProgress, UrgencyPill } from './shared';
 import { ago } from './format';
 
 /**
@@ -92,12 +92,19 @@ export default function FollowUpCard({ patientIdx }) {
             )}
             {active.overdue && <span className="text-[11px] font-semibold" style={{ color: '#C62828' }}>Open {active.days_open} days</span>}
           </div>
+          <TriesProgress f={active} />
           <p className="text-sm text-gray-700 mt-2">
             <b>{active.requested_by.pharmacy || active.requested_by.name}</b>
             {active.requested_by.role === 'pharmacy' ? ' reported a refill problem ' : ' asked for a follow-up '}
             {ago(active.requested_at)}.
           </p>
           {active.note && <p className="text-sm text-gray-600 mt-1">&ldquo;{active.note}&rdquo;</p>}
+          {active.activity?.length > 0 && (
+            <details className="mt-2">
+              <summary className="text-[11px] font-semibold cursor-pointer" style={{ color: 'var(--color-primary)' }}>Activity ({active.activity.length})</summary>
+              <div className="mt-2"><Activity items={active.activity} /></div>
+            </details>
+          )}
           {active.notes.length > 0 && (
             <ul className="mt-3 space-y-1.5 border-t border-gray-100 pt-3">
               {active.notes.map((n, i) => (
@@ -131,7 +138,7 @@ export default function FollowUpCard({ patientIdx }) {
               )}
               <button type="button" disabled={busy} onClick={() => setDoneFor(active)}
                 className="text-sm font-semibold px-4 py-2 rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50 disabled:opacity-50">
-                Mark done
+                Record outcome
               </button>
             </div>
           )}
@@ -144,6 +151,12 @@ export default function FollowUpCard({ patientIdx }) {
           <div className="flex flex-wrap items-center gap-2"><StatusPill f={recent} />
             <span className="text-xs text-gray-500">by {recent.done_by?.name} · {ago(recent.done_at)}</span></div>
           {recent.outcome_note && <p className="mt-1.5">&ldquo;{recent.outcome_note}&rdquo;</p>}
+          {recent.activity?.length > 0 && (
+            <details className="mt-2">
+              <summary className="text-[11px] font-semibold cursor-pointer" style={{ color: 'var(--color-primary)' }}>Activity ({recent.activity.length})</summary>
+              <div className="mt-2"><Activity items={recent.activity} /></div>
+            </details>
+          )}
         </div>
       )}
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, TrendingUp, UserPlus, AlertTriangle, ChevronRight, CheckCheck, CalendarClock, CalendarCheck, Forward, Pill, Receipt, Siren, PackageX, Syringe, HeartHandshake } from 'lucide-react';
+import { Bell, TrendingUp, UserPlus, AlertTriangle, ChevronRight, CheckCheck, CalendarClock, CalendarCheck, Forward, Pill, Receipt, Siren, PackageX, Syringe, HeartHandshake, PhoneCall } from 'lucide-react';
 import { api } from '../../data/api';
 import { RiskBadge } from '../shared';
 
@@ -8,6 +8,9 @@ const REFRESH_MS = 60_000;
 
 // One line per reason a patient is in the bell (Backend/core/notifications.py).
 const KINDS = {
+  // A follow-up the caller holds: the next try to reach the patient is due (Backend/core/followups.py).
+  followup_due: { icon: PhoneCall, color: '#C62828', label: (n) => `call${n === 1 ? '' : 's'} due`, text: (i) =>
+    `Call again today · tried ${i.try_days ?? 0} of ${i.tries_needed ?? 3} days${i.urgency === 'urgent' ? ' · urgent' : ''}` },
   followup_handed: { icon: Forward, color: '#1B4F8A', label: () => 'handed to you', text: (i) =>
     `${i.handed_by} handed you ${i.urgency === 'urgent' ? 'an urgent' : 'a'} follow-up${i.overdue ? ' · overdue' : ''}` },
   followup_report: { icon: Pill, color: '#B45309', label: (n) => `pharmacy report${n === 1 ? '' : 's'}`, text: (i) =>
@@ -89,7 +92,7 @@ export default function NotificationBell() {
   const items = data?.items ?? [];
   // Follow-up requests leave the bell when someone takes them (or, handed to
   // you, when you open Follow-ups), not when read.
-  const isRequest = (i) => ['followup_new', 'followup_handed', 'followup_report'].some((k) => i.kinds.includes(k));
+  const isRequest = (i) => ['followup_due', 'followup_new', 'followup_handed', 'followup_report'].some((k) => i.kinds.includes(k));
   const requestsOnly = items.length > 0 && items.every(isRequest);
   // A pharmacy's bell: its finished reports, cleared by opening its page.
   const reportsOnly = items.length > 0 && items.every((i) => i.kinds.includes('report_done'));
@@ -124,7 +127,7 @@ export default function NotificationBell() {
       });
     }
     if (item.patient_name !== undefined) { navigate(`/person/${item.patient_idx}`); return; }
-    navigate(clearsOnFollowUps(item) ? '/follow-ups?mine=1'
+    navigate(clearsOnFollowUps(item) || item.kinds.includes('followup_due') ? '/follow-ups?mine=1'
       : item.kinds.includes('followup_new') ? '/follow-ups'
       : item.kinds.includes('report_done') || item.kinds.includes('insurer_flag') ? '/'
       : `/patients/${item.patient_idx}`);

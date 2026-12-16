@@ -278,5 +278,5 @@ async def home(user: dict, scope: Optional[list], patient_idx: Optional[int] = N
                                                       else "Medium" if prob >= 0.25 else "Low")}}
            if user["role"] == "caretaker" else {}),
         "safety": SAFETY,
-        "data_as_of": "May 2026",
+        "data_as_of": "December 2026",
     }

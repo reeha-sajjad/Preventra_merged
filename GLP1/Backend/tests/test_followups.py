@@ -91,7 +91,7 @@ def test_bad_requests_are_refused(world):
 def test_the_case_manager_sees_it_without_clinical_details(world):
     ask(world)
     body = client(world, "cm@a.test").get("/api/followups").json()
-    assert body["counts"] == {"open": 1, "in_progress": 0, "overdue": 0}
+    assert {k: body["counts"][k] for k in ("open", "in_progress", "overdue")} == {"open": 1, "in_progress": 0, "overdue": 0}
     item = body["items"][0]
     assert item["patient_idx"] == 0 and item["doctors"] and item["nurses"]
     assert not access.CLINICAL_FIELDS & item.keys()
@@ -132,7 +132,7 @@ def test_the_admin_can_step_in(world):
     r = client(world, "admin@a.test").post(f"/api/followups/{fid}/done",
                                            json={"outcome": "unreachable", "note": "no answer twice"})
     assert r.status_code == 200
-    assert (r.json()["outcome_label"], r.json()["done_by"]["email"]) == ("Couldn't reach patient", "admin@a.test")
+    assert (r.json()["outcome_label"], r.json()["done_by"]["email"]) == ("Unable to reach patient", "admin@a.test")
 
 
 def test_done_frees_the_patient_for_a_new_request(world):
@@ -211,7 +211,7 @@ def test_the_doctor_and_nurse_hear_the_outcome_until_they_open_the_patient(world
     client(world, "cm@a.test").post(f"/api/followups/{fid}/done", json={"outcome": "booked"})
     for email in ("doc@a.test", "nurse@a.test"):
         item = next(i for i in bell(world, email)["items"] if i["patient_idx"] == 1)
-        assert item["kinds"] == ["followup_done"] and item["followup"]["outcome_label"] == "Booked"
+        assert item["kinds"] == ["followup_done"] and item["followup"]["outcome_label"] == "Appointment booked"
     client(world, "doc@a.test").get("/api/patients/1")
     assert 1 not in {i["patient_idx"] for i in bell(world, "doc@a.test")["items"]}
     assert 1 in {i["patient_idx"] for i in bell(world, "nurse@a.test")["items"]}
@@ -225,3 +225,70 @@ def test_patients_and_superadmin_have_no_bell(world):
     # An insurer has a bell of its own (tests/test_insurer_alerts.py), never follow-up requests.
     body = bell(world, "claims@acme.test")
     assert body["enabled"] is True and all("followup_new" not in i["kinds"] for i in body["items"])
+
+# ------------------------------------------- trying to reach the patient (Dec 2026)
+def _cm_id(world, email):
+    return str(world["store"][settings.shared_identity_db_name].users.find_one({"email": email})["_id"])
+
+
+def test_couldnt_reach_needs_tries_on_three_days(world):
+    from datetime import timedelta
+    fid = ask(world).json()["id"]
+    cm = client(world, "cm@a.test")
+    r = cm.post(f"/api/followups/{fid}/try", json={"result": "no_answer"})
+    assert r.status_code == 200
+    f = r.json()
+    assert (f["status"], f["try_days"], f["call_due"]) == ("in_progress", 1, False) and f["next_try_at"]
+    early = cm.post(f"/api/followups/{fid}/done", json={"outcome": "unreachable"})
+    assert early.status_code == 409 and early.json()["detail"]["code"] == "more_tries"
+    # Two more tries on earlier days, and the next one now due.
+    col = world["db"][COLLECTION]
+    doc = col.find_one({})
+    t = doc["tries"][0]
+    col.update_one({"_id": doc["_id"]}, {"$push": {"tries": {"$each": [
+        {**t, "at": t["at"] - timedelta(days=2)}, {**t, "at": t["at"] - timedelta(days=1)}]}},
+        "$set": {"next_try_at": t["at"] - timedelta(hours=1)}})
+    kinds = [k for i in bell(world, "cm@a.test")["items"] for k in i["kinds"]]
+    assert "followup_due" in kinds
+    done = cm.post(f"/api/followups/{fid}/done", json={"outcome": "unreachable", "note": "3 days, no answer"})
+    assert done.status_code == 200 and done.json()["outcome"] == "unreachable"
+    assert [a["action"] for a in done.json()["activity"]] == ["requested", "taken", "try", "done"]
+
+
+def test_a_case_manager_sees_only_their_own_and_unowned_patients(world, second_cm):
+    access_col = world["db"].patient_access
+    before = access_col.find_one({"patient_idx": 0}, {"case_manager_id": 1}) or {}
+    access_col.update_one({"patient_idx": 0}, {"$set": {"case_manager_id": _cm_id(world, "cm@a.test")}})
+    try:
+        fid = ask(world).json()["id"]
+        assert [i["id"] for i in client(world, "cm@a.test").get("/api/followups").json()["items"]] == [fid]
+        assert second_cm.get("/api/followups").json()["items"] == []
+        assert second_cm.post(f"/api/followups/{fid}/take").status_code == 404
+        assert len(client(world, "admin@a.test").get("/api/followups").json()["items"]) == 1
+    finally:
+        access_col.update_one({"patient_idx": 0}, {"$set": {"case_manager_id": before.get("case_manager_id")}})
+
+
+def test_the_admin_moves_a_case_managers_work(world, second_cm):
+    access_col = world["db"].patient_access
+    before = access_col.find_one({"patient_idx": 0}, {"case_manager_id": 1}) or {}
+    cm1, cm2 = _cm_id(world, "cm@a.test"), _cm_id(world, "cm2@a.test")
+    cm1_patients = [d["patient_idx"] for d in access_col.find({"case_manager_id": cm1}, {"patient_idx": 1})]
+    access_col.update_one({"patient_idx": 0}, {"$set": {"case_manager_id": cm1}})
+    try:
+        fid = ask(world).json()["id"]
+        admin = client(world, "admin@a.test")
+        assert client(world, "cm@a.test").post("/api/followups/move",
+                                               json={"from_id": cm1, "to_id": cm2, "mode": "cover"}).status_code == 403
+        r = admin.post("/api/followups/move", json={"from_id": cm1, "to_id": cm2, "mode": "cover"})
+        assert r.status_code == 200 and r.json()["moved_requests"] == 1 and r.json()["moved_patients"] == 0
+        assert [i["id"] for i in second_cm.get("/api/followups").json()["items"]] == [fid]
+        assert access_col.find_one({"patient_idx": 0})["case_manager_id"] == cm1        # still theirs
+        r = admin.post("/api/followups/move", json={"from_id": cm1, "to_id": cm2, "mode": "permanent"})
+        assert r.status_code == 200 and r.json()["moved_patients"] >= 1
+        assert access_col.find_one({"patient_idx": 0})["case_manager_id"] == cm2
+        moved = world["db"][COLLECTION].find_one({})
+        assert moved["history"][-1]["action"] == "moved" and moved["history"][-1]["mode"] == "cover"
+    finally:
+        access_col.update_many({"patient_idx": {"$in": cm1_patients}}, {"$set": {"case_manager_id": cm1}})
+        access_col.update_one({"patient_idx": 0}, {"$set": {"case_manager_id": before.get("case_manager_id")}})

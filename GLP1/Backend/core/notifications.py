@@ -36,6 +36,7 @@ Only counts and patient numbers leave this module - no names, and nothing is
 sent outside the app (no email or text), so no patient detail travels anywhere
 the access controls do not reach.
 """
+import asyncio
 
 from datetime import datetime, timezone
 from typing import Iterable, Optional
@@ -98,17 +99,24 @@ async def _followup_requests(user: dict) -> list:
     they hold that a pharmacy has since reported on (both until they open
     Follow-ups), then new requests nobody has taken yet, urgent first, then
     oldest. New ones leave the bell when someone takes them."""
-    handed = [{**_request_item(f, "followup_handed"), "handed_by": f["handed_by"]}
-              for f in await followups.handed_for_bell(user)]
+    # Four separate lookups, made at the same time rather than one after another.
+    got_handed, got_reported, got_waiting, got_due = await asyncio.gather(
+        followups.handed_for_bell(user), followups.reported_for_bell(user),
+        followups.open_for_bell(user), followups.due_for_bell(user))
+    handed = [{**_request_item(f, "followup_handed"), "handed_by": f["handed_by"]} for f in got_handed]
     reported = [{**_request_item(f, "followup_report"), "requested_by": f["reported_by"],
-                 "problem_label": f["reported_problem"]}
-                for f in await followups.reported_for_bell(user)]
-    waiting = [_request_item(f, "followup_new") for f in await followups.open_for_bell(user)]
-    for group in (handed, reported, waiting):
+                 "problem_label": f["reported_problem"]} for f in got_reported]
+    waiting = [_request_item(f, "followup_new") for f in got_waiting]
+    # Requests they hold where the next try to reach the patient is due.
+    due = [{**_request_item(f, "followup_due"), "try_days": f["try_days"], "tries_needed": f["tries_needed"]}
+           for f in got_due]
+    for group in (due, handed, reported, waiting):
         group.sort(key=lambda i: (not i["urgent"], i["requested_at"]))
     # A request both handed over and reported on shows once, as handed.
     shown = {i["followup_id"] for i in handed}
-    return handed + [i for i in reported if i["followup_id"] not in shown] + waiting
+    handed_ids = {i["followup_id"] for i in due}
+    return (due + [i for i in handed if i["followup_id"] not in handed_ids]
+            + [i for i in reported if i["followup_id"] not in shown | handed_ids] + waiting)
 
 
 async def _pharmacy_done(user: dict) -> list:
@@ -133,15 +141,16 @@ async def alerts(user: dict, scope: Optional[list]) -> list:
         from core import caretaker_home                   # avoid an import cycle
         return await caretaker_home.bell_items(user, scope)
     if user["role"] not in CARE_TEAM_ROLES:
-        items = await _followup_requests(user) if await followups.notifies(user) else []
-        if user["role"] == "case_manager" and items is not None:
-            # Patients whose caretaker has stopped logging doses.
+        if user["role"] == "case_manager":
+            # Their requests, mood flags and patients whose caretaker has stopped
+            # logging doses - fetched at the same time.
             from core import caretaker_home               # avoid an import cycle
             from core import mood                         # avoid an import cycle
-            moods = await mood.case_manager_items(user, scope)
-            items = ([i for i in moods if i["urgent"]] + items + [i for i in moods if not i["urgent"]]
-                     + await caretaker_home.dose_missed_items(scope))
-        return items
+            items, moods, missed = await asyncio.gather(
+                _followup_requests(user), mood.case_manager_items(user, scope),
+                caretaker_home.dose_missed_items(scope))
+            return ([i for i in moods if i["urgent"]] + items + [i for i in moods if not i["urgent"]] + missed)
+        return await _followup_requests(user) if await followups.notifies(user) else []
     db = get_db()
     # Their own patients only: an emergency-access patient is not theirs to watch.
     from core.access import emergency_only                # avoid an import cycle

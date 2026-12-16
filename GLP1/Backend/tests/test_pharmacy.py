@@ -100,7 +100,7 @@ def test_a_report_becomes_a_request_for_the_case_manager(world, clean):
     cm = client(world, "cm@a.test")
     assert cm.post(f"/api/followups/{fid}/done", json={"outcome": "booked", "note": "Seen Friday"}).status_code == 200
     row = next(p for p in rx(world).get("/api/pharmacy/home").json()["patients"] if p["patient_idx"] == 1)
-    assert row["open_followup"] is None and row["last_done"]["outcome_label"] == "Booked"
+    assert row["open_followup"] is None and row["last_done"]["outcome_label"] == "Appointment booked"
     assert "Seen Friday" not in str(row)
 
 
@@ -167,7 +167,7 @@ def test_the_pharmacy_hears_when_its_report_is_done(world, clean):
                                            json={"outcome": "booked", "note": "Rang her, new pickup Thursday"})
     assert done.status_code == 200
     item = bell(world, "rx@bay.test")["items"][0]
-    assert item["kinds"] == ["report_done"] and item["outcome_label"] == "Booked"
+    assert item["kinds"] == ["report_done"] and item["outcome_label"] == "Appointment booked"
     assert item["problem_label"] == "Missed a refill pickup" and "Thursday" not in str(item)  # no notes
     # Opening the home page clears it; nobody else can clear it for them.
     assert client(world, "cm@a.test").post("/api/pharmacy/seen").status_code == 403

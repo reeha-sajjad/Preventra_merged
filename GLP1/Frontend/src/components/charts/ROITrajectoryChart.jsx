@@ -35,8 +35,8 @@ export default function ROITrajectoryChart({ data, height = 320, roiField = "roi
         <CartesianGrid strokeDasharray="3 3" stroke="#EDF2F7" />
         <XAxis dataKey="year" tickFormatter={(v) => `Y${v}`} tick={{ fontSize: 11 }} />
         <YAxis tickFormatter={fmtROI} tick={{ fontSize: 11 }}
-          label={{ value: 'ROI', angle: -90, position: 'insideLeft', style: { fontSize: 11, fill: '#718096' } }} />
-        <Tooltip content={<ChartTooltip formatter={(v) => fmtROI(v)} />} />
+          label={{ value: 'Net return per $1', angle: -90, position: 'insideLeft', style: { fontSize: 11, fill: '#718096' } }} />
+        <Tooltip content={<ChartTooltip hideLabel hideNames formatter={(v) => fmtROI(v)} />} />
         <Legend
           formatter={(k) => {
             const idx = parseInt(String(k).slice(1), 10);

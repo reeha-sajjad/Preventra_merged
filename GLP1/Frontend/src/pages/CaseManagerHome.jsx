@@ -103,8 +103,7 @@ export default function CaseManagerHome() {
       <div className="grid gap-5 lg:grid-cols-2 [&>*]:min-w-0">
         <div className="card p-5 md:p-6 animate-fade-up stagger-2 min-w-0">
           <Heading icon={CalendarClock} title="Follow-ups"
-                   sub={showingMine ? "Your patients' requests, and those of patients with no case manager yet"
-                                    : 'Requests from doctors and nurses to contact and book a patient'}
+                   sub="Your patients' requests, ones handed to you, and those of patients with no case manager yet"
                    action={<Link to="/follow-ups" className="inline-flex items-center gap-1 text-xs font-semibold whitespace-nowrap"
                                  style={{ color: 'var(--color-primary)' }}>Open follow-ups <ArrowRight size={13} /></Link>} />
           <div className="grid gap-2 sm:gap-3 grid-cols-3">
@@ -113,6 +112,28 @@ export default function CaseManagerHome() {
             <Tile icon={UserCheck} label="Yours" value={f.mine} color="#1B4F8A" to="/follow-ups?mine=1" sub="you have taken" />
             <Tile icon={Hourglass} label="Overdue" value={f.overdue} color="#B45309" to="/follow-ups" sub="open over 7 days" />
           </div>
+          {/* Calls due: requests they hold where the next try to reach the patient is due (Backend/core/followups.py). */}
+          {f.calls_due?.length > 0 && (
+            <div className="mt-4 rounded-xl border px-3 py-2" style={{ borderColor: '#FFCDD2', background: '#FFF5F5' }}>
+              <div className="text-[10px] font-semibold uppercase tracking-wider mb-1.5" style={{ color: '#C62828' }}>
+                Calls due today · {f.calls_due_total}
+              </div>
+              <ul className="divide-y divide-red-100 -mx-1">
+                {f.calls_due.map((r) => (
+                  <li key={r.id}>
+                    <Link to="/follow-ups?mine=1" className="group flex items-center gap-3 px-1 py-2 rounded-md hover:bg-white">
+                      <span className="font-mono text-xs font-semibold text-gray-700 w-14">#{r.patient_idx}</span>
+                      {r.dropout_prob != null && <RiskBadge prob={r.dropout_prob} />}
+                      <span className="flex-1 min-w-0 truncate text-xs text-gray-600">
+                        Try {r.try_days + 1} of {r.tries_needed}{r.last_try ? ` · last time: ${r.last_try.toLowerCase()}` : ''}
+                      </span>
+                      <ChevronRight size={15} className="text-gray-300 group-hover:text-gray-500" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div className="mt-4">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-500 mb-1.5">Next to pick up</div>
             {f.next.length === 0 ? (

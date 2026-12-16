@@ -44,6 +44,7 @@ info) describe the model rather than any patient and are not filtered. Cost and
 ROI screens are for the roles that own the budget.
 """
 
+import time
 import os
 from typing import Optional
 
@@ -212,6 +213,22 @@ async def actor(request: Request, user: dict = Depends(current_user)) -> dict:
     return acting_as(user, request.headers.get("x-hospital-id"))
 
 
+# A hospital's whole patient list (what a hospital admin, a case manager and the
+# superadmin looking at one hospital see) is thousands of numbers and one Atlas
+# round trip (~0.7 s from here) on every request. It changes only when patients
+# are added to or moved between hospitals, so it is kept for a minute - the same
+# trade Readmissions makes (Readmissions/api/access.py, HOSPITAL_LIST_SECONDS).
+# Lists that follow one person's assignments (doctor, nurse, insurer...) are
+# never kept, so a new assignment shows at once.
+HOSPITAL_LIST_SECONDS = 60
+_HOSPITAL_LISTS: dict = {}
+
+
+def forget_scopes() -> None:
+    """Drop the kept hospital lists - after patients move hospital, and in tests."""
+    _HOSPITAL_LISTS.clear()
+
+
 async def patient_scope(user: dict) -> Optional[list]:
     """The patient_idx values this user may see, or None for no restriction."""
     role, hospital, uid = user["role"], user.get("hospital_id"), user["id"]
@@ -237,8 +254,15 @@ async def patient_scope(user: dict) -> Optional[list]:
         query = None
     if query is None:
         return []
+    hospital_wide = list(query) == ["hospital_id"]
+    if hospital_wide:
+        kept = _HOSPITAL_LISTS.get(query["hospital_id"])
+        if kept and time.monotonic() - kept[0] < HOSPITAL_LIST_SECONDS:
+            return list(kept[1])
     docs = await get_db().patient_access.find(query, {"_id": 0, "patient_idx": 1}).to_list(length=None)
     mine = [int(d["patient_idx"]) for d in docs]
+    if hospital_wide:
+        _HOSPITAL_LISTS[query["hospital_id"]] = (time.monotonic(), list(mine))
     if role in CARE_TEAM_ROLES:
         # Plus any patient opened with emergency access in the last 24 hours.
         extra = await emergency_patients(user)

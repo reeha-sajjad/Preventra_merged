@@ -109,16 +109,17 @@ export function SectionHeader({ title, sub, action }) {
 }
 
 // ── Tooltip (chart) ───────────────────────────────────────────────────────────
-export function ChartTooltip({ active, payload, label, formatter }) {
+// hideLabel / hideNames: show only the colour dot and the value (the legend already names each line).
+export function ChartTooltip({ active, payload, label, formatter, hideLabel = false, hideNames = false }) {
   if (!active || !payload?.length) return null;
   return (
     <div className="card px-3 py-2 text-xs shadow-lg" style={{ minWidth: 140 }}>
-      {label && <div className="font-semibold text-gray-600 mb-1.5">{label}</div>}
+      {label && !hideLabel && <div className="font-semibold text-gray-600 mb-1.5">{label}</div>}
       {payload.map((p, i) => (
         <div key={i} className="flex items-center justify-between gap-4">
           <span className="flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: p.color }} />
-            <span className="text-gray-500">{p.name}</span>
+            {!hideNames && <span className="text-gray-500">{p.name}</span>}
           </span>
           <span className="font-semibold font-mono text-gray-800">
             {formatter ? formatter(p.value, p.name) : p.value}

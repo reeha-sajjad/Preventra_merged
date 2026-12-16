@@ -1,7 +1,12 @@
+import hashlib
+import logging
+import time
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request, Response
+from fastapi.security import HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 
 from core.config import settings
 from core import loader, mongo
@@ -17,6 +22,7 @@ async def lifespan(app: FastAPI):
     print(f"🔌  Connected to MongoDB: {settings.mongodb_db_name}")
     loader.load_binary_artifacts()
     await init_startup_caches()
+    await mongo.ensure_indexes()
     yield
     mongo.close_client()
 
@@ -40,6 +46,66 @@ app.add_middleware(
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
+# The patient list and the analytics answers are large JSON; compressed they are
+# about a tenth of the size, which is most of the wait on a slow connection.
+app.add_middleware(GZipMiddleware, minimum_size=1000)
+
+_timing = logging.getLogger("timing")
+SLOW_SECONDS = 1.0
+
+
+# The analytics screens (overview, segments, survival, cost, ROI...) answer the
+# same thing to the same person for minutes at a time, but each answer costs many
+# Atlas round trips. Their answers are kept for ANSWER_SECONDS per sign-in token
+# and hospital picker - like Readmissions' 60-second cache (Readmissions/api/main.py,
+# CACHE_TTL_SECONDS). The account is still checked on every request, kept or not.
+ANSWER_SECONDS = 60
+_KEPT_PATHS = ("/api/summary", "/api/segments", "/api/survival", "/api/shap/global",
+               "/api/cost-effectiveness", "/api/downstream-cost", "/api/rebound-risk",
+               "/api/payer-scenarios", "/api/payer-roi", "/api/model/info")
+_ANSWERS: dict = {}
+
+
+@app.middleware("http")
+async def keep_analytics_answers(request: Request, call_next):
+    path = request.url.path
+    token = request.headers.get("authorization", "")
+    if (request.method != "GET" or not token.lower().startswith("bearer ")
+            or not (path in _KEPT_PATHS or path.startswith("/api/segments/"))):
+        return await call_next(request)
+    key = (path, request.url.query, hashlib.sha256(token.encode()).hexdigest(),
+           request.headers.get("x-hospital-id", ""), request.headers.get("origin", ""),
+           "gzip" in request.headers.get("accept-encoding", ""))
+    kept = _ANSWERS.get(key)
+    if kept and time.monotonic() - kept[0] < ANSWER_SECONDS:
+        try:
+            await current_user(HTTPAuthorizationCredentials(scheme="Bearer", credentials=token[7:]))
+        except Exception:
+            _ANSWERS.pop(key, None)
+            return await call_next(request)      # the normal route gives the 401/403
+        return Response(content=kept[1], status_code=200, headers={**kept[2], "X-Kept-Answer": "1"})
+    response = await call_next(request)
+    if response.status_code != 200:
+        return response
+    body = b"".join([chunk async for chunk in response.body_iterator])
+    if len(_ANSWERS) > 2000:
+        _ANSWERS.clear()
+    headers = {k: v for k, v in response.headers.items() if k.lower() != "content-length"}
+    _ANSWERS[key] = (time.monotonic(), body, headers)
+    return Response(content=body, status_code=200, headers=headers)
+
+
+@app.middleware("http")
+async def log_slow_requests(request: Request, call_next):
+    """Name every request slower than SLOW_SECONDS in the log ("SLOW GET /api/... 2.4s"),
+    so the deployment's logs show which screens are slow and why."""
+    started = time.monotonic()
+    response = await call_next(request)
+    took = time.monotonic() - started
+    response.headers["Server-Timing"] = f"app;dur={took * 1000:.0f}"
+    if took > SLOW_SECONDS:
+        _timing.warning("SLOW %s %s %.1fs", request.method, request.url.path, took)
+    return response
 
 # Every /api route needs an active, signed-in user - read from the database per
 # request (core/security.py). Attached here, once, rather than per route, so a

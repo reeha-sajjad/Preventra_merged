@@ -9,14 +9,30 @@ slots or rooms here, only:
     open          asked for, nobody has taken it yet
     in_progress   one case manager has taken it ("I'll take it"), so no two
                   of them phone the same patient
-    done          dealt with: booked | unreachable | not_needed, with a note
+    done          dealt with, with a note: booked | resolved | referred |
+                  declined | unreachable | not_needed (OUTCOMES)
+
+Reaching the patient (December 2026): each call is logged as a try ("No answer",
+"Left a voicemail", ...), and the next try is due the following day - it shows
+in the case manager's bell and on Today until they make it. "Couldn't reach
+patient" can only close a request after TRIES_NEEDED tries on different days;
+a hospital admin or the superadmin may close it sooner, with a note saying why.
+Every step (asked, taken, each try, notes, handed over, moved to a colleague
+covering, done) is kept in `history` and shown as the request's activity.
+
+Who sees which requests: a case manager sees their own patients', the ones they
+hold or were handed, and those of patients with no case manager (or whose case
+manager has left); the hospital admin sees all of the hospital's. The admin can
+move one case manager's work to another (move_work): as cover (the open
+requests only) or for good (the patients too).
 
 Who does what (core/access.py has the role lists):
 
     doctor, nurse          request one for their own patients, add a note,
                            see its status and the outcome
-    case_manager           sees every request in their hospital, takes it,
-                           marks it done - the person a request is for; a new
+    case_manager           sees their own patients' requests, the ones they hold,
+                           and unowned patients' (see visible), takes them and
+                           marks them done - the person a request is for; a new
                            request rings the bell of the patient's main case
                            manager (core/hospital.py), or everyone's if none
     hospital_admin         sees the same list and can step in (take, mark done);
@@ -59,6 +75,7 @@ Rules:
 Stored in glp1_analytics.followups.
 """
 
+import asyncio
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -72,7 +89,17 @@ from core.mongo import get_db, get_shared_identity_db
 
 COLLECTION = "followups"
 URGENCY = {"urgent": "Urgent - within days", "routine": "Routine - within weeks"}
-OUTCOMES = {"booked": "Booked", "unreachable": "Couldn't reach patient", "not_needed": "Not needed"}
+# How a request ended. Not every request is about an appointment: a pharmacy's
+# refill problem or a patient's question is often settled on the call itself, or
+# passed to the doctor or pharmacist. Keys are stored; labels are what people read.
+OUTCOMES = {
+    "booked":      "Appointment booked",
+    "resolved":    "Resolved with the patient",
+    "referred":    "Referred to the care team",
+    "declined":    "Patient declined",
+    "unreachable": "Unable to reach patient",
+    "not_needed":  "No longer needed",
+}
 REQUEST_ROLES = CARE_TEAM_ROLES                                   # doctor, nurse
 # Why staff ask for a follow-up, optionally. Same list as Readmissions/api/followups.py;
 # doctors and nurses only (they are the ones who request), and mood-related, so
@@ -102,6 +129,19 @@ PATIENT_REASONS = {
 PATIENT_ONLY_REASONS = ("mood",)
 NEUTRAL_ASK = "Asked to get in touch"       # a mood ask, to a bell that may not read mood
 HANDLE_ROLES = ("superadmin", "hospital_admin", "case_manager")
+ADMIN_ROLES = ("superadmin", "hospital_admin")
+# Trying to reach the patient: what happened on a call that didn't reach them.
+TRY_RESULTS = {
+    "no_answer":    "No answer",
+    "voicemail":    "Left a voicemail",
+    "busy":         "Line busy / call dropped",
+    "call_back":    "Asked to call back later",
+    "wrong_number": "Wrong or disconnected number",
+    "text_sent":    "Sent a text message",
+    "letter_sent":  "Sent a letter",
+}
+TRIES_NEEDED = 3            # tries, on different days, before "Unable to reach patient"
+NEXT_TRY_HOURS = 24         # the next try is due a day after the last
 OVERDUE_DAYS = 7
 SHOW_DONE_DAYS = 30
 MAX_NOTE = 500
@@ -198,6 +238,16 @@ def public(doc: dict, risk: Optional[float] = None, *, viewer: dict) -> dict:
                              for p in doc.get("patient_requests", [])],
         "overdue": doc["status"] != "done" and now - asked > timedelta(days=OVERDUE_DAYS),
         "days_open": (now - asked).days,
+        # Trying to reach the patient.
+        "tries": [{"result": t["result"], "result_label": TRY_RESULTS.get(t["result"], t["result"]),
+                   "note": t.get("note", ""), "by": t["by"], "at": _aware(t["at"]).isoformat()}
+                  for t in doc.get("tries", [])],
+        "try_days": _try_days(doc),
+        "tries_needed": TRIES_NEEDED,
+        "next_try_at": _aware(doc["next_try_at"]).isoformat() if doc.get("next_try_at") and doc["status"] != "done" else None,
+        "call_due": bool(doc.get("next_try_at")) and doc["status"] == "in_progress" and _aware(doc["next_try_at"]) <= now,
+        # Who did what, and when - never the text of notes or the reason (mood stays private).
+        "activity": [_activity(h) for h in doc.get("history", [])],
     }
     if risk is not None:
         out["dropout_prob"] = risk
@@ -205,6 +255,36 @@ def public(doc: dict, risk: Optional[float] = None, *, viewer: dict) -> dict:
         out["risk_went_down"] = (doc["status"] != "done" and before is not None
                                  and before >= 0.50 and risk < 0.50)
     return out if sees_mood(viewer) else _without_mood(out)
+
+
+def _try_days(doc: dict) -> int:
+    """On how many different days someone tried to reach the patient."""
+    return len({_aware(t["at"]).date() for t in doc.get("tries", [])})
+
+
+def _person(p: Optional[dict]) -> Optional[dict]:
+    return {"name": p.get("pharmacy") or p.get("name", ""), "role": p.get("role", "")} if p else None
+
+
+def _activity(h: dict) -> dict:
+    """One line of a request's history, as the activity list shows it."""
+    out = {"action": h["action"], "at": _aware(h["at"]).isoformat(), "by": _person(h.get("by"))}
+    if h.get("to"):
+        out["to"] = _person(h["to"])
+    if h.get("from"):
+        out["from"] = _person(h["from"])
+    if h.get("outcome"):
+        out["outcome_label"] = OUTCOMES.get(h["outcome"], h["outcome"])
+    if h.get("result"):
+        out["result_label"] = TRY_RESULTS.get(h["result"], h["result"])
+        out["try_number"] = h.get("try_number")
+    if h.get("problem"):
+        out["problem_label"] = PHARMACY_PROBLEMS.get(h["problem"], h["problem"])
+    if h.get("urgency"):
+        out["urgency_label"] = URGENCY.get(h["urgency"], h["urgency"])
+    if h.get("mode"):
+        out["mode"] = h["mode"]
+    return out
 
 
 async def _risk(idxs) -> dict:
@@ -477,9 +557,31 @@ async def _load(user: dict, scope: Optional[list], followup_id: str) -> dict:
             raise HTTPException(status_code=404, detail="Follow-up request not found")
         if not hospital and user["role"] != "superadmin":
             raise HTTPException(status_code=404, detail="Follow-up request not found")
+        if not await visible(user, [doc]):                # another case manager's patient
+            raise HTTPException(status_code=404, detail="Follow-up request not found")
     else:
         require_patient(scope, doc["patient_idx"])
     return doc
+
+
+async def _team(hospital: Optional[str]) -> set:
+    """The account ids of the hospital's active case managers."""
+    return {str(u["_id"]) for u in await get_shared_identity_db().users.find(
+        {"role": "case_manager", "status": "active", "hospital_id": hospital}, {"_id": 1}).to_list(length=None)}
+
+
+async def visible(user: dict, docs: list) -> list:
+    """The requests this person works on. A case manager: their own patients',
+    the ones they hold, and those of patients with no case manager (or one who
+    has left). Everyone else who handles requests sees the whole hospital's."""
+    if user["role"] != "case_manager" or not docs:
+        return docs
+    owner = await case_managers_of([d["patient_idx"] for d in docs])
+    team = await _team(user.get("hospital_id"))
+    return [d for d in docs
+            if (d.get("taken_by") or {}).get("id") == user["id"]
+            or owner.get(int(d["patient_idx"])) == user["id"]
+            or owner.get(int(d["patient_idx"])) not in team]
 
 
 def _require_handler(user: dict) -> None:
@@ -513,7 +615,7 @@ async def complete(user: dict, scope: Optional[list], followup_id: str,
     unless the caller is the hospital admin or superadmin, stepping in."""
     _require_handler(user)
     if outcome not in OUTCOMES:
-        raise HTTPException(status_code=422, detail="Choose booked, unreachable or not needed")
+        raise HTTPException(status_code=422, detail="Choose how the request ended")
     doc = await _load(user, scope, followup_id)
     if doc["status"] == "done":
         raise HTTPException(status_code=409, detail={"code": "already_done", "message": "This request is already done",
@@ -523,18 +625,123 @@ async def complete(user: dict, scope: Optional[list], followup_id: str,
         raise HTTPException(status_code=409, detail={
             "code": "already_taken", "message": f"{doc['taken_by']['name']} is handling this",
             "followup": public(doc, viewer=user)})
+    note = _clean_note(note)
+    if outcome == "unreachable" and _try_days(doc) < TRIES_NEEDED:
+        if user["role"] not in ADMIN_ROLES:
+            raise HTTPException(status_code=409, detail={
+                "code": "more_tries", "message": f"Try to reach the patient on {TRIES_NEEDED} different days before "
+                                                 f"closing this as couldn't reach - {_try_days(doc)} so far.",
+                "followup": public(doc, viewer=user)})
+        if len(note) < 5:
+            raise HTTPException(status_code=422, detail="Say why it is closed before "
+                                                        f"{TRIES_NEEDED} tries were made")
     who, now = await _who(user), _now()
     taken = {} if doc.get("taken_by") else {"taken_by": who, "taken_at": now}
     # The pharmacies that reported on it hear it is done (pharmacy_done_for_bell).
     told = sorted({p["pharmacy_id"] for p in doc.get("pharmacy_reports", []) if p.get("pharmacy_id")})
     result = await _collection().update_one({"_id": doc["_id"], "status": doc["status"]}, {
-        "$set": {"status": "done", "outcome": outcome, "outcome_note": _clean_note(note),
+        "$set": {"status": "done", "outcome": outcome, "outcome_note": note,
                  "done_by": who, "done_at": now, **taken, **({"pharmacy_alert": told} if told else {})},
-        "$unset": {"active_patient": "", "handover_alert": "", "report_alert": ""},
+        "$unset": {"active_patient": "", "handover_alert": "", "report_alert": "", "next_try_at": ""},
         "$push": {"history": {"action": "done", "by": who, "at": now, "outcome": outcome}}})
     if result.modified_count == 0:
         raise HTTPException(status_code=409, detail="Someone else changed this request; reload and try again")
     return public(await _collection().find_one({"_id": doc["_id"]}), viewer=user)
+
+
+async def log_try(user: dict, scope: Optional[list], followup_id: str,
+                  result: str, note: Optional[str]) -> dict:
+    """A call that didn't reach the patient. Takes an untaken request on the way,
+    as marking it done does; the next try is due a day later."""
+    _require_handler(user)
+    if result not in TRY_RESULTS:
+        raise HTTPException(status_code=422, detail="Choose what happened on the call")
+    doc = await _load(user, scope, followup_id)
+    if doc["status"] == "done":
+        raise HTTPException(status_code=409, detail="This request is already done")
+    holder = (doc.get("taken_by") or {}).get("id")
+    if doc["status"] == "in_progress" and holder != user["id"] and user["role"] == "case_manager":
+        raise HTTPException(status_code=409, detail={
+            "code": "already_taken", "message": f"{doc['taken_by']['name']} is handling this",
+            "followup": public(doc, viewer=user)})
+    who, now = await _who(user), _now()
+    entry = {"result": result, "note": _clean_note(note), "by": who, "at": now}
+    number = len(doc.get("tries", [])) + 1
+    taken = {} if doc.get("taken_by") else {"taken_by": who, "taken_at": now}
+    pushes = {"tries": entry, "history": {"action": "try", "by": who, "at": now, "result": result, "try_number": number}}
+    if not doc.get("taken_by"):
+        pushes = {"tries": entry, "history": {"$each": [{"action": "taken", "by": who, "at": now},
+                                                        {"action": "try", "by": who, "at": now,
+                                                         "result": result, "try_number": number}]}}
+    result_ = await _collection().update_one({"_id": doc["_id"], "status": doc["status"]}, {
+        "$set": {"status": "in_progress", "next_try_at": now + timedelta(hours=NEXT_TRY_HOURS), **taken},
+        "$push": pushes})
+    if result_.modified_count == 0:
+        raise HTTPException(status_code=409, detail="Someone else changed this request; reload and try again")
+    return public(await _collection().find_one({"_id": doc["_id"]}), viewer=user)
+
+
+async def move_work(user: dict, from_id: str, to_id: str, mode: str) -> dict:
+    """A hospital admin (or the superadmin, acting for a hospital) moves one case
+    manager's work to another:
+
+        cover      their unfinished requests - held, or waiting on their own
+                   patients - go to the colleague; the patients stay theirs
+        permanent  the same, and their patients get the colleague as main case
+                   manager (patient_access.case_manager_id)
+
+    Each moved request records it in its history; the colleague's bell rings."""
+    if user["role"] not in ADMIN_ROLES:
+        raise HTTPException(status_code=403, detail="Only the hospital admin can move a case manager's work")
+    if mode not in ("cover", "permanent"):
+        raise HTTPException(status_code=422, detail="Choose cover or permanent")
+    hospital = hospital_of(user)
+    if not hospital:
+        raise HTTPException(status_code=422, detail="Choose a hospital first")
+    people = {h["id"]: h for h in await handlers(user)}
+    if from_id == to_id or to_id not in people:
+        raise HTTPException(status_code=422, detail="Choose two different case managers of this hospital")
+    try:
+        account = await get_shared_identity_db().users.find_one(
+            {"_id": ObjectId(from_id), "role": "case_manager", "hospital_id": hospital}, {"name": 1, "email": 1})
+    except (InvalidId, TypeError):
+        account = None
+    if not account:
+        raise HTTPException(status_code=422, detail="Choose a case manager of this hospital to move work from")
+    source = {"id": from_id, "name": account.get("name") or account.get("email", ""),
+              "email": account.get("email", ""), "role": "case_manager"}
+    target = people[to_id]
+    to = {"id": target["id"], "name": target["name"], "email": target["email"], "role": "case_manager"}
+    who, now = await _who(user), _now()
+    theirs = [int(d["patient_idx"]) for d in await get_db().patient_access.find(
+        {"hospital_id": hospital, "case_manager_id": from_id}, {"_id": 0, "patient_idx": 1}).to_list(length=None)]
+    docs = await _collection().find({"hospital_id": hospital, "status": {"$in": ["open", "in_progress"]},
+                                     "$or": [{"taken_by.id": from_id},
+                                             {"status": "open", "patient_idx": {"$in": theirs}}]}).to_list(length=None)
+    moved = 0
+    for d in docs:
+        res = await _collection().update_one({"_id": d["_id"], "status": d["status"]}, {
+            "$set": {"status": "in_progress", "taken_by": to, "taken_at": now,
+                     "handover_alert": {"for": to["id"], "by": who["name"], "at": now}},
+            "$push": {"history": {"action": "moved", "by": who, "at": now, "mode": mode,
+                                  "from": d.get("taken_by") or source, "to": to}}})
+        moved += res.modified_count
+    patients = 0
+    if mode == "permanent" and theirs:
+        res = await get_db().patient_access.update_many(
+            {"hospital_id": hospital, "case_manager_id": from_id},
+            {"$set": {"case_manager_id": to_id}})
+        patients = res.modified_count
+    return {"moved_requests": moved, "moved_patients": patients, "mode": mode,
+            "from": source["name"], "to": to["name"]}
+
+
+async def due_for_bell(user: dict) -> list:
+    """Requests the caller holds whose next try to reach the patient is due."""
+    docs = await _collection().find({"hospital_id": user.get("hospital_id"), "status": "in_progress",
+                                     "taken_by.id": user["id"], "next_try_at": {"$lte": _now()}}).to_list(length=None)
+    risk = await _risk([d["patient_idx"] for d in docs])
+    return [public(d, risk.get(d["patient_idx"]), viewer=user) for d in docs]
 
 
 async def handlers(user: dict) -> list:
@@ -620,16 +827,29 @@ async def listing(user: dict, status: str = "active") -> dict:
         query["hospital_id"] = hospital
     elif user["role"] != "superadmin":
         return {"items": [], "counts": {"open": 0, "in_progress": 0, "overdue": 0}}
+    base = dict(query)
     if status == "done":
-        query.update({"status": "done", "done_at": {"$gte": _now() - timedelta(days=SHOW_DONE_DAYS)}})
-        docs = await _collection().find(query).sort("done_at", -1).limit(200).to_list(length=200)
+        # Completed: everything finished, newest first.
+        query["status"] = "done"
+        docs = await _collection().find(query).sort("done_at", -1).limit(500).to_list(length=500)
     else:
         query["status"] = {"$in": ["open", "in_progress"]}
         docs = await _collection().find(query).to_list(length=None)
-        docs.sort(key=lambda d: (d["urgency"] != "urgent", _aware(d["requested_at"])))
-    risk = await _risk([d["patient_idx"] for d in docs])
+        # A call that is due first, then urgent, then the longest waiting.
+        now = _now()
+        docs.sort(key=lambda d: (not (d.get("next_try_at") and _aware(d["next_try_at"]) <= now),
+                                 d["urgency"] != "urgent", _aware(d["requested_at"])))
+    docs = await visible(user, docs)
     from core.hospital import care_teams                         # avoid an import cycle
-    teams = await care_teams([d["patient_idx"] for d in docs])
+    idxs = [d["patient_idx"] for d in docs]
+
+    async def finished_count() -> Optional[int]:
+        if status == "done":
+            return None
+        finished = await _collection().find({**base, "status": "done"}).limit(500).to_list(length=500)
+        return len(await visible(user, finished))
+    # Each is a separate trip to the database; made at the same time, not one after another.
+    risk, teams, done_count = await asyncio.gather(_risk(idxs), care_teams(idxs), finished_count())
     items = []
     for d in docs:
         item = public(d, risk.get(d["patient_idx"]), viewer=user)
@@ -641,11 +861,15 @@ async def listing(user: dict, status: str = "active") -> dict:
         item["case_manager"] = team.get("case_manager")
         item["my_patient"] = (team.get("case_manager") or {}).get("id") == user["id"]
         items.append(item)
+    if status == "done":
+        return {"items": items, "counts": {"done": len(items)}}
     active = [i for i in items if i["status"] != "done"]
     return {"items": items, "counts": {
         "open": sum(i["status"] == "open" for i in active),
         "in_progress": sum(i["status"] == "in_progress" for i in active),
-        "overdue": sum(i["overdue"] for i in active)}}
+        "overdue": sum(i["overdue"] for i in active),
+        "calls_due": sum(i["call_due"] and i["mine"] for i in active),
+        "done": done_count}}
 
 
 # ------------------------------------------------------------- for the bell

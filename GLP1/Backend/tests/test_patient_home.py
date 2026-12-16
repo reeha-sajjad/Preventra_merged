@@ -83,7 +83,7 @@ def test_the_patient_never_sees_the_care_teams_notes(world, clean):
     done = cm.post(f"/api/followups/{fid}/done", json={"outcome": "booked", "note": "Booked Tue 3pm, see notes"})
     assert done.status_code == 200
     recent = me(world).get("/api/my-home").json()["followup"]["recent"]
-    assert recent["outcome_label"] == "Booked" and "Tue 3pm" not in str(recent)
+    assert recent["outcome_label"] == "Appointment booked" and "Tue 3pm" not in str(recent)
 
 
 def test_asking_needs_a_reason(world, clean):

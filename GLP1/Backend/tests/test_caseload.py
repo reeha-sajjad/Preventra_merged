@@ -90,7 +90,8 @@ def test_today_for_my_caseload(world, second_cm):
     ask(world, idx=1)                                     # second CM's patient
     ask(world, "nurse@a.test", idx=2)                     # nobody's
     assert [n["patient_idx"] for n in cm.get("/api/case-manager/today?mine=1").json()["followups"]["next"]] == [2]
-    assert cm.get("/api/case-manager/today").json()["followups"]["waiting"] == 2
+    # Waiting: nobody's patient 2 only - the colleague's patient 1 is not on my list.
+    assert cm.get("/api/case-manager/today").json()["followups"]["waiting"] == 1
 
 
 def test_the_staff_page_counts_each_case_managers_patients(world, second_cm):
@@ -108,11 +109,13 @@ def test_a_request_rings_only_the_patients_case_manager(world, second_cm):
     ask(world, "nurse@a.test", idx=2)                     # nobody's
     assert new_requests(second_cm) == {0, 2}
     assert new_requests(cm) == {2}
-    # Everyone still sees both in the list, and anyone can take one.
+    # Each list has the case manager's own patients' requests and nobody's - not a
+    # colleague's (core/followups.visible); the admin moves work when someone is away.
     listed = {i["patient_idx"]: i for i in cm.get("/api/followups").json()["items"]}
-    assert set(listed) == {0, 2}
-    assert listed[0]["case_manager"]["email"] == "cm2@a.test" and not listed[0]["my_patient"]
-    assert cm.post(f"/api/followups/{listed[0]['id']}/take").status_code == 200
+    assert set(listed) == {2}
+    theirs = {i["patient_idx"]: i for i in second_cm.get("/api/followups").json()["items"]}
+    assert set(theirs) == {0, 2} and theirs[0]["my_patient"]
+    assert cm.post(f"/api/followups/{theirs[0]['id']}/take").status_code == 404
 
 
 def test_if_their_case_manager_has_left_everyone_hears(world, second_cm):
