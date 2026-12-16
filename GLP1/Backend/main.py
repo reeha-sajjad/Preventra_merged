@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
 from core.config import settings
-from core import loader, mongo
+from core import activity_log, loader, mongo
 from core.model import init_startup_caches
 from core.security import current_user
 from routers import summary, patients, segments, survival, cost, budget, shap, info, consequence, chatbot, hospital, notifications, followups, emergency, pharmacy, patient_home, insurance, mood
@@ -93,6 +93,18 @@ async def keep_analytics_answers(request: Request, call_next):
     headers = {k: v for k, v in response.headers.items() if k.lower() != "content-length"}
     _ANSWERS[key] = (time.monotonic(), body, headers)
     return Response(content=body, status_code=200, headers=headers)
+
+
+@app.middleware("http")
+async def record_activity(request: Request, call_next):
+    """Put what staff do in the shared audit trail (core/activity_log.py ROUTES):
+    who they are is the account the request was checked against, after it worked."""
+    response = await call_next(request)
+    user = getattr(request.state, "user", None)          # set by core/security.current_user
+    if user:
+        await activity_log.from_request(user, request.method, request.url.path, response.status_code,
+                                        request.headers.get("x-hospital-id"))
+    return response
 
 
 @app.middleware("http")

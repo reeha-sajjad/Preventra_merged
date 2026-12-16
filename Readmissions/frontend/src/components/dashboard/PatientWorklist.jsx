@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { getPatients, getPatientGroups } from '../../api';
+import { getPatients, getPatientGroups, recordDownload } from '../../api';
 import ConditionFilter from './ConditionFilter';
 import RiskBadge from '../shared/RiskBadge';
 import TrendStatusBadge from '../shared/TrendStatusBadge';
@@ -327,6 +327,7 @@ export default function PatientWorklist({ onSelectPatient, refreshKey = 0 }) {
                                        band: bandFilter, status: trendFilter,
                                        q: search, sort, ...care, page: 1, limit: 5000 });
       downloadWorklistCsv(resp?.data || [], Boolean(resp?.redacted));
+      recordDownload('the patient worklist', (resp?.data || []).length).catch(() => {});
     } catch (err) {
       setError(err.message);
     } finally {
