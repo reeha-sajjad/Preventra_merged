@@ -57,6 +57,8 @@ from datetime import date, datetime, timedelta
 
 import numpy as np
 
+from models.patient_ids import hash_key
+
 # How much of last week's adjustment persists into this one. A missed refill
 # does not stop mattering because a new week started.
 CARRY = 0.45
@@ -1220,7 +1222,7 @@ MODEL_SOURCE = {
 
 def _pick(pool: list, patient_id: str, salt: str) -> str:
     """Stable choice from a pool. Same patient, same feed, every week."""
-    digest = hashlib.md5(f"{patient_id}|{salt}".encode("utf-8")).hexdigest()
+    digest = hashlib.md5(f"{hash_key(patient_id)}|{salt}".encode("utf-8")).hexdigest()
     return pool[int(digest, 16) % len(pool)]
 
 
@@ -1431,7 +1433,7 @@ def variant_for(patient_id: str, week_number: int) -> int:
     Derived, never drawn: a random pick would reword every card on every page
     refresh, which reads as instability in the data rather than as variety.
     """
-    digest = hashlib.md5(f"{patient_id}|{week_number}".encode("utf-8")).hexdigest()
+    digest = hashlib.md5(f"{hash_key(patient_id)}|{week_number}".encode("utf-8")).hexdigest()
     return int(digest[:8], 16)
 
 

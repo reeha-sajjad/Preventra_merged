@@ -193,6 +193,22 @@ def test_admins_manage_their_own_hospitals_credentials(main, world):
         assert as_user(main, world, email).get("/api/ingest/clients").status_code == 403
 
 
+def test_the_dataset_patients_prefixes_are_reserved(main, world):
+    world["db"].client[auth.IDENTITY_DB]["hospitals"].insert_many([{"_id": "hosp-a"}, {"_id": "hosp-b"}])
+    admin_a, admin_b = as_user(main, world, "admin@a.test"), as_user(main, world, "admin@b.test")
+    for prefix in ("PT", "pt", " Pt ", "MIMIC"):
+        r = admin_a.post("/api/ingest/clients", json={"patient_prefix": prefix})
+        assert r.status_code == 422 and "reserved" in r.json()["detail"], prefix
+        r = admin_a.put("/api/ingest/profile", json={"patient_prefix": prefix})
+        assert r.status_code == 422 and any("reserved" in p for p in r.json()["detail"]), prefix
+    assert world["db"][ingest.CLIENTS].count_documents({}) == 0
+    assert admin_a.post("/api/ingest/clients", json={"patient_prefix": "PTX"}).status_code == 201
+    # A hospital already using one keeps it: saving its profile again, and a new credential, still work.
+    world["db"][ingest.MAPPINGS].insert_one({"_id": "hosp-b", "patient_prefix": "PT"})
+    assert admin_b.put("/api/ingest/profile", json={"patient_prefix": "PT"}).status_code == 200
+    assert admin_b.post("/api/ingest/clients", json={"patient_prefix": "PT"}).status_code == 201
+
+
 def test_demographics_may_come_on_the_encounter(main, world, token):
     """The build plan's example sends sex on the encounter, with no patient block."""
     flat = bundle()

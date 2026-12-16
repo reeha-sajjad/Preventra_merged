@@ -105,7 +105,7 @@ def _link(col, doc: Optional[dict], caretaker_id: Optional[str], dry: bool) -> s
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.strip().split("\n\n")[0])
     parser.add_argument("--pharmacy", help="pharmacy name or id (default: the one most patients fill at)")
-    parser.add_argument("--readmissions-patient", help="Readmissions patient id for the caretaker, e.g. MIMIC-1101")
+    parser.add_argument("--readmissions-patient", help="Readmissions patient id for the caretaker, e.g. PT-1101")
     parser.add_argument("--glp1-patient", help="GLP-1 patient number for the caretaker, e.g. 727")
     parser.add_argument("--add-pharmacy-patient", action="store_true",
                         help="also link the caretaker to the highest-risk patient who fills at the pharmacy")

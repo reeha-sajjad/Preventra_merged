@@ -89,7 +89,7 @@ def _patient_hospital(db, patient_id: str) -> Optional[str]:
 
 
 def _canonical(db, patient_id: str) -> str:
-    """The patient id as the records store it (ids can arrive as 1101 or MIMIC-1101)."""
+    """The patient id as the records store it (ids can arrive as 1101 or PT-1101)."""
     doc = db["care_actions"].find_one({"patient_id": {"$in": access.id_variants([patient_id])}},
                                       {"patient_id": 1})
     return str(doc["patient_id"]) if doc else str(patient_id)

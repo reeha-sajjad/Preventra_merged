@@ -147,7 +147,7 @@ td:first-child{font-weight:600;color:var(--ink);width:38%}
   <div class="do">Point at: Current Risk → Since Discharge → Trend → Risk Band → Diagnoses → Key Risk Driver</div>
   <div class="say"><b>Say</b><p>“This is a coordinator's morning queue. Highest risk at the top,
   and every row already says <em>why</em> — they don't have to open anything to triage.”</p></div>
-  <p style="margin-top:10px"><b>Top row:</b> <code>MIMIC-12892273</code> at
+  <p style="margin-top:10px"><b>Top row:</b> <code>PT-12892273</code> at
   <span class="n">96.0%</span>, worsening.</p>
 </div></div>
 
@@ -207,21 +207,21 @@ td:first-child{font-weight:600;color:var(--ink);width:38%}
 
 <div class="step"><div class="rail"><div class="num">6</div><div class="line"></div></div>
 <div class="card"><span class="t">2 min</span>
-  <h3>Close on the numbers</h3>
-  <p>Go to Analytics. Do not read the whole table — land on two figures.</p>
-  <div class="do">Analytics → Model Performance Benchmarks</div>
-  <div class="scroll"><table>
-    <tr><th>Metric</th><th>Value</th><th>Say it like this</th></tr>
-    <tr><td>AUC-ROC</td><td class="n">0.723</td><td>“Show it one patient who came back and one who didn't — it ranks them correctly 72% of the time.”</td></tr>
-    <tr><td>Recall</td><td class="n">0.601</td><td>“It catches six in ten of the patients who do come back.”</td></tr>
-    <tr><td>Precision</td><td class="n">0.342</td><td>“One in three flagged actually returns — against a base rate of one in five.”</td></tr>
-  </table></div>
+  <h3>Close on why, not just who</h3>
+  <p>Go to Analytics. Do not read the whole page — land on one table.</p>
+  <div class="do">Analytics → one glance at Risk Distribution → down to Top Drivers (High-Risk Cohort)</div>
+  <p>The bar chart is the same split as Act 1 — <span class="n">660</span> High,
+  <span class="n">582</span> Medium, <span class="n">2,758</span> Low. Say it in one sentence and
+  move on. Do not narrate the trend chart.</p>
   <p style="margin-top:12px">Then the <b>Top Drivers</b> table: <em>Gap before this admission</em>
   appears in <span class="n">82%</span> of the high-risk cohort, <em>prior admissions</em> in
   <span class="n">53%</span>.</p>
   <div class="say"><b>Say</b><p>“It isn't a black box. Across the whole high-risk group, the single
   most common reason is that they were discharged and came straight back — which is exactly what a
-  clinician would tell you to look for.”</p></div>
+  clinician would tell you to look for. These are the reasons on each row of the worklist,
+  added up.”</p></div>
+  <div class="warn">If they ask how accurate it is, <b>say the numbers — do not show them</b>. There
+  is no screen for them in this walkthrough; the lines are under <b>If they ask</b> below.</div>
 </div></div>
 
 <h2 class="sec">Do not click these</h2>
@@ -238,14 +238,19 @@ td:first-child{font-weight:600;color:var(--ink);width:38%}
 <div class="scroll"><table>
   <tr><th>Question</th><th>Answer</th></tr>
   <tr><td>Is this real patient data?</td>
-      <td>Yes — MIMIC-IV, the de-identified critical care database from Beth Israel Deaconess. The
+      <td>Yes — de-identified records of real hospital stays, from a research database. The
       model was trained on <span class="n">296,760</span> hospital stays from
       <span class="n">148,669</span> patients.</td></tr>
   <tr><td>How accurate is it?</td>
-      <td>AUC-ROC <span class="n">0.723</span>, and the probabilities are calibrated — a score of 60%
-      means roughly 60%. Patients were split so no one appears in both training and test.</td></tr>
+      <td>AUC-ROC <span class="n">0.723</span> — show it one patient who came back and one who
+      didn't, and it ranks them correctly 72% of the time. The probabilities are calibrated — a
+      score of 60% means roughly 60%. Patients were split so no one appears in both training and
+      test.</td></tr>
+  <tr><td>How many of the real readmissions does it catch?</td>
+      <td>Six in ten — recall <span class="n">0.601</span>. And one in three it flags actually
+      returns — precision <span class="n">0.342</span>, against a base rate of one in five.</td></tr>
   <tr><td>Where do the weekly numbers come from?</td>
-      <td>The weekly series is modelled. MIMIC-IV doesn't carry post-discharge observations at a
+      <td>The weekly series is modelled. The source dataset doesn't carry post-discharge observations at a
       weekly cadence — its outpatient table is opportunistic, a median of 22 days to a first
       reading. What you're seeing is the monitoring design and the exact API a real device or
       pharmacy feed would populate.</td></tr>

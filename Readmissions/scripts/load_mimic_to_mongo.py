@@ -28,6 +28,13 @@ recovered date is the right year +/- ~1.5 and the day-of-year is still the
 shifted one. Treat it as a real date to within a year, not an exact calendar
 fact about a patient.
 
+The de-shifted dates are then moved +SHIFT_DAYS (models/mimic_calendar.py) so the
+newest loaded discharge falls in May 2026; every interval is unchanged and the
+honesty bound still applies. A patient with a stay later than that is left out.
+scripts/shift_mimic_dates.py moves a database loaded before this existed, so a
+reload lands on the same calendar. If a reload happens while its marker says
+"applied", its undo journal goes stale: to go back, reload with SHIFT_DAYS = 0.
+
 DIAGNOSES. `phase1_diagnoses.parquet` carries the principal ICD diagnosis
 (seq_num == 1) and up to three secondaries per admission, titles already
 resolved. 100% of admissions in the export have a principal diagnosis and no
@@ -60,6 +67,8 @@ from dotenv import load_dotenv
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from models.icd_groups import classify as classify_group  # noqa: E402
 from models.icd_groups import classify_all as classify_group_all  # noqa: E402
+from models import patient_ids  # noqa: E402
+from models.mimic_calendar import LATEST_DISCHARGE, SHIFT_DAYS  # noqa: E402
 from models.mimic_drivers import (inner_estimator, load_bundle,  # noqa: E402
                                   preprocess_for_shap, top_drivers)
 
@@ -71,10 +80,8 @@ DEFAULT_DIAGNOSES = f"{_RESULTS}/phase1_diagnoses.parquet"
 THRESHOLDS_OUT = "docs/mimic/band_thresholds_mimic.json"
 MODEL_VERSION = "mimic-hgb-calibrated-v1"
 
-# Real MIMIC-IV collection window. The de-identified dates in the source sit at
-# 2110-2201; rebuilt timelines are placed in here so the UI shows a plausible
-# calendar. The widest single patient history in the matrix is ~5,355 days and
-# the window is 5,478, so every patient fits.
+# Unused. MIMIC-IV's real 2008-2022 collection window, from when timelines were rebuilt
+# from intervals; the dates now come from the timeline, moved by SHIFT_DAYS.
 WINDOW_START = datetime(2008, 1, 1)
 WINDOW_END = datetime(2022, 12, 31)
 
@@ -83,9 +90,10 @@ WINDOW_END = datetime(2022, 12, 31)
 # Timeline reconstruction
 # ---------------------------------------------------------------------------
 
-def attach_real_dates(df: pd.DataFrame, timeline_path: str) -> pd.DataFrame:
+def attach_real_dates(df: pd.DataFrame, timeline_path: str, shift_days: int = SHIFT_DAYS) -> pd.DataFrame:
     """
-    Join the de-shifted admit/discharge dates exported by the Phase 1 notebook.
+    Join the de-shifted admit/discharge dates exported by the Phase 1 notebook,
+    moved by `shift_days` (models/mimic_calendar.py).
 
     Joined on hadm_id, which the matrix now carries. `admit_real`/`disch_real`
     are the recovered calendar dates; the raw `admittime`/`dischtime` in the
@@ -105,12 +113,19 @@ def attach_real_dates(df: pd.DataFrame, timeline_path: str) -> pd.DataFrame:
     if missing:
         print(f"  warning: {missing:,} admissions have no timeline row and no date")
 
-    df["admit_dt"] = df["admit_real"]
-    df["discharge_dt"] = df["disch_real"]
+    move = pd.Timedelta(days=shift_days)
+    df["admit_dt"] = df["admit_real"] + move
+    df["discharge_dt"] = df["disch_real"] + move
     df["admit_date"] = df.admit_dt.dt.strftime("%Y-%m-%d")
     df["discharge_date"] = df.discharge_dt.dt.strftime("%Y-%m-%d")
     df["batch_date"] = df.discharge_date
     return df
+
+
+def too_recent(df: pd.DataFrame, latest=LATEST_DISCHARGE) -> set:
+    """The subject_ids with a stay discharged after `latest` on the moved calendar."""
+    late = df.discharge_dt.dt.normalize() > pd.Timestamp(latest)
+    return set(df.loc[late, "subject_id"])
 
 
 def attach_diagnoses(df: pd.DataFrame, diagnoses_path: str) -> pd.DataFrame:
@@ -214,10 +229,10 @@ def main():
             load_dotenv()
             from api.db_utils import get_db_name, get_mongo_client
             _db = get_mongo_client(os.environ.get("MONGO_URI", "mongodb://localhost:27017"))[get_db_name()]
-            existing = {int(str(d["patient_id"]).replace("MIMIC-", ""))
+            existing = {patient_ids.subject_of(d["patient_id"])
                         for d in _db["patient_worklist"].find(
                             {"source": "mimic"}, {"_id": 0, "patient_id": 1})
-                        if str(d.get("patient_id", "")).startswith("MIMIC-")}
+                        if patient_ids.is_dataset_id(d.get("patient_id"))}
             print(f"  existing   : {len(existing):,} patients already loaded, kept")
 
         pool = M.subject_id.drop_duplicates()
@@ -229,6 +244,17 @@ def main():
         M = M[M.subject_id.isin(keep)].copy()
         print(f"  subset     : {len(M):,} admissions, {M.subject_id.nunique():,} patients"
               + (f"  ({len(extra):,} newly added)" if a.preserve_existing else ""))
+
+    # --- dates first: patients past May 2026 are dropped before any cohort-wide
+    # statistic (the risk-band thresholds below) is computed from them ----------
+    print("\nattaching de-shifted dates ...")
+    M = attach_real_dates(M, a.timeline)
+    print(f"  admit dates     span {M.admit_date.min()} -> {M.admit_date.max()}")
+    print(f"  discharge dates span {M.discharge_date.min()} -> {M.discharge_date.max()}")
+    late = too_recent(M)
+    if late:
+        print(f"  {len(late):,} patients have a stay after {LATEST_DISCHARGE} on the moved calendar - left out")
+        M = M[~M.subject_id.isin(late)].reset_index(drop=True)
 
     # --- score ------------------------------------------------------------
     print("\nscoring ...")
@@ -259,16 +285,11 @@ def main():
         print(f"    {min(start + a.shap_batch, len(M)):>7,} / {len(M):,}")
     M["driver_1"], M["driver_2"], M["driver_3"] = d1, d2, d3
 
-    # --- real dates + diagnoses -------------------------------------------
-    print("\nattaching de-shifted dates ...")
-    M = attach_real_dates(M, a.timeline)
-    print(f"  admit dates     span {M.admit_date.min()} -> {M.admit_date.max()}")
-    print(f"  discharge dates span {M.discharge_date.min()} -> {M.discharge_date.max()}")
-
+    # --- diagnoses --------------------------------------------------------
     print("\nattaching diagnoses ...")
     M = attach_diagnoses(M, a.diagnoses)
 
-    M["patient_id"] = "MIMIC-" + M.subject_id.astype(str)
+    M["patient_id"] = patient_ids.PREFIX + M.subject_id.astype(str)
 
     # --- shape the documents ---------------------------------------------
     # admit_date/discharge_date are the clinical dates; batch_date stays the
@@ -291,7 +312,7 @@ def main():
 
     # The worklist batch_date is an OPERATIONAL field: get_latest_batch_date()
     # scopes the dashboard to the newest one, so it stays the run date rather
-    # than a clinical date. The 2008-2022 dates the UI shows are
+    # than a clinical date. The MIMIC dates the UI shows (moved to end in May 2026) are
     # admit_date/discharge_date.
     worklist_batch = datetime.now().strftime("%Y-%m-%d")
     worklist_docs = []
@@ -368,6 +389,11 @@ def main():
     from api.db_utils import get_db_name, get_mongo_client
     uri = os.environ.get("MONGO_URI", "mongodb://localhost:27017")
     db = get_mongo_client(uri)[get_db_name()]
+
+    # Stored records under the old prefix would be orphaned by a reload under the new one.
+    if any(db[c].find_one({"patient_id": {"$regex": "^MIMIC-"}}) for c in ("care_actions", "patient_worklist")):
+        sys.exit("Stored ids still use the old prefix - run scripts/rename_patient_ids.py --yes first; "
+                 "nothing written")
 
     print("\nwriting to MongoDB ...")
     db["patient_worklist"].delete_many({"source": "mimic"})

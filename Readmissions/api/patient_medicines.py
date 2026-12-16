@@ -37,7 +37,7 @@ from fastapi import HTTPException
 
 COLLECTION = "patient_medicines"
 EDIT_ROLES = ("doctor",)
-SOURCES = {"mimic": "From the hospital's orders at discharge (MIMIC-IV)",
+SOURCES = {"mimic": "From the hospital's orders at discharge",
            "demo": "Demo medicines - made up for this demo, not from any hospital record",
            "doctor": "Recorded by a doctor"}
 ROUTES = ("By mouth", "Injection", "Inhaled", "On the skin", "Under the tongue", "Eye or ear drops", "Other")

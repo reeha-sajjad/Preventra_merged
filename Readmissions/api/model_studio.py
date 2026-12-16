@@ -113,10 +113,11 @@ def _builtins() -> dict:
     return {
         BUILTIN_MIMIC: {
             "model_id": BUILTIN_MIMIC, "builtin": True, "target": "discharge",
-            "name": "Preventra Phase 1 (MIMIC-IV)",
+            "name": "Preventra Phase 1 discharge model",
             "algorithm": card.get("architecture", "HistGradientBoosting + isotonic calibration"),
-            "description": "The production discharge model: trained on MIMIC-IV, 94 features "
-                           "(demographics, comorbidities, labs, medications, utilisation).",
+            "description": "The production discharge model: trained on a de-identified research dataset of "
+                           "real hospital stays, 94 features (demographics, comorbidities, labs, "
+                           "medications, utilisation).",
             "created_at": card.get("trained_at"),
             "metrics": {"auroc": m.get("auc_roc"), "auprc": m.get("auc_pr"),
                         "brier": m.get("brier"), "prevalence": card.get("prevalence"),

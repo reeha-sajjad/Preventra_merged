@@ -51,6 +51,7 @@ from pymongo import ASCENDING, UpdateOne
 
 from api import auth
 from api.db_utils import get_db_name, get_mongo_client
+from models.patient_ids import canonical, dataset_id
 
 MATRIX = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                       "data", "mimic", "model", "results", "phase1_matrix.parquet")
@@ -101,7 +102,7 @@ def mimic_insurance() -> dict:
     for subject, values in m.groupby("subject_id")["insurance"]:
         top = Counter(values.dropna()).most_common(1)
         if top and top[0][0] in INSURERS:
-            out[f"MIMIC-{subject}"] = INSURERS[top[0][0]]
+            out[dataset_id(subject)] = INSURERS[top[0][0]]
     return out
 
 
@@ -220,7 +221,7 @@ def main() -> None:
     patient_ids = sorted({str(p) for p in readm["patient_worklist"].distinct("patient_id")})
     groups = {str(r["patient_id"]): r.get("clinical_group") for r in
               readm["patient_worklist"].find({}, {"patient_id": 1, "clinical_group": 1})}
-    insurance = mimic_insurance()
+    insurance = {canonical(k): v for k, v in mimic_insurance().items()}
     doctor_ids = {d["key"]: (readm["doctors"].find_one({"email": f"{d['key']}@{hospital_id}.test"})
                              or {}).get("doctor_id") for d in DOCTORS} if staff else {}
     by_group = {g: d["key"] for d in DOCTORS for g in d["groups"]}
@@ -232,9 +233,10 @@ def main() -> None:
                                                     "assigned_at": None}}, upsert=True))
         ops.append(UpdateOne({**key, **missing("hospital_id")},
                              {"$set": {"hospital_id": hospital_id}}))
-        if pid in insurance:
+        stem = canonical(pid)
+        if stem in insurance:
             ops.append(UpdateOne({**key, **missing("insurer_id")},
-                                 {"$set": {"insurer_id": insurance[pid]}}))
+                                 {"$set": {"insurer_id": insurance[stem]}}))
         if staff:
             doc_id = doctor_ids.get(by_group.get(groups.get(pid), "medicine"))
             if doc_id:

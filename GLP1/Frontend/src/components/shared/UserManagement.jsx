@@ -549,7 +549,7 @@ function UserRow({ user, me, myId, isSuper, assignable, hospitals, insurers, pha
   );
 }
 
-const LINK_APPS = [['readmissions', 'Readmissions', 'e.g. MIMIC-1101'], ['glp1', 'GLP-1', 'e.g. 1968']];
+const LINK_APPS = [['readmissions', 'Readmissions', 'e.g. PT-1101'], ['glp1', 'GLP-1', 'e.g. 1968']];
 
 function PatientRecords({ records, busy, onLink }) {
   const [editing, setEditing] = useState(null);

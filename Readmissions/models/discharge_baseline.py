@@ -36,6 +36,8 @@ from __future__ import annotations
 import hashlib
 from typing import Optional
 
+from models.patient_ids import hash_key
+
 # ---------------------------------------------------------------------------
 # What a baseline record holds
 # ---------------------------------------------------------------------------
@@ -118,7 +120,7 @@ def _unit_normal(patient_id: str, field: str) -> float:
     on every request. A value that changed between page loads would read as a
     data fault, and would make the weekly deltas meaningless.
     """
-    digest = hashlib.md5(f"{patient_id}|baseline|{field}".encode("utf-8")).hexdigest()
+    digest = hashlib.md5(f"{hash_key(patient_id)}|baseline|{field}".encode("utf-8")).hexdigest()
     # Two draws averaged: a flat hash gives a uniform distribution, and averaging
     # pulls it toward the centre so extremes are rare rather than common.
     a = int(digest[:8], 16) / 0xFFFFFFFF

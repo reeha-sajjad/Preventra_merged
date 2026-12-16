@@ -34,7 +34,8 @@ Five things in here will produce wrong answers if you do not know about them.
 ### `patient_id` is not one type
 
 **HIGH** — In `patient_worklist` and `risk_registry` the field is an `int` on some documents and
-a `MIMIC-`-prefixed `str` on others, because two intakes wrote to the same collection. A query
+a `PT-`-prefixed `str` on others (`MIMIC-` before `scripts/rename_patient_ids.py` runs), because
+two intakes wrote to the same collection. A query
 for `{"patient_id": 85299696}` and one for `{"patient_id": "85299696"}` return different
 documents, and `$lookup` between collections silently drops the mismatched side. Normalise to
 string before joining.
@@ -145,7 +146,7 @@ anything to these columns.
 
 # Field-level meanings. Anything omitted renders with an empty Meaning cell rather than a guess.
 _UNIVERSAL = {
- "patient_id": "Dashboard patient identifier. Prefixed `MIMIC-` and derived from the MIMIC `subject_id` for the current cohort; a bare integer on earlier manual-entry records.",
+ "patient_id": "Dashboard patient identifier. Prefixed `PT-` (`MIMIC-` before `scripts/rename_patient_ids.py` runs) and derived from the MIMIC `subject_id` for the current cohort; a bare integer on earlier manual-entry records.",
  "batch_date": "The scoring batch this document belongs to. The practical way to separate cohorts.",
  "risk_score": "Readmission risk, 0 to 100.",
  "risk_band": "`Low` below 20, `Medium` 20 to under 40, `High` 40 and above. Fixed product bands, not quantiles.",

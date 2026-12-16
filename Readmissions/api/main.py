@@ -54,6 +54,7 @@ from api.chatbot_service import answer_turn
 from api.chatbot_queries import _patient_id_filter
 from api.ai_insights import generate_roi_and_counterfactual, generate_week_narrative
 from models import early_warning, mood_screen
+from models.patient_ids import hash_key
 from api.forecasting import ForecastContext, mimic_scoring_bands  # noqa: E402
 from models.monitoring_rules import (CONTACT_DUE_DAYS, MONITORING_DAYS, _discharge_date,
                                      RED_FLAGS, CARRIED_FORWARD_SOURCE, CARRY, DISEASE_NEUTRAL,
@@ -625,7 +626,7 @@ def _worklist_driver(patient_id: str, row: dict) -> str:
             drivers.append(d)
     if not drivers:
         return ""
-    idx = int(hashlib.md5(patient_id.encode("utf-8")).hexdigest(), 16) % len(drivers)
+    idx = int(hashlib.md5(hash_key(patient_id).encode("utf-8")).hexdigest(), 16) % len(drivers)
     return drivers[idx]
 
 
@@ -2008,8 +2009,19 @@ def get_summary_history(request: Request):
 # Model metrics
 # ---------------------------------------------------------------------------
 
+# The card the training notebook writes beside the bundle. A module constant so
+# a test can point the endpoint at a card of its own.
+MODEL_CARD_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "data", "mimic", "model", "results", "model_card_phase1.json")
+
+# What the About page says the model was trained on. The card's `dataset` names the source
+# research database; the product does not name it, so the card's value is not served.
+MODEL_DATASET = "A de-identified research dataset of real hospital stays"
+
+
 @app.get("/api/model/metrics")
-def get_model_metrics():
+def get_model_metrics(request: Request):
     """
     Performance of the model that is actually serving, read from the card the
     training notebook writes beside the bundle.
@@ -2020,17 +2032,33 @@ def get_model_metrics():
     dashboard was overstating it by more than double, silently, with no way to
     tell from the response that anything had gone wrong.
     A missing card now raises instead of inventing a flattering answer.
+
+    The measured performance - AUC, precision, recall, the operating threshold
+    and the base rate - is the superadmin's only (access.ACTIONS
+    view_model_metrics), decided here on the server. Everyone else gets the
+    descriptive card the About page shows, with the figures left out rather than
+    set to null: the response does not name them, and About's `card?.auc_roc`
+    guard hides its performance block.
     """
-    card_path = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-        "data", "mimic", "model", "results", "model_card_phase1.json")
     try:
-        with open(card_path, "r") as f:
+        with open(MODEL_CARD_PATH, "r") as f:
             card = json.load(f)
     except FileNotFoundError:
         raise HTTPException(
             status_code=503,
             detail="Model card not found, so performance metrics cannot be reported.")
+
+    described = {
+        "architecture": card.get("architecture"),
+        "dataset": MODEL_DATASET,
+        "trained_at": card.get("trained_at"),
+        # The About page renders these, so a retrain updates the public model
+        # card without anyone editing JSX.
+        "cohort": card.get("cohort", {}),
+        "notes": card.get("notes", []),
+    }
+    if not access.sees_model_metrics(request.state.user):
+        return described
 
     m = card["metrics"]
     return {
@@ -2044,13 +2072,7 @@ def get_model_metrics():
         # Context, so 0.34 precision is read against a 19.6% base rate rather
         # than against an unstated expectation of 1.0.
         "prevalence": card.get("prevalence"),
-        "architecture": card.get("architecture"),
-        "dataset": card.get("dataset"),
-        "trained_at": card.get("trained_at"),
-        # The About page renders these, so a retrain updates the public model
-        # card without anyone editing JSX.
-        "cohort": card.get("cohort", {}),
-        "notes": card.get("notes", []),
+        **described,
     }
 
 
@@ -2308,7 +2330,7 @@ class ManualPatientInput(BaseModel):
 
     Every field is optional: the model was trained with missing values present,
     so a blank field is scored as genuinely unknown rather than as zero. See
-    api/mimic_scoring for the full contract.
+    the scoring module for the full contract.
     """
     discharge_date: Optional[str] = None
 

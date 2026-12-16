@@ -552,6 +552,18 @@ def test_the_command_line_previews_writes_warns_and_puts_back(crowd, monkeypatch
     assert "put back 6 patient(s)" in run_cli(monkeypatch, capsys, db, "--undo", "--yes")
 
 
+def test_a_patient_with_the_new_dataset_id_can_be_brought_to_life(crowd):
+    """After scripts/rename_patient_ids.py the dataset patients are PT-<n>; the old MIMIC-<n> ones still work."""
+    db = crowd
+    when = dt.date(2014, 7, 1)
+    crowd_person(db, "PT-9500", "Low", "general", ["general"], when)
+    crowd_weeks(db, "PT-9500", "Low", "general", when)
+    taken = {p for _, p in prepare_demo.choose(db, HID)}
+    plan, _ = prepare_demo.choose_bulk(db, HID, 500, taken, TODAY)
+    chosen = {e["patient_id"] for e in plan}
+    assert "PT-9500" in chosen and "MIMIC-9000" in chosen and "TYPED-1" not in chosen
+
+
 def test_a_live_patient_whose_last_whole_week_was_no_reading_is_given_another_day(crowd):
     db = crowd
     taken = {p for _, p in prepare_demo.choose(db, HID)}

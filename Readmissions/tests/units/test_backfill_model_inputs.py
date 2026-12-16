@@ -66,6 +66,12 @@ def db():
     return db
 
 
+@pytest.fixture(autouse=True)
+def old_calendar(monkeypatch):
+    """The frames hold dates as the timeline has them; the move to May 2026 has its own test."""
+    monkeypatch.setattr(backfill, "CALENDAR_SHIFT_DAYS", 0)
+
+
 def planned(db, frames):
     docs, report = backfill.plan(db, *frames, FEATURES)
     return {d["patient_id"]: d for d in docs}, report
@@ -77,6 +83,27 @@ def test_the_worklist_admission_is_matched_by_its_discharge_date(db, frames):
     assert docs["MIMIC-1"]["discharge_date"] == "2026-04-10"
     assert docs["MIMIC-1"]["features"]["anchor_age"] == 61
     assert "HA-P-1" not in docs and report["worklist_patients"] == 4
+
+
+def test_a_patient_with_the_new_id_is_matched_the_same_way(db, frames):
+    """After scripts/rename_patient_ids.py: PT-<n>, found by the id alone (no source field)."""
+    for coll in ("patient_worklist", "care_actions", "demo_prep"):
+        for d in list(db[coll].find({"patient_id": {"$regex": "^MIMIC-"}})):
+            db[coll].update_one({"_id": d["_id"]}, {"$set": {"patient_id": d["patient_id"].replace("MIMIC-", "PT-")}})
+    db["patient_worklist"].update_many({}, {"$unset": {"source": ""}})
+    docs, report = planned(db, frames)
+    assert docs["PT-1"]["hadm_id"] == 11 and docs["PT-1"]["matched_on"] == "discharge_date"
+    assert docs["PT-2"]["hadm_id"] == 22 and docs["PT-3"]["hadm_id"] == 32 and docs["PT-3"]["matched_on"] == "latest"
+    assert docs["PT-1"]["hospital_id"] == "hosp-a"
+    assert "HA-P-1" not in docs and report["not_in_matrix"] == ["PT-9"] and report["worklist_patients"] == 4
+
+
+def test_the_timeline_is_moved_by_the_same_days_as_the_database(db, frames, monkeypatch):
+    monkeypatch.setattr(backfill, "CALENDAR_SHIFT_DAYS", 7)
+    db["patient_worklist"].update_one({"patient_id": "MIMIC-1"}, {"$set": {"discharge_date": "2026-04-17"}})
+    docs, _ = planned(db, frames)
+    assert docs["MIMIC-1"]["hadm_id"] == 11 and docs["MIMIC-1"]["matched_on"] == "discharge_date"
+    assert docs["MIMIC-1"]["discharge_date"] == "2026-04-17"
 
 
 def test_a_demo_patient_moved_in_time_is_matched_by_the_original_date(db, frames):

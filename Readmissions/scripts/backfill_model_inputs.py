@@ -24,6 +24,9 @@ stored inputs reproduce each patient's stored score, and stops.
     python scripts/backfill_model_inputs.py                  # preview
     python scripts/backfill_model_inputs.py --yes            # write
 
+The timeline's dates are moved by the same constant as the database
+(models/mimic_calendar.py), so run this only after scripts/shift_mimic_dates.py.
+
 Writes to whichever database MONGO_URI / MONGO_DB point at, and only to the
 `model_inputs` collection. Running it twice changes nothing. A patient whose
 inputs a person has edited (api/patient_rescore.py) keeps those edits.
@@ -41,6 +44,8 @@ from dotenv import load_dotenv
 from pymongo import ASCENDING, UpdateMany, UpdateOne
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from models import patient_ids  # noqa: E402
+from models.mimic_calendar import SHIFT_DAYS as CALENDAR_SHIFT_DAYS  # noqa: E402
 
 _RESULTS = "data/mimic/model/results"
 DEFAULT_MATRIX = f"{_RESULTS}/phase1_matrix.parquet"
@@ -51,8 +56,7 @@ SCORE_TOLERANCE = 0.05
 
 
 def _subject(pid) -> int | None:
-    text = str(pid)
-    return int(text[6:]) if text.startswith("MIMIC-") and text[6:].isdigit() else None
+    return patient_ids.subject_of(pid)
 
 
 def plan(db, matrix: pd.DataFrame, timeline: pd.DataFrame, features: list, model=None) -> tuple:
@@ -61,7 +65,7 @@ def plan(db, matrix: pd.DataFrame, timeline: pd.DataFrame, features: list, model
     from api.db_utils import get_latest_batch_date
     batch = get_latest_batch_date(db, "patient_worklist")
     rows = list(db["patient_worklist"].find(
-        {"batch_date": batch, "$or": [{"source": "mimic"}, {"patient_id": {"$regex": "^MIMIC-"}}]},
+        {"batch_date": batch, "$or": [{"source": "mimic"}, {"patient_id": {"$regex": patient_ids.MONGO_PATTERN}}]},
         {"_id": 0, "patient_id": 1, "discharge_date": 1, "risk_score": 1}))
     pids = [str(r["patient_id"]) for r in rows]
     shift = {str(s["patient_id"]): int(s.get("shift_days") or 0)
@@ -72,7 +76,7 @@ def plan(db, matrix: pd.DataFrame, timeline: pd.DataFrame, features: list, model
     subjects = {p: _subject(p) for p in pids}
     m = matrix[matrix["subject_id"].isin([s for s in subjects.values() if s is not None])]
     m = m.merge(timeline[["hadm_id", "disch_real"]], on="hadm_id", how="left")
-    m["_disch"] = pd.to_datetime(m["disch_real"]).dt.strftime("%Y-%m-%d")
+    m["_disch"] = (pd.to_datetime(m["disch_real"]) + pd.Timedelta(days=CALENDAR_SHIFT_DAYS)).dt.strftime("%Y-%m-%d")
     by_subject = {s: g for s, g in m.groupby("subject_id")}
 
     fingerprint = hashlib.sha1(",".join(features).encode()).hexdigest()[:12]

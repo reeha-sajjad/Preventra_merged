@@ -70,7 +70,7 @@ def test_mimic_orders_running_at_discharge_become_the_list(world, tmp_path):
         "1101,9001,2150-01-05 08:00:00,2150-01-06 00:00:00,MAIN,Vancomycin,1000,mg,2,IV\n"      # IV: hospital only
         "1101,9001,2150-01-02 08:00:00,2150-01-03 00:00:00,MAIN,Senna,8.6,mg,1,PO\n"            # stopped days before
         "1101,9000,2149-01-01 00:00:00,,MAIN,Old Drug,1,mg,1,PO\n")                              # earlier admission
-    lists = load_patient_medicines.mimic_items(str(rx), str(adm), {1101})
+    lists = load_patient_medicines.mimic_items(str(rx), str(adm), {1101: A1})
     assert [(i["drug"], i["dose"], i["how_often"], i["source"]) for i in lists[A1]] == [
         ("Metoprolol Tartrate", "25 mg", "Twice a day", "mimic")]
 

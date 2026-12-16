@@ -36,6 +36,7 @@ from datetime import datetime, timezone
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from api import patient_medicines  # noqa: E402
+from models import patient_ids  # noqa: E402
 
 # MIMIC route -> how the screens say it. Anything not here is hospital-only.
 HOME_ROUTES = {"PO": "By mouth", "PO/NG": "By mouth", "NG": None, "ORAL": "By mouth", "SL": "Under the tongue",
@@ -100,12 +101,13 @@ def _dose(value, unit) -> str | None:
     return f"{v} {u}".strip() if u.lower() != "nan" else v
 
 
-def mimic_items(prescriptions_path: str, admissions_path: str, subject_ids: set) -> dict:
-    """{patient_id: [items]} from orders running at each patient's last discharge."""
+def mimic_items(prescriptions_path: str, admissions_path: str, by_subject: dict) -> dict:
+    """{patient_id: [items]} from orders running at each patient's last discharge.
+    `by_subject` maps a subject number to the patient id stored for it (either prefix)."""
     import pandas as pd
     adm = pd.read_csv(admissions_path, usecols=["subject_id", "hadm_id", "dischtime"],
                       parse_dates=["dischtime"])
-    adm = adm[adm.subject_id.isin(subject_ids)].sort_values("dischtime").groupby("subject_id").tail(1)
+    adm = adm[adm.subject_id.isin(set(by_subject))].sort_values("dischtime").groupby("subject_id").tail(1)
     last = dict(zip(adm.hadm_id, zip(adm.subject_id, adm.dischtime)))
     out: dict = {}
     cols = ["subject_id", "hadm_id", "starttime", "stoptime", "drug_type", "drug", "dose_val_rx",
@@ -125,7 +127,7 @@ def mimic_items(prescriptions_path: str, admissions_path: str, subject_ids: set)
             dose = _dose(r.dose_val_rx, r.dose_unit_rx)
             if not dose:
                 continue
-            pid = f"MIMIC-{sid}"
+            pid = by_subject[sid]
             items = out.setdefault(pid, {})
             name = str(r.drug).strip()
             if name.lower() in items or len(items) >= MAX_PER_PATIENT:
@@ -144,8 +146,8 @@ def plan(db, prescriptions=None, admissions=None, demo=False) -> dict:
     todo = [p for p in rows if p not in have]
     lists: dict = {}
     if prescriptions and admissions:
-        sids = {int(p.split("-", 1)[1]) for p in todo if p.startswith("MIMIC-") and p.split("-", 1)[1].isdigit()}
-        lists.update(mimic_items(prescriptions, admissions, sids))
+        by_subject = {patient_ids.subject_of(p): p for p in todo if patient_ids.is_dataset_id(p)}
+        lists.update(mimic_items(prescriptions, admissions, by_subject))
     if demo:
         for p in todo:
             if p not in lists:
@@ -159,7 +161,7 @@ def apply(db, planned: dict) -> int:
     n = 0
     for pid, items in planned["lists"].items():
         stamped = [{**i, "added_at": now, "changed_at": now,
-                    "changed_by": {"id": "script", "name": f"{i['source']} loader", "role": "script"}}
+                    "changed_by": {"id": "script", "name": {"mimic": "hospital orders loader"}.get(i["source"], f"{i['source']} loader"), "role": "script"}}
                    for i in items]
         res = db[patient_medicines.COLLECTION].update_one(
             {"patient_id": pid}, {"$setOnInsert": {"patient_id": pid, "items": stamped, "changes": []}},
