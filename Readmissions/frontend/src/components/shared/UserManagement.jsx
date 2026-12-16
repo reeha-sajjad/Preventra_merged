@@ -51,6 +51,8 @@ export default function UserManagement({ authBaseUrl, getToken, me }) {
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
+  // The audit trail's person filter - set by "Activity" on an account.
+  const [auditPerson, setAuditPerson] = useState('');
 
   const request = useCallback(async (path, { method = 'GET', body } = {}) => {
     const res = await fetch(`${authBaseUrl.replace(/\/$/, '')}${path}`, {
@@ -192,7 +194,11 @@ export default function UserManagement({ authBaseUrl, getToken, me }) {
                          onSave={(body) => run(() => request(`/auth/admin/users/${u.sub}`, { method: 'PATCH', body }))}
                          onDecline={() => run(() => request(`/auth/admin/users/${u.sub}/decline`, { method: 'POST' }))}
                          onLink={(app, patient) => run(() => request(`/auth/admin/users/${u.sub}/patient-record`,
-                                                                     { method: 'POST', body: { app, patient } }))} />
+                                                                     { method: 'POST', body: { app, patient } }))}
+                         onActivity={() => {
+                           setAuditPerson(u.sub);
+                           document.getElementById('audit-trail')?.scrollIntoView({ behavior: 'smooth' });
+                         }} />
               ))}
               {!users.length && (
                 <tr><td colSpan={isSuper ? 7 : 5} className="py-6 text-center text-gray-500">No accounts match.</td></tr>
@@ -202,9 +208,212 @@ export default function UserManagement({ authBaseUrl, getToken, me }) {
         </div>
       </div>
 
+      <AuditTrail request={request} authBaseUrl={authBaseUrl} getToken={getToken} isSuper={isSuper}
+                  hospitals={hospitals} hospitalName={hospitalName} person={auditPerson} setPerson={setAuditPerson} />
       <EmergencyReview request={request} isSuper={isSuper} hospitals={hospitals} hospitalName={hospitalName} />
       <AccessLog request={request} isSuper={isSuper} hospitals={hospitals} hospitalName={hospitalName} />
     </div>
+  );
+}
+
+// The audit trail - everything staff did in both apps, newest first, with what
+// to review first (Readmissions/api/activity_log.py; 45 CFR 164.312(b) record
+// activity, 164.308(a)(1)(ii)(D) review it regularly). A hospital admin sees
+// their own hospital; the superadmin every hospital. Nothing here can be changed
+// or deleted; the CSV download is itself recorded.
+const CATEGORY_TONE = {
+  sign_in: 'bg-gray-100 text-gray-700', patients: 'bg-blue-50 text-blue-700', followups: 'bg-teal-50 text-teal-700',
+  care_team: 'bg-indigo-50 text-indigo-700', accounts: 'bg-purple-50 text-purple-700',
+  exports: 'bg-amber-50 text-amber-800', pages: 'bg-gray-50 text-gray-600', emergency: 'bg-red-50 text-red-700',
+  other: 'bg-gray-50 text-gray-600',
+};
+
+function AuditTrail({ request, authBaseUrl, getToken, isSuper, hospitals, hospitalName, person, setPerson }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  const [category, setCategory] = useState('');
+  const [app, setApp] = useState('');
+  const [days, setDays] = useState('7');
+  const [hospitalId, setHospitalId] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
+  const [editing, setEditing] = useState(null);        // { id, outcome, note }
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+
+  const query = () => new URLSearchParams(Object.entries({ person, category, app, days, hospital_id: hospitalId })
+    .filter(([, v]) => v)).toString();
+
+  useEffect(() => {
+    let current = true;
+    request(`/auth/admin/audit-trail?${query()}`)
+      .then((d) => {
+        if (!current) return;
+        setData(d); setError(null);
+        if (d.flags?.to_review > 0) setOpen(true);
+      })
+      .catch((e) => { if (current) setError(e.message); });
+    return () => { current = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [request, person, category, app, days, hospitalId, reloadKey]);
+  // "Activity" on an account opens the trail at that person.
+  useEffect(() => { if (person) setOpen(true); }, [person]);
+
+  const download = async () => {
+    setBusy(true); setError(null);
+    try {
+      const res = await fetch(`${authBaseUrl.replace(/\/$/, '')}/auth/admin/audit-trail/download?${query()}`,
+                              { headers: { Authorization: `Bearer ${getToken()}` } });
+      if (!res.ok) throw new Error(`Download failed (${res.status})`);
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement('a');
+      a.href = url; a.download = `audit-trail-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  };
+
+  const save = async () => {
+    setBusy(true); setError(null);
+    try {
+      await request('/auth/admin/audit-trail/review',
+                    { method: 'POST', body: { flag_id: editing.id, outcome: editing.outcome, note: editing.note } });
+      setEditing(null); setReloadKey((k) => k + 1);
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  };
+
+  const flags = data?.flags;
+  const waiting = flags?.to_review || 0;
+  return (
+    <details id="audit-trail" className={panel} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="cursor-pointer font-semibold text-gray-800">
+        Audit trail
+        {waiting > 0 && <span className="ml-2 rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white">{waiting}</span>}
+      </summary>
+      <p className="mt-2 text-xs text-gray-500">
+        What staff did in both apps: signing in, pages viewed, patients opened and changed, follow-ups, care-team and
+        account changes, and downloads. Start with &ldquo;To review&rdquo;. Nothing here can be changed or deleted,
+        and downloading it is recorded too.
+      </p>
+
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <select className={inputInline} value={person} onChange={(e) => setPerson(e.target.value)}>
+          <option value="">All staff</option>
+          {(data?.people || []).map((p) => <option key={p.id} value={p.id}>{p.name} ({ROLE_LABELS[p.role] || p.role})</option>)}
+        </select>
+        <select className={inputInline} value={category} onChange={(e) => setCategory(e.target.value)}>
+          <option value="">Everything</option>
+          {(data?.categories || []).map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+        </select>
+        <select className={inputInline} value={app} onChange={(e) => setApp(e.target.value)}>
+          <option value="">Both apps</option>
+          <option value="readmissions">Readmissions</option>
+          <option value="glp1">GLP-1</option>
+        </select>
+        <select className={inputInline} value={days} onChange={(e) => setDays(e.target.value)}>
+          <option value="1">Last 24 hours</option>
+          <option value="7">Last 7 days</option>
+          <option value="30">Last 30 days</option>
+          <option value="90">Last 90 days</option>
+        </select>
+        {isSuper && (
+          <select className={inputInline} value={hospitalId} onChange={(e) => setHospitalId(e.target.value)}>
+            <option value="">All hospitals</option>
+            {hospitals.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
+          </select>
+        )}
+        <button type="button" className={`${ghost} ml-auto`} disabled={busy} onClick={download}>Download CSV</button>
+      </div>
+      {error && <div className="mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
+
+      {flags && (flags.items.length > 0 || flags.emergency_to_review > 0) && (
+        <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50/60 p-3">
+          <div className="mb-2 text-sm font-semibold text-amber-900">To review</div>
+          {flags.emergency_to_review > 0 && (
+            <div className="mb-2 text-sm text-amber-900">
+              <b>{flags.emergency_to_review}</b> use{flags.emergency_to_review === 1 ? '' : 's'} of emergency access not
+              reviewed yet &mdash; see &ldquo;Emergency access to review&rdquo; below.
+            </div>
+          )}
+          <ul className="space-y-2">
+            {flags.items.map((f) => (
+              <li key={f.id} className="rounded-md border border-amber-100 bg-white px-3 py-2 text-sm">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <span className="mr-2 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900">{f.kind_label}</span>
+                    <span className="text-gray-800">{f.email}</span>
+                    <div className="text-xs text-gray-600">{f.text}</div>
+                  </div>
+                  {f.review ? (
+                    <div className="text-right">
+                      <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${f.review.outcome === 'ok'
+                        ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>{f.review.outcome_label}</span>
+                      <div className="mt-0.5 text-[11px] text-gray-500">{f.review.by.email}</div>
+                      {f.review.note && <div className="text-xs text-gray-600">{f.review.note}</div>}
+                    </div>
+                  ) : editing?.id === f.id ? (
+                    <div className="w-full max-w-xs space-y-1.5">
+                      <select className={input} value={editing.outcome}
+                              onChange={(e) => setEditing({ ...editing, outcome: e.target.value })}>
+                        {(data.review_outcomes || []).map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+                      </select>
+                      <input className={input} value={editing.note}
+                             placeholder={editing.outcome === 'follow_up' ? 'What needs following up (required)' : 'Note (optional)'}
+                             onChange={(e) => setEditing({ ...editing, note: e.target.value })} />
+                      <div className="flex gap-1.5">
+                        <button type="button" className={button} disabled={busy} onClick={save}>Save</button>
+                        <button type="button" className={ghost} onClick={() => setEditing(null)}>Cancel</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button type="button" className={ghost} onClick={() => setEditing({ id: f.id, outcome: 'ok', note: '' })}>Review</button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div className="mt-4 overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead className="border-b border-gray-200 text-xs uppercase text-gray-500">
+            <tr><th className="py-2 pr-3">When</th><th className="py-2 pr-3">Who</th>
+                <th className="py-2 pr-3">App</th><th className="py-2 pr-3">What</th>
+                {isSuper && <th className="py-2">Hospital</th>}</tr>
+          </thead>
+          <tbody>
+            {(data?.events || []).map((e, i) => (
+              <tr key={`${e.at}-${e.user_id}-${i}`} className="border-b border-gray-100 align-top">
+                <td className="py-2 pr-3 whitespace-nowrap text-xs text-gray-500">{new Date(e.at).toLocaleString()}</td>
+                <td className="py-2 pr-3">
+                  <button type="button" className="text-left text-gray-800 hover:underline" onClick={() => setPerson(e.user_id || '')}>
+                    {e.name}
+                  </button>
+                  <div className="text-xs text-gray-500">{ROLE_LABELS[e.role] || e.role || '—'}</div>
+                </td>
+                <td className="py-2 pr-3 whitespace-nowrap text-gray-700">{APP_LABELS[e.app] || e.app}</td>
+                <td className="py-2 pr-3">
+                  <span className={`mr-2 rounded px-1.5 py-0.5 text-[11px] font-semibold ${CATEGORY_TONE[e.category] || CATEGORY_TONE.other}`}>
+                    {e.category_label}
+                  </span>
+                  <span className="text-gray-800">{e.label}</span>
+                  {e.patient_id && <span className="ml-1 font-mono text-xs text-gray-600">· patient {e.patient_id}</span>}
+                  {e.detail && <div className="text-xs text-gray-500">{e.detail}</div>}
+                </td>
+                {isSuper && <td className="py-2 text-gray-700">{hospitalName(e.hospital_id)}</td>}
+              </tr>
+            ))}
+            {data && !data.events.length && (
+              <tr><td colSpan={isSuper ? 5 : 4} className="py-6 text-center text-gray-500">Nothing recorded for these filters.</td></tr>
+            )}
+          </tbody>
+        </table>
+        {data && data.events.length >= 300 && (
+          <p className="mt-2 text-xs text-gray-500">Showing the newest 300. Narrow the filters, or download the CSV for more.</p>
+        )}
+      </div>
+    </details>
   );
 }
 
@@ -435,7 +644,7 @@ function canManage(user, me, myId, isSuper) {
 }
 
 function UserRow({ user, me, myId, isSuper, assignable, hospitals, insurers, pharmacies = [], hospitalName, busy,
-                  onSave, onDecline, onLink }) {
+                  onSave, onDecline, onLink, onActivity }) {
   const [role, setRole] = useState(user.role);
   // A sign-up starts on the hospital it asked to join, so approving it is one click.
   const startingHospital = user.hospital_id || user.requested_hospital_id || '';
@@ -525,8 +734,12 @@ function UserRow({ user, me, myId, isSuper, assignable, hospitals, insurers, pha
       </td>
       <td className="py-2 pr-3 text-xs text-gray-500">{(user.created_at || '').slice(0, 10) || '—'}</td>
       <td className="py-2 text-right whitespace-nowrap">
-        {editable && (
-          <div className="flex justify-end gap-1.5">
+        <div className="flex justify-end gap-1.5">
+          {/* What this person did, in the audit trail below. */}
+          {onActivity && !['patient', 'caretaker'].includes(user.role) && (
+            <button className={ghost} onClick={onActivity}>Activity</button>
+          )}
+        {editable && (<>
             {changed && (
               <button className={ghost} disabled={busy}
                       onClick={() => onSave({ role, ...placement() })}>Save</button>
@@ -542,8 +755,8 @@ function UserRow({ user, me, myId, isSuper, assignable, hospitals, insurers, pha
               <button className={ghost} disabled={busy}
                       onClick={() => onSave({ status: 'pending' })}>Suspend</button>
             )}
-          </div>
-        )}
+        </>)}
+        </div>
       </td>
     </tr>
   );

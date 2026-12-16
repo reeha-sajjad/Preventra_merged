@@ -12,7 +12,7 @@ import hashlib
 
 from bson import ObjectId
 from bson.errors import InvalidId
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from jose import jwt, JWTError
 
@@ -53,6 +53,7 @@ def effective(account: dict) -> dict:
 
 async def current_user(
     credentials: HTTPAuthorizationCredentials = Depends(_bearer_scheme),
+    request: Request = None,
 ) -> dict:
     try:
         claims = jwt.decode(credentials.credentials, settings.shared_secret_key,
@@ -80,4 +81,8 @@ async def current_user(
     # rule as Readmissions/api/access_log.session_of.
     user["session"] = (claims.get("sid")
                        or hashlib.sha256(credentials.credentials.encode()).hexdigest()[:32])
+    if request is not None:
+        # Who this is, as checked against the database - what the audit trail
+        # records (main.record_activity), never the token's own say-so.
+        request.state.user = user
     return user
