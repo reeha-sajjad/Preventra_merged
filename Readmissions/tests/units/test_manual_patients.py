@@ -9,7 +9,7 @@ import os
 import pytest
 
 from api import manual_patients, mimic_scoring
-from tests.units.test_isolation import LATEST, as_user, main, world  # noqa: F401
+from tests.units.test_isolation import A1, A2, B1, LATEST, as_user, main, world  # noqa: F401
 
 CATEGORIES = {"gender": ["F", "M"], "race": ["WHITE", "BLACK"], "insurance": ["Medicare", "Other"],
               "marital_status": ["MARRIED", "SINGLE"], "admission_type": ["EMERGENCY", "ELECTIVE"]}
@@ -106,6 +106,55 @@ def test_an_added_patient_behaves_like_any_other(main, world, monkeypatch):  # n
     assert as_user(main, world, "admin@b.test").get(f"/api/patients/{pid}").status_code == 404
     trend = as_user(main, world, "cm@a.test").get(f"/api/patients/{pid}/trend").json()
     assert len(trend["weeks"]) == 1 and trend["discharge_baseline"]["source"] == "recorded"
+
+
+def test_a_patient_already_on_the_list_cannot_be_added_again(main, world, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(main, "MANUAL_ENTRY_ENABLED", True)
+    client = as_user(main, world, "admin@a.test")
+    before = snapshot(world["db"])
+    for ref in (A1, A1.lower(), A1.replace("MIMIC-", "PT-")):
+        r = client.post("/api/manual-entry/add", json={"records": [{**FORM, "external_ref": ref}]})
+        assert r.status_code == 422, ref
+        detail = r.json()["detail"]
+        assert "already a patient on your list" in detail["message"] and [x["row"] for x in detail["rows"]] == [1]
+    assert snapshot(world["db"]) == before
+
+
+def test_one_listed_patient_in_a_file_adds_nobody(main, world, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(main, "MANUAL_ENTRY_ENABLED", True)
+    before = snapshot(world["db"])
+    r = as_user(main, world, "admin@a.test").post(
+        "/api/manual-entry/add", json={"records": [FORM, {**FORM, "external_ref": A2}]})
+    assert r.status_code == 422
+    assert [x["row"] for x in r.json()["detail"]["rows"]] == [2]
+    assert snapshot(world["db"]) == before
+
+
+def test_a_patient_added_here_or_fed_in_cannot_be_added_again(main, world, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(main, "MANUAL_ENTRY_ENABLED", True)
+    client = as_user(main, world, "admin@a.test")
+    made = client.post("/api/manual-entry/add", json={"records": [FORM]}).json()["added"][0]["patient_id"]
+    fed = "St-Mary-0042"
+    world["db"]["care_actions"].insert_one({"patient_id": fed, "hospital_id": "hosp-a", "notes": [],
+                                            "assigned_nurse_ids": []})
+    world["db"]["patient_worklist"].insert_one({"patient_id": fed, "batch_date": LATEST, "source": "ingest",
+                                                "hospital_id": "hosp-a"})
+    before = snapshot(world["db"])
+    for ref in (made, made.lower(), fed):
+        r = client.post("/api/manual-entry/add", json={"records": [{**FORM, "external_ref": ref}]})
+        assert r.status_code == 422, ref
+        assert "already a patient on your list" in r.json()["detail"]["message"]
+    assert snapshot(world["db"]) == before
+
+
+def test_another_hospitals_patient_id_stays_a_plain_reference(main, world, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(main, "MANUAL_ENTRY_ENABLED", True)
+    r = as_user(main, world, "admin@a.test").post(
+        "/api/manual-entry/add", json={"records": [{**FORM, "external_ref": B1}]})
+    assert r.status_code == 200, r.text
+    pid = r.json()["added"][0]["patient_id"]
+    assert pid.startswith("MAN-")
+    assert world["db"]["patient_worklist"].find_one({"patient_id": pid})["external_ref"] == B1
 
 
 def test_adding_ignores_browser_scores(main, world, monkeypatch):  # noqa: F811

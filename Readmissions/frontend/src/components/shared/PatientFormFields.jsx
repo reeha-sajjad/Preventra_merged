@@ -49,6 +49,10 @@ export const CATEGORICAL_FIELDS = [
   { key: 'admission_type', label: 'Admission type' },
 ];
 
+// The `step` of each number box below (and of the vitals in IdentityFields) sets how many
+// decimals the Score a patient page is filled with from a stored patient: FORM_DECIMALS in
+// api/mimic_scoring.py. A stored value with more decimals than the step is refused by the
+// browser on submit, so change a step here and that map together.
 export const STAY_FIELDS = [
   { key: 'anchor_age',       label: 'Patient age',                   hint: 'years',  min: 0, max: 120 },
   { key: 'los_days',         label: 'Length of stay',                hint: 'days',   min: 0, step: 0.1 },
@@ -401,14 +405,57 @@ export function identityPayload(identity) {
   return out;
 }
 
-export function IdentityFields({ identity, set }) {
+/**
+ * `reference`, when given, turns "Your reference" into a patient lookup:
+ * { onLookup(value, force), busy, status, below }. `below` is a node shown straight under
+ * the box (the reason prompt). Typing the id of a patient on the
+ * list (and leaving the box, or pressing Enter) fills the form from them.
+ */
+export function IdentityFields({ identity, set, reference }) {
   return (
     <FormSection
       title="Patient & Diagnosis"
       subtitle="Needed to add the patient to the list. A risk score can be calculated without them."
     >
-      <TextField label="Your reference" hint="optional, kept with the patient" value={identity.external_ref}
-        onChange={set('external_ref')} placeholder="e.g. a hospital record number" />
+      {reference ? (
+        <div className="sm:col-span-2 lg:col-span-3">
+          <FieldLabel label="Your reference" hint="optional, kept with the patient" />
+          <div className="flex flex-col gap-2 sm:flex-row sm:max-w-xl">
+            <input
+              type="text"
+              aria-label="Your reference"
+              maxLength={200}
+              placeholder="e.g. a hospital record number, or a patient id such as PT-12345678"
+              value={identity.external_ref ?? ''}
+              onChange={(e) => set('external_ref')(e.target.value === '' ? null : e.target.value)}
+              onBlur={(e) => reference.onLookup(e.target.value, false)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return;
+                e.preventDefault();
+                reference.onLookup(e.currentTarget.value, false);
+              }}
+              aria-describedby="reference-status"
+              className={CONTROL_CLASS}
+            />
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => reference.onLookup(identity.external_ref, true)}
+              disabled={reference.busy || !String(identity.external_ref ?? '').trim()}
+              className="px-4 py-2 text-sm font-semibold border border-gray-300 rounded-lg text-gray-800 hover:bg-gray-50 disabled:opacity-60 disabled:cursor-not-allowed shrink-0"
+            >
+              {reference.busy ? 'Looking up...' : 'Fill from patient list'}
+            </button>
+          </div>
+          <p id="reference-status" aria-live="polite" className="text-xs text-gray-600 mt-1">
+            {reference.status}
+          </p>
+          {reference.below}
+        </div>
+      ) : (
+        <TextField label="Your reference" hint="optional, kept with the patient" value={identity.external_ref}
+          onChange={set('external_ref')} placeholder="e.g. a hospital record number" />
+      )}
       <DateField label="Admission date" value={identity.admit_date} onChange={set('admit_date')} />
       <DateField label="Discharge date" value={identity.discharge_date} onChange={set('discharge_date')} />
       <TextField label="Diagnosis code" hint="ICD, e.g. I50.9" value={identity.primary_icd_code}

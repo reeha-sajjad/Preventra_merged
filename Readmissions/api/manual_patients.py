@@ -26,6 +26,7 @@ from typing import Optional
 
 from api import access, mimic_scoring
 from ingestion.scheduler import today as hospital_today
+from models import patient_ids
 from models.icd_groups import classify, classify_all
 
 MAX_ROWS = 500
@@ -245,12 +246,16 @@ def _model_inputs(record: dict) -> dict:
             for k, v in record.items() if k not in skip and v is not None and v != ""}
 
 
-def score(record: dict) -> dict:
-    """Risk score, band and top drivers for one record. Writes nothing."""
+def score(record: dict, scorer=None) -> dict:
+    """Risk score, band and top drivers for one record. Writes nothing. `scorer`
+    replaces the plain model call (inputs -> scored dict): Score a patient uses
+    it to lay the form over a listed patient's stored inputs."""
     try:
-        scored = mimic_scoring.score_manual_entry(_model_inputs(record))
+        scored = (scorer or mimic_scoring.score_manual_entry)(_model_inputs(record))
     except FileNotFoundError as exc:
         raise ScoringUnavailable(f"Model artefacts missing: {exc}")
+    except LookupError:
+        raise
     except Exception as exc:
         raise ScoringUnavailable(f"Scoring unavailable: {exc}")
     raw = [scored.get(f"driver_{i}_raw", "") for i in (1, 2, 3)]
@@ -258,6 +263,48 @@ def score(record: dict) -> dict:
                or list(scored.get("drivers") or []))
     return {"risk_score": scored["risk_score"], "risk_band": scored["risk_band"],
             "drivers": drivers, "driver_1": raw[0], "driver_2": raw[1], "driver_3": raw[2]}
+
+
+# ------------------------------------------------------- already on the list
+def id_candidates(ref) -> list:
+    """Every stored form a typed patient id could have: as typed, upper case, and for a
+    dataset patient both PT-<n> and MIMIC-<n> (ids were renamed). Never empty-string ids."""
+    text = str(ref or "").strip()
+    if not text:
+        return []
+    found = {text, text.upper()}
+    for each in list(found):
+        if patient_ids.is_dataset_id(each):
+            found |= {patient_ids.canonical(each), f"{patient_ids.LEGACY_PREFIX}{patient_ids.subject_of(each)}"}
+    return access.id_variants(sorted(found))
+
+
+def listed_patient(db, ref, batch_date) -> Optional[str]:
+    """The stored id of the patient on the current list that `ref` names, else None. The id
+    exactly as typed wins over its other spellings (two hospitals' ids can differ only in
+    case). Looks at no hospital scope: the caller checks access on the id this returns."""
+    text = str(ref or "").strip()
+    for wanted in ([text] if text else []), id_candidates(ref):
+        row = db["patient_worklist"].find_one(
+            {"patient_id": {"$in": wanted}, "batch_date": batch_date}, {"patient_id": 1}) if wanted else None
+        if row:
+            return str(row["patient_id"])
+    return None
+
+
+def listed_refs(db, records: list, hospital_id: str) -> dict:
+    """{row: [problem]} (rows from 1) for records whose reference is the id of a
+    patient already on this hospital's list: filing them again would make a second
+    copy. Only the caller's own hospital is looked at - an id that belongs to
+    another hospital stays a plain reference, and refusing it would say it exists."""
+    out = {}
+    for row, record in enumerate(records, start=1):
+        ref = str(record.get("external_ref") or "").strip()
+        if ref and db["care_actions"].find_one(
+                {"patient_id": {"$in": id_candidates(ref)}, "hospital_id": hospital_id}, {"_id": 1}):
+            out[row] = [f"{ref} is already a patient on your list; "
+                        "open them to re-evaluate or update their score"]
+    return out
 
 
 # ------------------------------------------------------------------- adding

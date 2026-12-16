@@ -29,7 +29,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from api import access, mimic_scoring, model_studio, scoring_service
+from api import access, manual_patients, mimic_scoring, model_studio, scoring_service
 from api.db_utils import get_latest_batch_date
 from api.worklist_summary import refresh
 
@@ -382,3 +382,139 @@ def commit_edit(db, user: dict, pid, manual: dict) -> dict:
           "model_version": scoring_service.BUILTIN_VERSION}, weeks, inputs)
     return {"old_score": float(row.get("risk_score") or 0), "new_score": scored["risk_score"],
             "batch_date": ctx["batch"], "alert_created": alert}
+
+
+# ------------------------------------------- Score a patient, filled from the list
+NOT_HELD_FORM = ("This patient's model inputs aren't held here, so only their details, age and gender "
+                 "were filled. A score calculated from this form can differ from the one on the list.")
+FEED_FORM = (FEED + " Only their details, age and gender were filled; a score calculated here uses the "
+             "built-in model and can differ from the list.")
+
+
+def stored_features(ctx: dict) -> Optional[dict]:
+    """The 94 stored model inputs a patient's list score came from, or None when it
+    came from anything else (the hospital's feed, or inputs a person typed)."""
+    if ctx["source"] == "ingest" or not ctx["inputs_doc"]:
+        return None
+    if ctx["row"].get("inputs_source") == "typed" and ctx["row"].get("raw_inputs"):
+        return None
+    return ctx["inputs_doc"].get("features") or {}
+
+
+def _day(value) -> Optional[str]:
+    text = str(value or "")[:10]
+    return text if manual_patients._date(text) else None
+
+
+def _text(value) -> Optional[str]:
+    return (str(value).strip() or None) if value is not None else None
+
+
+def _as_list(value) -> list:
+    return list(value) if isinstance(value, (list, tuple)) else []
+
+
+def _held_demographics(row: dict) -> dict:
+    """Age and gender as the list row holds them, for a patient whose model inputs are not held."""
+    out = {}
+    age = row.get("anchor_age")
+    if isinstance(age, (int, float)) and not isinstance(age, bool) and 0 <= age <= 120:
+        out["anchor_age"] = mimic_scoring.form_precision("anchor_age", age)
+    gender = _text(row.get("gender"))
+    if gender:
+        options = manual_patients.categories().get("gender") or []
+        if not options:
+            out["gender"] = gender
+        else:
+            wanted = {"female": "F", "male": "M"}.get(gender.lower(), gender)
+            match = next((o for o in options if str(o).lower() == wanted.lower()), None)
+            if match is not None:
+                out["gender"] = str(match)
+    return out
+
+
+def _vitals(db, ctx: dict) -> tuple:
+    """(the discharge vitals the weekly readings are measured against, whether they were
+    recorded or simulated) from the earliest weekly row that holds a baseline, at the
+    precision the form's boxes take."""
+    found = list(db["weekly_monitoring"].find(
+        {"patient_id": {"$in": ctx["variants"]}, "discharge_baseline": {"$exists": True}})
+        .sort("week_number", 1).limit(1))
+    if not found:
+        return {}, None
+    baseline = found[0]["discharge_baseline"] or {}
+    out = {}
+    for field, stored in manual_patients.VITAL_FIELDS.items():
+        value = baseline.get(stored)
+        low, high = manual_patients.RANGES[field]
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            value = mimic_scoring.form_precision(field, value)
+            if low <= value <= high:
+                out[field] = value
+    return out, baseline.get("source")
+
+
+def form_values(db, pid) -> dict:
+    """What fills the Score a patient form for a patient on the list: their details, the model
+    inputs the form shows and the score the list holds. Only reads. LookupError when the
+    patient is not on the current list."""
+    ctx = _context(db, pid)
+    row = ctx["row"]
+    features = stored_features(ctx)
+    reason = None
+    if ctx["source"] == "ingest":
+        basis, inputs, reason = "feed", _held_demographics(row), FEED_FORM
+    elif features is not None:
+        basis, inputs = "stored", mimic_scoring.at_form_precision(mimic_scoring.manual_from_features(features))
+    else:
+        typed = mimic_scoring.at_form_precision(mimic_scoring.manual_from_features(row.get("raw_inputs") or {}))
+        if typed:
+            basis, inputs = "typed", typed
+        else:
+            basis, inputs, reason = "none", _held_demographics(row), NOT_HELD_FORM
+    vitals, vitals_source = _vitals(db, ctx)
+    return {
+        "patient_id": str(ctx["pid"]), "source": ctx["source"], "basis": basis, "reason": reason,
+        "identity": {
+            "admit_date": _day(row.get("admit_date")), "discharge_date": _day(row.get("discharge_date")),
+            "primary_icd_code": _text(row.get("primary_icd_code")),
+            "primary_diagnosis": _text(row.get("primary_diagnosis")),
+            "secondary_diagnoses": [t for t in (_text(d) for d in _as_list(row.get("secondary_diagnoses"))) if t],
+            "weight_kg": vitals.get("weight_kg"), "spo2": vitals.get("spo2"),
+            "sbp": vitals.get("sbp"), "heart_rate": vitals.get("heart_rate")},
+        "vitals": vitals_source if vitals_source in ("recorded", "simulated") else None,
+        "inputs": inputs,
+        "list": {"risk_score": row.get("risk_score"), "risk_band": row.get("risk_band"),
+                 "current_score": row.get("current_score", row.get("risk_score")),
+                 "current_band": row.get("current_band") or row.get("risk_band"),
+                 "scored_at": row.get("scored_at"), "model_version": row.get("model_version")}}
+
+
+def typed_inputs(ctx: dict) -> Optional[dict]:
+    """The inputs a person typed for a patient whose list score came from them, else None."""
+    if ctx["source"] == "ingest" or stored_features(ctx) is not None:
+        return None
+    return {k: v for k, v in (ctx["row"].get("raw_inputs") or {}).items()
+            if k != "discharge_date" and v is not None} or None
+
+
+def score_form(db, pid, typed: dict) -> dict:
+    """The score a Score a patient form gives for a patient on the list. A patient whose list
+    score came from stored model inputs, or from inputs a person typed, is scored from those
+    with the form laid over them: what the form shows unchanged keeps its exact held value
+    (the form shows numbers rounded) and what it does not show is kept. Anyone else is scored
+    from the form alone. Writes nothing."""
+    ctx = _context(db, pid)
+    features = stored_features(ctx)
+    if features is not None:
+        return mimic_scoring.score_features(mimic_scoring.overlay_form(features, typed))
+    held = typed_inputs(ctx)
+    if held is not None:
+        laid = mimic_scoring.overlay_form(held, typed)
+        # The totals the overlay derived are left out: score_manual_entry derives them itself,
+        # and from a form with nothing ticked it leaves charlson_score unknown, not 0.
+        derived = {"charlson_score", "prior_adm_flag"} - set(held)
+        return mimic_scoring.score_manual_entry(
+            {k: v for k, v in laid.items() if mimic_scoring._known(v) and k not in derived})
+    return mimic_scoring.score_manual_entry(
+        {k: v for k, v in (typed or {}).items() if v is not None and v != ""})

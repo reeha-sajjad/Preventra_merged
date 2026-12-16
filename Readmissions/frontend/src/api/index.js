@@ -37,10 +37,11 @@ export function setActingHospital(hospitalId) {
 /** An API refusal, keeping the status and - for the "give a reason" refusal -
  *  its code, so a page can show the prompt instead of an error. */
 export class ApiError extends Error {
-  constructor(message, status, code) {
+  constructor(message, status, code, patientId) {
     super(message);
     this.status = status;
     this.code = code;
+    this.patientId = patientId;     // set by the Score a patient lookup's reason prompt: the id as stored
   }
 }
 
@@ -71,7 +72,7 @@ async function apiFetch(path, options = {}) {
     const message = typeof detail === 'string' ? detail
       : detail?.message || (Array.isArray(detail) ? detail.map((d) => (typeof d === 'string' ? d : d.msg)).join('; ') : '')
       || `API error ${res.status}: ${path}`;
-    throw new ApiError(message, res.status, detail?.code);
+    throw new ApiError(message, res.status, detail?.code, detail?.patient_id);
   }
   return res.json();
 }
@@ -413,13 +414,14 @@ const RealAPI = {
   // ── Score a patient who is not on the list (api/manual_patients.py) ───────
   /** The upload file's columns and an example row. */
   getManualTemplate: () => apiFetch('/api/manual-entry/template'),
-  /** Risk score and drivers for typed records. Writes nothing. */
-  scoreManualRecords: (records) =>
-    apiFetch('/api/manual-entry/score', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ records }),
-    }),
+  /** Risk score and drivers for typed records. Writes nothing. With `fromPatient`
+   *  the record was filled from that patient on the list: the server lays it over
+   *  their stored inputs, so an unchanged form gives their list score. */
+  scoreManualRecords: (records, fromPatient) =>
+    apiFetch('/api/manual-entry/score', json({ records, ...(fromPatient ? { from_patient: fromPatient } : {}) })),
+  /** The Score a patient form filled from a patient on your list (a reason first for a hospital admin). */
+  lookupManualPatient: (patientId) =>
+    apiFetch(`/api/manual-entry/lookup/${encodeURIComponent(patientId)}`),
   /** Read a CSV and score each valid row. Writes nothing. */
   parseManualFile: (file) => {
     const form = new FormData();
@@ -699,6 +701,7 @@ export const savePatientToWorklist = USE_MOCK
 
 export const getManualTemplate = realOnly(RealAPI.getManualTemplate);
 export const scoreManualRecords = realOnly(RealAPI.scoreManualRecords);
+export const lookupManualPatient = realOnly(RealAPI.lookupManualPatient);
 export const parseManualFile = realOnly(RealAPI.parseManualFile);
 export const addManualRecords = realOnly(RealAPI.addManualRecords);
 

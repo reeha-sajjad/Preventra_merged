@@ -11,7 +11,7 @@ import { openPatient } from '../../api';
  * A pharmacy (overviewOnly) gets a note instead: no reason opens the clinical
  * layer for a pharmacy, and the backend refuses it (api/access.py).
  */
-export default function ClinicalGate({ patientId, reasons = [], onOpened, compact = false, overviewOnly = false, insurer = false }) {
+export default function ClinicalGate({ patientId, reasons = [], onOpened, compact = false, overviewOnly = false, insurer = false, submitLabel = 'View clinical details' }) {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -75,7 +75,7 @@ export default function ClinicalGate({ patientId, reasons = [], onOpened, compac
       <button type="submit" disabled={!reason || busy}
         className="inline-flex items-center gap-2 rounded-lg bg-ns-navy px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900 disabled:cursor-not-allowed disabled:opacity-60">
         {busy && <Loader2 size={16} className="animate-spin" />}
-        View clinical details
+        {submitLabel}
       </button>
     </form>
   );

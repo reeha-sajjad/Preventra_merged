@@ -193,6 +193,7 @@ def test_the_summary_counts_only_the_accounts_patients(main, world):
     ("/api/patients/{pid}/discharge-plan/checkin-questions", {"label": "hello there", "kind": "yes_no"}),
     ("/api/patients/{pid}/rescore", {"target": "discharge", "commit": True}),
     ("/api/patients/{pid}/rescore", {"target": "weekly", "commit": True}),
+    ("/api/manual-entry/score", {"records": [{"anchor_age": 70}], "from_patient": "{pid}"}),
     ("/api/ai-insights", {"patient_id": "{pid}", "risk_score": 50, "risk_band": "Low"}),
     ("/api/week-narrative", {"patient_id": "{pid}", "week_number": 1, "risk_score": 50,
                              "risk_band": "Low"}),

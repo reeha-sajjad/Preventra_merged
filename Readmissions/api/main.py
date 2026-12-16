@@ -2440,6 +2440,12 @@ class ManualRecordsRequest(BaseModel):
     records: List[ManualPatientRecord] = Field(min_length=1, max_length=manual_patients.MAX_ROWS)
 
 
+class ManualScoreRequest(ManualRecordsRequest):
+    # A patient on the caller's list the form was filled from: the typed form is laid over
+    # their stored inputs (patient_rescore.score_form). Access-checked like opening them.
+    from_patient: Optional[str] = Field(default=None, max_length=200)
+
+
 def _split_driver(s: str) -> dict:
     return mimic_scoring._split_driver(s)
 
@@ -2473,7 +2479,7 @@ def get_manual_entry_schema():
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"Schema unavailable: {exc}")
 
-def _scored_rows(rows: list) -> list:
+def _scored_rows(rows: list, scorer=None) -> list:
     """Each {row, record, errors}, plus its score when it has no errors.
     Writes nothing. A model that cannot run is a 503 for the whole request."""
     cats = manual_patients.categories()
@@ -2484,7 +2490,7 @@ def _scored_rows(rows: list) -> list:
         shown = {"row": item["row"], "record": record, "errors": errors}
         if not errors:
             try:
-                shown.update(manual_patients.score(record))
+                shown.update(manual_patients.score(record, scorer))
             except manual_patients.ScoringUnavailable as exc:
                 raise HTTPException(status_code=503, detail=str(exc))
         out.append(shown)
@@ -2498,13 +2504,52 @@ def manual_entry_template(request: Request):
     return manual_patients.template()
 
 
+def _listed_patient(patient_id: str) -> str:
+    """The stored id of the patient on the current list a typed id names (PT- and MIMIC-
+    forms both), or 404 "Patient not found". Asked before anything is checked or logged, so
+    a reference that names nobody never writes an access-log entry; the answer is the same
+    404 as for a patient outside the caller's scope, so it reveals nothing."""
+    pid = manual_patients.listed_patient(db, patient_id, get_latest_batch_date(db, "patient_worklist"))
+    if not pid:
+        raise HTTPException(status_code=404, detail="Patient not found")
+    return pid
+
+
+@app.get("/api/manual-entry/lookup/{patient_id}")
+def manual_entry_lookup(patient_id: str, request: Request):
+    """Fill the Score a patient form from a patient already on the caller's list.
+    Same access as opening them: 404 outside the caller's patients, a reason for a
+    hospital admin, the first look logged. Writes nothing else."""
+    pid = _listed_patient(patient_id)
+    _require_patient(request, pid)        # 404 first: the same answer for every role
+    _require(request, "score_patients")
+    try:
+        _require_detail(request, pid)
+    except HTTPException as exc:
+        # The id the reason prompt must be given for: the stored form of what was typed.
+        if exc.status_code == 403 and isinstance(exc.detail, dict) and exc.detail.get("code") == "reason_required":
+            raise HTTPException(status_code=403, detail={**exc.detail, "patient_id": pid})
+        raise
+    return _rescoring(lambda: patient_rescore.form_values(db, pid))
+
+
 @app.post("/api/manual-entry/score")
-def manual_entry_score(body: ManualRecordsRequest, request: Request):
-    """Risk score and drivers for typed records. Writes nothing."""
+def manual_entry_score(body: ManualScoreRequest, request: Request):
+    """Risk score and drivers for typed records. Writes nothing. With `from_patient`
+    the one record is laid over that listed patient's stored inputs."""
     _require(request, "score_patients")
     rows = [{"row": i, "record": r.model_dump(exclude_none=True), "errors": []}
             for i, r in enumerate(body.records, start=1)]
-    return {"rows": _scored_rows(rows)}
+    if not (body.from_patient or "").strip():
+        return {"rows": _scored_rows(rows)}
+    if len(rows) != 1:
+        raise HTTPException(status_code=422, detail="Score one patient at a time when filling from the list")
+    pid = _listed_patient(body.from_patient)
+    _require_patient(request, pid)
+    _require_detail(request, pid)
+    scored = _rescoring(lambda: _scored_rows(
+        rows, scorer=lambda inputs: patient_rescore.score_form(db, pid, inputs)))
+    return {"rows": scored, "from_patient": pid}
 
 
 @app.post("/api/manual-entry/parse")
@@ -2533,6 +2578,8 @@ def _add_manual_records(request: Request, records: list) -> list:
     cats = manual_patients.categories()
     payer = patient_insurer.check_new(db, records)
     for row, errs in patient_pharmacy.check_new(db, records).items():
+        payer.setdefault(row, []).extend(errs)
+    for row, errs in manual_patients.listed_refs(db, records, hospital).items():
         payer.setdefault(row, []).extend(errs)
     bad = [{"row": i, "errors": manual_patients.add_errors(r) + manual_patients.check(r, cats) + payer.get(i, [])}
            for i, r in enumerate(records, start=1)]

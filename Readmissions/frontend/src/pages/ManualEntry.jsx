@@ -1,16 +1,18 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   MANUAL_ENTRY_ENABLED, getManualEntrySchema, getManualTemplate, scoreManualRecords, parseManualFile,
-  addManualRecords,
+  addManualRecords, lookupManualPatient, getPatientSummary, isReasonRequired,
 } from '../api';
 import { can, ADD_PATIENT_ROLES } from '../roles';
 import RiskBadge from '../components/shared/RiskBadge';
 import InsurerPicker from '../components/insurance/InsurerPicker';
 import PharmacySelect from '../components/pharmacy/PharmacySelect';
 import DriverCard from '../components/shared/DriverCard';
+import ClinicalGate from '../components/shared/ClinicalGate';
 import {
   MimicPatientForm, IdentityFields, emptyForm, emptyIdentity, identityPayload, filledFieldCount,
+  ALL_FIELD_KEYS, CATEGORICAL_FIELDS, ENCOUNTER_FLAGS, MEDICATION_FLAGS, COMORBIDITIES,
 } from '../components/shared/PatientFormFields';
 import {
   UserPlus, Loader2, AlertCircle, CheckCircle, Info, Download, Upload, ArrowRight,
@@ -26,6 +28,63 @@ const missingForAdd = (record) => [
   ...(record.discharge_date ? [] : ['a discharge date']),
   ...(record.primary_icd_code || record.primary_diagnosis ? [] : ['a diagnosis']),
 ];
+
+// A patient id typed as the reference. The dataset's ids are upper case; a hospital's own ids
+// are left exactly as typed.
+const normaliseId = (value) => {
+  const text = String(value ?? '').trim();
+  return /^(pt|mimic|man)-/i.test(text) ? text.toUpperCase() : text;
+};
+
+// A blank form: every model field unknown. The discharge date lives in the identity section.
+const blankForm = () => { const f = emptyForm(); delete f.discharge_date; return f; };
+
+const COMORBIDITY_KEYS = new Set(COMORBIDITIES.map((c) => c.key));
+const CATEGORICAL_KEYS = new Set(CATEGORICAL_FIELDS.map((c) => c.key));
+const FLAG_KEYS = new Set([...ENCOUNTER_FLAGS, ...MEDICATION_FLAGS].map((c) => c.key)
+  .concat(['disch_home', 'disch_snf', 'disch_ama']));
+
+// The form as a patient's held inputs fill it. A comorbidity the patient does not have stays
+// unticked (the box has no "no"), a flag becomes the 1 / 0 the Yes / No toggle reads, and
+// anything not held stays unknown.
+const formFromLookup = (inputs) => {
+  const form = blankForm();
+  ALL_FIELD_KEYS.forEach((key) => {
+    const v = inputs?.[key];
+    if (v === null || v === undefined || v === '') return;
+    if (COMORBIDITY_KEYS.has(key)) form[key] = v ? true : null;
+    else if (FLAG_KEYS.has(key)) form[key] = v === true ? 1 : v === false ? 0 : Number(v);
+    else if (CATEGORICAL_KEYS.has(key)) form[key] = String(v);
+    else if (Number.isFinite(Number(v))) form[key] = Number(v);
+  });
+  return form;
+};
+
+const DATE_TEXT = /^\d{4}-\d{2}-\d{2}$/;
+const numberOrNull = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+
+const identityFromLookup = (data) => {
+  const id = data.identity || {};
+  const secondary = (id.secondary_diagnoses || []).filter(Boolean);
+  return {
+    ...emptyIdentity(),
+    external_ref: String(data.patient_id),
+    admit_date: DATE_TEXT.test(id.admit_date || '') ? id.admit_date : null,
+    discharge_date: DATE_TEXT.test(id.discharge_date || '') ? id.discharge_date : null,
+    primary_icd_code: id.primary_icd_code || null,
+    primary_diagnosis: id.primary_diagnosis || null,
+    secondary_diagnoses: secondary.length ? secondary.join('; ') : null,
+    weight_kg: numberOrNull(id.weight_kg),
+    spo2: numberOrNull(id.spo2),
+    sbp: numberOrNull(id.sbp),
+    heart_rate: numberOrNull(id.heart_rate),
+  };
+};
+
+// What a form says, as one comparable text: only the fields it holds, in a fixed order.
+// The reference is left out: retyping it in another case is not a change to the patient.
+const recordKey = (record) => JSON.stringify(
+  Object.entries(record).filter(([k]) => k !== 'external_ref').sort(([a], [b]) => (a < b ? -1 : 1)));
 
 const csvCell = (value) => {
   const text = String(value ?? '');
@@ -73,7 +132,7 @@ function ErrorBox({ title, children }) {
 // Type the details in
 // ---------------------------------------------------------------------------
 function TypedPatient({ categoricals, canAdd }) {
-  const [form, setForm] = useState(() => { const f = emptyForm(); delete f.discharge_date; return f; });
+  const [form, setForm] = useState(blankForm);
   const [identity, setIdentity] = useState(emptyIdentity);
   const [calculating, setCalculating] = useState(false);
   const [error, setError] = useState(null);
@@ -82,8 +141,88 @@ function TypedPatient({ categoricals, canAdd }) {
   const [addError, setAddError] = useState(null);
   const [added, setAdded] = useState(null);
 
+  // The patient the reference names, when it is one on the caller's list.
+  // { status: loading | found | missing | reason | dismissed | error, id, data?, reasons?, message? }
+  const [lookup, setLookup] = useState(null);
+  const lookupSeq = useRef(0);                   // a slower, older answer must not overwrite a newer one
+  const inFlight = useRef(null);                 // the lookup being waited for, so Calculate can wait too
+
+  const ref = normaliseId(identity.external_ref);
+  const onList = lookup && ['found', 'reason', 'dismissed'].includes(lookup.status) && ref === lookup.id
+    ? lookup.id : null;
+  const linked = onList && lookup.status === 'found' ? lookup.data : null;
+
   const set = (key) => (val) => setForm((f) => ({ ...f, [key]: val }));
-  const setId = (key) => (val) => setIdentity((f) => ({ ...f, [key]: val }));
+  const setId = (key) => (val) => {
+    setIdentity((f) => ({ ...f, [key]: val }));
+    // Another reference drops a lookup that is not filled yet; a filled form stays as a template.
+    if (key === 'external_ref' && lookup && lookup.status !== 'found' && normaliseId(val) !== lookup.id) {
+      if (lookup.status === 'loading') lookupSeq.current += 1;
+      setLookup(null);
+    }
+  };
+
+  // One lookup at a time matters: the answer that fills the form is the newest one asked for.
+  // Returns how it ended: found | reason | missing | error | superseded.
+  const fetchLookup = async (id, seq) => {
+    try {
+      const data = await lookupManualPatient(id);
+      if (seq !== lookupSeq.current) return 'superseded';
+      const filled = { form: formFromLookup(data.inputs), identity: identityFromLookup(data) };
+      setForm(filled.form);
+      setIdentity(filled.identity);
+      setResult(null);
+      setError(null);
+      setAdded(null);
+      setAddError(null);
+      setLookup({ status: 'found', id: String(data.patient_id), data, filled });
+      return 'found';
+    } catch (err) {
+      if (seq !== lookupSeq.current) return 'superseded';
+      if (isReasonRequired(err)) {
+        // The prompt is for the patient as stored (an old MIMIC- id is a PT- id now).
+        const stored = err.patientId || id;
+        try {
+          const summary = await getPatientSummary(stored);
+          if (seq !== lookupSeq.current) return 'superseded';
+          if (summary.detail_access !== 'reason_required') {
+            setLookup({ status: 'error', id, message: 'The patient list could not be checked.' });
+            return 'error';
+          }
+          if (stored !== id) setIdentity((f) => ({ ...f, external_ref: stored }));
+          setLookup({ status: 'reason', id: stored, reasons: summary.reasons || [] });
+          return 'reason';
+        } catch (summaryErr) {
+          if (seq !== lookupSeq.current) return 'superseded';
+          setLookup({ status: 'error', id, message: summaryErr.message || 'The patient list could not be checked.' });
+          return 'error';
+        }
+      }
+      if (err.status === 404) {
+        setLookup({ status: 'missing', id });
+        return 'missing';
+      }
+      setLookup({ status: 'error', id, message: err.message || 'The patient list could not be checked.' });
+      return 'error';
+    }
+  };
+
+  const runLookup = (value, force) => {
+    const id = normaliseId(value);
+    if (!id) {
+      lookupSeq.current += 1;
+      setLookup(null);
+      return Promise.resolve('none');
+    }
+    if (!force && lookup?.id === id && lookup.status !== 'error') return Promise.resolve('none');   // blur after Enter
+    lookupSeq.current += 1;
+    const seq = lookupSeq.current;
+    setLookup({ status: 'loading', id });
+    const work = fetchLookup(id, seq);
+    inFlight.current = work;
+    work.finally(() => { if (inFlight.current === work) inFlight.current = null; });
+    return work;
+  };
 
   // Who pays (api/patient_insurer.py): only sent when the patient can be added.
   const [payer, setPayer] = useState({ insurer: '', member_id: '' });
@@ -92,8 +231,9 @@ function TypedPatient({ categoricals, canAdd }) {
     ? { insurer: payer.insurer, ...(payer.member_id.trim() ? { insurer_member_id: payer.member_id.trim() } : {}) }
     : {});
 
-  const record = () => ({ ...supplied(form), ...identityPayload(identity), ...payerPayload(),
-                          ...(canAdd && pharmacyId ? { pharmacy: pharmacyId } : {}) });
+  // A patient already on the list is not added, so who pays for them is not sent.
+  const record = () => ({ ...supplied(form), ...identityPayload(identity),
+                          ...(onList ? {} : { ...payerPayload(), ...(canAdd && pharmacyId ? { pharmacy: pharmacyId } : {}) }) });
 
   const calculate = async (e) => {
     e.preventDefault();
@@ -103,11 +243,22 @@ function TypedPatient({ categoricals, canAdd }) {
     setAdded(null);
     setAddError(null);
     try {
+      // Pressing Calculate leaves the reference box, which starts a lookup. Wait for it: a
+      // filled form (or a reason to give) is for the person to look at first, not to score.
+      let outcome = null;
+      while (inFlight.current) outcome = await inFlight.current;
+      if (outcome === 'found' || outcome === 'reason') return;
       const sent = record();
-      const res = await scoreManualRecords([sent]);
+      const res = await scoreManualRecords([sent], linked ? lookup.id : undefined);
       const row = res.rows[0];
       if (row.errors?.length) setError(row.errors.join('; '));
-      else setResult({ ...row, sent });
+      else {
+        const asFilled = linked && lookup.filled
+          && recordKey({ ...supplied(lookup.filled.form), ...identityPayload(lookup.filled.identity) })
+            === recordKey(sent);
+        setResult({ ...row, sent, onList,
+          linked: linked ? { id: lookup.id, basis: linked.basis, list: linked.list, changed: !asFilled } : null });
+      }
     } catch (err) {
       setError(err.message || 'The score could not be calculated.');
     } finally {
@@ -129,8 +280,10 @@ function TypedPatient({ categoricals, canAdd }) {
   };
 
   const reset = () => {
-    setForm(() => { const f = emptyForm(); delete f.discharge_date; return f; });
+    setForm(blankForm());
     setIdentity(emptyIdentity());
+    setLookup(null);
+    lookupSeq.current += 1;
     setPayer({ insurer: '', member_id: '' });
     setPharmacyId('');
     setResult(null);
@@ -141,11 +294,52 @@ function TypedPatient({ categoricals, canAdd }) {
 
   const missing = result ? missingForAdd(result.sent) : [];
 
+  let status = 'Type a patient id from your list (such as PT-12345678) to fill in their details.';
+  if (lookup?.status === 'loading') status = `Looking up ${lookup.id}...`;
+  else if (lookup?.status === 'found' && linked) {
+    status = (
+      <>
+        Filled from {lookup.id} on your patient list.
+        {linked.reason ? ` ${linked.reason}` : ''}
+        {linked.vitals === 'simulated' ? ' The discharge vitals are simulated demo values.' : ''}
+        {' '}
+        <button type="button" onClick={reset} className="underline text-ns-navy hover:text-blue-900">Clear form</button>
+      </>
+    );
+  } else if (lookup?.status === 'found') {
+    status = `Filled from ${lookup.id}. With a different reference this is scored as a new patient.`;
+  } else if (lookup?.status === 'missing') {
+    status = `${lookup.id} isn't a patient on your list, so it's kept as your reference only.`;
+  } else if (lookup?.status === 'reason') {
+    status = `${lookup.id} is on your list. Give a reason below to fill in their details.`;
+  } else if (lookup?.status === 'dismissed') {
+    status = `Not filled. ${lookup.id} is on your patient list, so it can be scored here but not added again.`;
+  } else if (lookup?.status === 'error') {
+    status = lookup.message;
+  }
+
+  // The reason prompt sits right under the reference box it is about (it is a form of its own, so it
+  // cannot be inside the Calculate form).
+  const below = lookup?.status === 'reason' ? (
+    <div className="mt-3 space-y-2 max-w-3xl">
+      <ClinicalGate compact patientId={lookup.id} reasons={lookup.reasons} submitLabel="Fill in their details"
+        onOpened={() => runLookup(lookup.id, true)} />
+      <button type="button" onClick={() => setLookup({ status: 'dismissed', id: lookup.id })}
+        className="text-sm underline text-ns-navy hover:text-blue-900">
+        Keep it as a reference only
+      </button>
+    </div>
+  ) : null;
+
+  const scoreGap = result?.linked && typeof result.linked.list?.risk_score === 'number'
+    ? Math.abs(Number(result.risk_score) - result.linked.list.risk_score) : null;
+
   return (
     <>
+      <IdentityFields identity={identity} set={setId}
+        reference={{ onLookup: runLookup, busy: lookup?.status === 'loading', status, below }} />
       <form onSubmit={calculate} className="space-y-5">
-        <IdentityFields identity={identity} set={setId} />
-        {canAdd && (
+        {canAdd && !onList && (
           <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
             <h3 className="mb-1 text-base font-semibold text-ns-navy">Insurance and pharmacy</h3>
             <p className="mb-3 text-xs text-gray-500">
@@ -162,8 +356,9 @@ function TypedPatient({ categoricals, canAdd }) {
 
         <div className="flex flex-wrap items-center justify-end gap-4">
           <span className="text-sm text-gray-600">
-            {filledFieldCount(form)} field{filledFieldCount(form) === 1 ? '' : 's'} supplied — the rest score as unknown.
-            Nothing is saved.
+            {linked?.basis === 'stored'
+              ? `Filled from ${lookup.id}. Fields this form doesn't show come from their stored record. Nothing is saved.`
+              : `${filledFieldCount(form)} field${filledFieldCount(form) === 1 ? '' : 's'} supplied — the rest score as unknown. Nothing is saved.`}
           </span>
           <button
             type="submit"
@@ -181,7 +376,11 @@ function TypedPatient({ categoricals, canAdd }) {
         <div className="space-y-5 animate-in slide-in-from-bottom-4 fade-in duration-500">
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
             <h2 className="text-base font-semibold text-ns-navy mb-1">Risk result</h2>
-            <p className="text-xs text-gray-600 mb-4">Calculated only. This patient is not on any list.</p>
+            <p className="text-xs text-gray-600 mb-4">
+              {result.linked
+                ? `Calculated only. Nothing is saved, and ${result.linked.id}'s score on the list is unchanged.`
+                : 'Calculated only. This patient is not on any list.'}
+            </p>
             <div className="flex items-center justify-center space-x-10 py-2">
               <div className="flex flex-col items-center">
                 <span className="text-sm text-gray-600 mb-1">Risk score</span>
@@ -193,6 +392,21 @@ function TypedPatient({ categoricals, canAdd }) {
                 <RiskBadge riskBand={result.risk_band} size="md" />
               </div>
             </div>
+            {scoreGap !== null && (
+              <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm text-gray-700">
+                <span>On the list at discharge: {result.linked.list.risk_score.toFixed(1)}%</span>
+                <RiskBadge riskBand={result.linked.list.risk_band} size="sm" />
+                <span>
+                  {scoreGap < 0.05
+                    ? 'Same as their score on the list.'
+                    : ['none', 'feed'].includes(result.linked.basis)
+                      ? "Their model inputs aren't held here, so this can differ from the list."
+                      : result.linked.changed
+                        ? 'Differs from the list because of the values changed above.'
+                        : 'Differs from their score on the list, which came from an earlier scoring.'}
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
@@ -206,6 +420,12 @@ function TypedPatient({ categoricals, canAdd }) {
           </div>
 
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            {result.onList ? (
+              <p className="text-sm text-gray-800">
+                <span className="font-medium">{result.onList} is already on your patient list, so they can&apos;t be added again.</span>
+                {' '}To save a new score, open them and use Re-evaluate or Update patient.
+              </p>
+            ) : (
             <div>
               <p className="font-medium text-gray-800">Add this patient to the patient list?</p>
               {!canAdd && <AddNote />}
@@ -226,12 +446,20 @@ function TypedPatient({ categoricals, canAdd }) {
                 </p>
               )}
             </div>
+            )}
             <div className="flex items-center space-x-3">
               <button type="button" onClick={reset}
                 className="px-4 py-2 text-sm font-medium border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors">
                 New patient
               </button>
-              {canAdd && (added ? (
+              {result.onList && (
+                <Link to={`/patients/${encodeURIComponent(result.onList)}`}
+                  className="group px-5 py-2 bg-ns-navy text-white rounded-lg text-sm font-semibold hover:bg-blue-900 transition-colors flex items-center space-x-2">
+                  <span>Open patient</span>
+                  <ArrowRight size={16} className="group-hover:translate-x-0.5 transition-transform" />
+                </Link>
+              )}
+              {!result.onList && canAdd && (added ? (
                 <Link to={`/patients/${encodeURIComponent(added.patient_id)}`}
                   className="group px-5 py-2 bg-ns-navy text-white rounded-lg text-sm font-semibold hover:bg-blue-900 transition-colors flex items-center space-x-2">
                   <span>Open patient</span>

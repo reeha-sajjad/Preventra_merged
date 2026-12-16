@@ -255,6 +255,80 @@ def overlay_manual(features: dict, manual: dict) -> dict:
     return out
 
 
+ENTERABLE = (ENTERABLE_CATEGORICAL + ENTERABLE_NUMERIC + ENTERABLE_FLAGS + CHARLSON_FLAGS
+             + ENTERABLE_LABS)
+
+# Decimals each number box of the Score a patient form takes: the `step` of its input in
+# frontend/src/components/shared/PatientFormFields.jsx (step 0.1 -> 1, 0.01 -> 2, 1 or none
+# -> 0). Stored inputs are full-precision floats, which a browser refuses in a box with a
+# coarser step, so the form is filled at this precision (form_precision) and a value typed
+# back at it counts as unchanged (overlay_form). Keep in step with that file. A number not
+# listed takes 0 decimals.
+FORM_DECIMALS = {
+    "los_days": 1, "ed_hours": 1, "weight_kg": 1,
+    "lab_sodium_last": 1, "lab_potassium_last": 1, "lab_creatinine_last": 2, "lab_hba1c_last": 1,
+    "lab_hemoglobin_last": 1, "lab_albumin_min": 1, "lab_wbc_max": 1,
+}
+
+
+def form_precision(key: str, value):
+    """A number at the precision its form box takes: a whole number for 0 decimals."""
+    decimals = FORM_DECIMALS.get(key, 0)
+    rounded = round(float(value), decimals)
+    return int(rounded) if decimals == 0 else rounded
+
+
+def at_form_precision(inputs: dict) -> dict:
+    """The manual fields (manual_from_features) with every number at its box's precision."""
+    numbers = set(ENTERABLE_NUMERIC) | set(ENTERABLE_LABS)
+    return {k: (form_precision(k, v) if k in numbers else v) for k, v in inputs.items()}
+
+
+def overlay_form(features: dict, typed: dict) -> dict:
+    """Stored inputs with a whole Score-a-patient form laid over them. The form stands for
+    every field it shows; fields it does not show keep their stored values. Only fields
+    whose value differs from the held one change: a held value left blank becomes unknown,
+    an unticked comorbidity becomes absent. A number equal to the held one at the precision
+    the form shows it (FORM_DECIMALS) is unchanged, so the stored exact value is kept.
+    charlson_score / prior_adm_flag are derived again only when what they derive from
+    changed, so an unchanged form gives back the stored inputs exactly (and the score the
+    list shows)."""
+    held = manual_from_features(features)
+    typed = {k: v for k, v in (typed or {}).items() if v is not None and v != ""}
+    changes = {}
+    for key in ENTERABLE:
+        if key in CHARLSON_FLAGS:
+            new = bool(typed.get(key))
+            if held.get(key) is None and not new:
+                continue                                  # unknown stays unknown
+            if new != held.get(key):
+                changes[key] = 1.0 if new else 0.0
+        elif key not in typed:
+            if key in held:
+                changes[key] = np.nan
+        elif key in ENTERABLE_CATEGORICAL:
+            if str(typed[key]) != held.get(key):
+                changes[key] = str(typed[key])
+        elif key in ENTERABLE_FLAGS:
+            if held.get(key) is None or int(typed[key]) != held[key]:
+                changes[key] = int(typed[key])
+        elif held.get(key) is None or float(typed[key]) != form_precision(key, held[key]):
+            changes[key] = float(typed[key])
+
+    out = {**features, **changes}
+    if any(c in changes for c in CHARLSON_FLAGS):
+        flags = [out.get(c) for c in CHARLSON_FLAGS]
+        if any(_known(f) and f for f in flags):
+            out["charlson_score"] = float(sum(CHARLSON_WEIGHTS[c] for c in CHARLSON_FLAGS
+                                              if _known(out.get(c)) and out.get(c)))
+        else:
+            out["charlson_score"] = 0.0 if any(_known(f) for f in flags) else np.nan
+    if "n_prior_adm" in changes:
+        npa = changes["n_prior_adm"]
+        out["prior_adm_flag"] = np.nan if not _known(npa) else (1.0 if npa > 0 else 0.0)
+    return out
+
+
 def manual_from_features(features: dict) -> dict:
     """The manual-entry fields held in a stored set of inputs, for pre-filling
     the edit form (comorbidities as yes / no, other flags as 1 / 0)."""
