@@ -117,7 +117,7 @@ to full screen.
 
 ## Scene 8 — Close (≈20 s)
 
-**On screen:** Back to the Overview, or the Analytics page showing model performance.
+**On screen:** Back to the Overview, or the Analytics page's Top Drivers table.
 
 **Narration:**
 From sign-in to the patient who needs a call today, Preventra turns discharge data into

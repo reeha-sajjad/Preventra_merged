@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Rocket, RefreshCw, Trash2, Eye, Loader2, Boxes, X, Code2 } from 'lucide-react';
 import { deployStudioModel, deleteStudioModel, getStudioModel } from '../../api';
 import { Card, CodeViewer, VerdictBadge } from './StudioParts';
-import { TARGET_LABELS, fmt } from './studioFormat';
+import { TARGET_LABELS, fmt, modelRef } from './studioFormat';
 import ModelReport from './ModelReport';
 
 /**
@@ -64,7 +64,7 @@ export default function ModelLibrary({ models, onChanged, onRetrain }) {
                           <div className="text-xs text-gray-500">
                             {m.algorithm ? String(m.algorithm).replace(/_/g, ' ') : ''}
                             {m.created_at && <> · {m.created_at}</>}{m.created_by && <> · {m.created_by}</>}
-                            {m.base_model_id && <> · retrained from {m.base_model_id}</>}
+                            {m.base_model_id && <> · retrained from {modelRef(m.base_model_id, list)}</>}
                             {m.data?.history && <> · uses patient history</>}
                             {m.data?.label_threshold != null && <> · yes when {m.data.label_column} ≥ {m.data.label_threshold}</>}
                           </div>
@@ -123,7 +123,7 @@ function ModelDetail({ model, onClose }) {
         <div>
           <h2 className="text-base font-semibold text-ns-navy">{model.name}</h2>
           <p className="text-sm text-gray-500">
-            {TARGET_LABELS[model.target]} · {model.model_id}
+            {TARGET_LABELS[model.target]}{!model.builtin && <> · {model.model_id}</>}
             {model.data?.label_column && <> · outcome <b>{model.data.label_column}</b></>}
             {model.data?.id_column && <> · patient id <b>{model.data.id_column}</b></>}
           </p>
@@ -138,7 +138,7 @@ function ModelDetail({ model, onClose }) {
           <p className="text-sm text-gray-700">{model.description}</p>
           {model.metrics?.auroc != null && (
             <p className="mt-2 text-sm text-gray-600">Reported AUROC {fmt(model.metrics.auroc)}, AUPRC{' '}
-              {fmt(model.metrics.auprc)}, Brier {fmt(model.metrics.brier)} on its own MIMIC-IV test set.</p>
+              {fmt(model.metrics.auprc)}, Brier {fmt(model.metrics.brier)} on its own held-out test set.</p>
           )}
         </Card>
       ) : (

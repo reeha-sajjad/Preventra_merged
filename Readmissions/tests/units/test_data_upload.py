@@ -137,6 +137,14 @@ def test_a_model_can_be_trained_on_what_was_stored(main, studio, flat):
     assert db  # the run itself is Model Studio's (test_model_studio.py)
 
 
+def test_the_dataset_patients_prefixes_cannot_start_an_import(main, world, flat):
+    admin = as_user(main, world, "admin@a.test")
+    draft = upload(admin, **{"diabetic_data.csv": flat}).json()
+    for prefix in ("PT", "pt", "MIMIC"):
+        r = confirm(admin, draft, patient_prefix=prefix)
+        assert r.status_code == 422 and "reserved" in " ".join(r.json()["detail"]), prefix
+
+
 def test_too_little_history_says_so(main, world):
     r = as_user(main, world, "admin@a.test").post("/api/ingest/train", json={})
     assert r.status_code == 422 and "Not enough to train on yet" in r.json()["detail"]

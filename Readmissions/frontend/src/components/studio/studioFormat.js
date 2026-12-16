@@ -10,6 +10,10 @@ export const TARGET_LABELS = {
 // were possible say 'gemini'; newer ones say 'ai'.
 export const isAi = (source) => source === 'ai' || source === 'gemini';
 
+// A model named for a screen: its own name, or "the built-in model" when it is not in the list.
+export const modelRef = (id, models = []) => models.find((m) => m.model_id === id)?.name
+  || (String(id || '').startsWith('builtin-') ? 'the built-in model' : id);
+
 export const fmt = (v, digits = 3) => (v == null || Number.isNaN(v) ? '—' : Number(v).toFixed(digits));
 export const pct = (v, digits = 1) => (v == null ? '—' : `${(Number(v) * 100).toFixed(digits)}%`);
 

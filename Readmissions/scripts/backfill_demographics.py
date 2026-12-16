@@ -41,6 +41,7 @@ load_dotenv(os.path.join(ROOT, ".env"))
 from pymongo import UpdateOne  # noqa: E402
 
 from api.db_utils import get_db_name, get_mongo_client  # noqa: E402
+from models import patient_ids  # noqa: E402
 
 MATRIX = os.path.join(ROOT, "data", "mimic", "model", "results", "phase1_matrix.parquet")
 # Age above 89 is recorded as 91 for de-identification, so the top of the
@@ -65,13 +66,8 @@ def main() -> int:
     matched = missing = 0
     updates = []
     for row in worklist.find({}, {"_id": 1, "patient_id": 1}):
-        pid = str(row["patient_id"])
-        if not pid.startswith("MIMIC-"):
-            missing += 1
-            continue
-        try:
-            subject = int(pid.split("-", 1)[1])
-        except ValueError:
+        subject = patient_ids.subject_of(row["patient_id"])
+        if subject is None:
             missing += 1
             continue
         if subject not in demo.index:

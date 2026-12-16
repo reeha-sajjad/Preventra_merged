@@ -103,6 +103,7 @@ from models.monitoring_rules import (CARRY, SCORE_CEIL,  # noqa: E402,F401
 from models.icd_groups import classify, monitoring_groups  # noqa: E402
 from models.monitoring_rules import GROUP_SIGNALS  # noqa: E402
 from models.discharge_baseline import derive_baseline  # noqa: E402
+from models import patient_ids  # noqa: E402
 
 _RESULTS = "data/mimic/model/results"
 DEFAULT_BUNDLE = f"{_RESULTS}/phase1_model.joblib"
@@ -437,7 +438,7 @@ def main():
     wl = pd.DataFrame(wl)
     if a.limit:
         wl = wl.head(a.limit)
-    wl["subject_id"] = wl.patient_id.str.replace("MIMIC-", "", regex=False).astype("int64")
+    wl["subject_id"] = wl.patient_id.map(patient_ids.subject_of).astype("int64")
     print(f"  cohort    : {len(wl):,} patients from patient_worklist")
 
     groups = [classify(r.get("primary_icd_code", ""), r.get("primary_diagnosis", ""),

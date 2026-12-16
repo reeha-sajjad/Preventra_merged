@@ -116,4 +116,13 @@ def test_most_common_insurance_wins(tmp_path, monkeypatch):
                   "insurance": ["Medicare", "Private", "Medicare", "UNKNOWN", "Medicaid"]}
                  ).to_parquet(path)
     monkeypatch.setattr(seed, "MATRIX", str(path))
-    assert seed.mimic_insurance() == {"MIMIC-7": "medicare", "MIMIC-9": "medicaid"}
+    assert seed.mimic_insurance() == {"PT-7": "medicare", "PT-9": "medicaid"}
+
+
+def test_a_patient_stored_under_the_old_id_still_gets_its_insurer(client, monkeypatch):
+    """The data may not have been renamed yet (scripts/rename_patient_ids.py): MIMIC-1 is PT-1."""
+    monkeypatch.setattr(seed, "mimic_insurance", lambda: {"PT-1": "medicare", "PT-2": "private"})
+    run()
+    assert owner(client, "MIMIC-1")["insurer_id"] == "medicare"
+    assert owner(client, "MIMIC-2")["insurer_id"] == "private"
+    assert owner(client, "MIMIC-4").get("insurer_id") is None

@@ -69,7 +69,7 @@ Scroll the first few rows slowly. Point at the columns rather than reading them 
 > **Say:** "This is a coordinator's morning queue. Highest risk at the top, and every row
 > already says *why* — they don't have to open anything to triage."
 
-**Top row:** `MIMIC-12892273` at 96.0%, worsening.
+**Top row:** `PT-12892273` at 96.0%, worsening.
 
 ---
 
@@ -136,24 +136,25 @@ Back to the worklist. Open the condition filter.
 
 ---
 
-### Act 6 — Close on the numbers · 2 min
+### Act 6 — Close on why, not just who · 2 min
 
-Go to Analytics. Do not read the whole table — land on two figures.
+Go to Analytics. Do not read the whole page — land on one table.
 
-**Do:** Analytics → Model Performance Benchmarks.
+**Do:** Analytics → one glance at Risk Distribution → down to **Top Drivers (High-Risk Cohort)**.
 
-| Metric | Value | Say it like this |
-|---|---|---|
-| AUC-ROC | 0.723 | "Show it one patient who came back and one who didn't — it ranks them correctly 72% of the time." |
-| Recall | 0.601 | "It catches six in ten of the patients who do come back." |
-| Precision | 0.342 | "One in three flagged actually returns — against a base rate of one in five." |
+The bar chart is the same split as Act 1 — 660 High, 582 Medium, 2,758 Low. Say it in one
+sentence and move on. Do not narrate the trend chart.
 
 Then the **Top Drivers** table: *Gap before this admission* appears in 82% of the high-risk
 cohort, *prior admissions* in 53%.
 
 > **Say:** "It isn't a black box. Across the whole high-risk group, the single most common
 > reason is that they were discharged and came straight back — which is exactly what a
-> clinician would tell you to look for."
+> clinician would tell you to look for. These are the reasons on each row of the worklist,
+> added up."
+
+⚠️ If they ask how accurate it is, **say the numbers — do not show them.** There is no screen
+for them in this walkthrough; the lines are under *If they ask* below.
 
 ---
 
@@ -170,9 +171,10 @@ cohort, *prior admissions* in 53%.
 
 | Question | Answer |
 |---|---|
-| Is this real patient data? | Yes — MIMIC-IV, the de-identified critical care database from Beth Israel Deaconess. Trained on 296,760 hospital stays from 148,669 patients. |
-| How accurate is it? | AUC-ROC 0.723, and the probabilities are calibrated — a score of 60% means roughly 60%. Patients were split so no one appears in both training and test. |
-| Where do the weekly numbers come from? | The weekly series is modelled. MIMIC-IV doesn't carry post-discharge observations at a weekly cadence — its outpatient table is opportunistic, a median of 22 days to a first reading. What you're seeing is the monitoring design and the exact API a real device or pharmacy feed would populate. |
+| Is this real patient data? | Yes — de-identified records of real hospital stays, from a research database. Trained on 296,760 hospital stays from 148,669 patients. |
+| How accurate is it? | AUC-ROC 0.723 — show it one patient who came back and one who didn't, and it ranks them correctly 72% of the time. The probabilities are calibrated — a score of 60% means roughly 60%. Patients were split so no one appears in both training and test. |
+| How many of the real readmissions does it catch? | Six in ten — recall 0.601. And one in three it flags actually returns — precision 0.342, against a base rate of one in five. |
+| Where do the weekly numbers come from? | The weekly series is modelled. The source dataset doesn't carry post-discharge observations at a weekly cadence — its outpatient table is opportunistic, a median of 22 days to a first reading. What you're seeing is the monitoring design and the exact API a real device or pharmacy feed would populate. |
 | Can we add our own patients? | Manual entry is turned off on this deployment. The intended path is a batch feed from the discharge system, not typing. |
 | Can you show it was right? | Not from this screen yet — the serving database holds predictions, not outcomes. The outcome exists in the training data (19.7% readmission rate) and can be joined in. Offer it as the next step. |
 | What does a coordinator actually do with it? | Open the queue, work top-down, use the driver line to decide the call. The trend view tells them who has changed since last week. |

@@ -3,9 +3,9 @@
 Get the demo hospital ready for a live demo in one command - and again before
 the next one.
 
-The demo patients (MIMIC) went home years ago, so on their own they never show
-what lives inside the 30 days after discharge: the weekly check-in, the
-"gone quiet" warning, the 30-day outcome. This moves a handful of them to
+The demo patients (records from a de-identified research dataset) went home years ago,
+so on their own they never show what lives inside the 30 days after discharge: the
+weekly check-in, the "gone quiet" warning, the 30-day outcome. This moves a handful of them to
 around today, and changes nothing else:
 
     checkin   a patient login's record, home 3 days, readings after discharge
@@ -65,6 +65,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from models import patient_ids  # noqa: E402
 
 STATE = "demo_prep"
 WEEKLY = "weekly_monitoring"
@@ -329,7 +330,7 @@ def _refresh(db, pids: list) -> None:
 # ------------------------------------------------------------ the more patients (--count)
 def _rank(pid, salt: str = "bulk") -> str:
     """A fixed shuffle: the same patients in the same order every run (never hash(), which varies)."""
-    return hashlib.sha256(f"{salt}:{pid}".encode()).hexdigest()
+    return hashlib.sha256(f"{salt}:{patient_ids.hash_key(pid)}".encode()).hexdigest()
 
 
 def _uniform(pid, salt: str) -> float:
@@ -373,7 +374,7 @@ def _draw_outcomes(past: list) -> int:
 
 
 def choose_bulk(db, hospital: str, count: int, taken, today) -> tuple:
-    """(plan, report): `count` more MIMIC patients of this hospital, spread over risk
+    """(plan, report): `count` more dataset patients (PT-...) of this hospital, spread over risk
     bands and conditions, the same ones every time. Half live (inside the 30 days, home
     1-30 days), half past day 30 (home 31-60) with a drawn outcome. Plan entries are
     dicts. A patient with a login, a caretaker, a care-team record or a reading of their
@@ -389,7 +390,7 @@ def choose_bulk(db, hospital: str, count: int, taken, today) -> tuple:
     for o in db["care_actions"].find({"hospital_id": hospital},
                                      {"patient_id": 1, "patient_account_id": 1, "caretaker_ids": 1}):
         pid = str(o["patient_id"])
-        if not pid.startswith("MIMIC-") or pid in taken:
+        if not patient_ids.is_dataset_id(pid) or pid in taken:
             continue
         if o.get("patient_account_id") or o.get("caretaker_ids"):
             linked += 1

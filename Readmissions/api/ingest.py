@@ -64,6 +64,9 @@ IDEMPOTENCY_HOURS = 24
 RATE_PER_MINUTE = 60
 JOB_SIZE = 200
 PREFIX_RE = re.compile(r"^[A-Z0-9]{2,10}$")
+# The built-in dataset patients' id prefixes (current and old; models/patient_ids.py): a hospital
+# using one would collide with them.
+RESERVED_PREFIXES = {"PT", "MIMIC"}
 
 router = APIRouter(prefix="/ingest/v1", tags=["ingest"])
 admin = APIRouter(prefix="/api/ingest", tags=["ingest admin"])
@@ -126,6 +129,10 @@ def create_client(db, hospital_id: str, patient_prefix: str, created_by: str) ->
     if not PREFIX_RE.match(prefix):
         raise HTTPException(status_code=422,
                             detail="patient_prefix must be 2 to 10 capital letters or digits")
+    # A hospital already using one keeps it (a new credential for it is fine).
+    if prefix in RESERVED_PREFIXES and prefix != hospital_prefix(db, hospital_id):
+        raise HTTPException(status_code=422,
+                            detail="That prefix is reserved for the built-in demo patients - choose another")
     client_id = f"ic_{secrets.token_hex(4)}"
     secret = secrets.token_urlsafe(32)
     db[CLIENTS].insert_one({"_id": client_id, "hospital_id": hospital_id, "patient_prefix": prefix,
@@ -808,6 +815,8 @@ def put_profile(payload: ProfileRequest, request: Request, hospital_id: Optional
         current = hospital_prefix(db, hospital)
         if not PREFIX_RE.match(prefix):
             problems.append("patient_prefix must be 2 to 10 capital letters or digits")
+        elif prefix in RESERVED_PREFIXES and prefix != current:
+            problems.append("patient_prefix: that prefix is reserved for the built-in demo patients - choose another")
         elif current and prefix != current and db[STAYS].count_documents({"hospital_id": hospital}, limit=1):
             problems.append(f"patient_prefix: patients from this hospital already have ids starting {current}; "
                             "changing it would give them second ids")

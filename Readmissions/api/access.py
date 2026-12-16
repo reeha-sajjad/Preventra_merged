@@ -125,6 +125,12 @@ ACTIONS = {
     # (api/discharge_plan.py): the doctor and case manager who plan their care.
     # Nurses and hospital admins tick but do not author.
     "customise_plan": ("superadmin", "doctor", "case_manager"),
+    # The serving model's measured performance (GET /api/model/metrics): AUC,
+    # precision, recall, the operating threshold and the base rate. Our own
+    # team's evidence about the model, not something a hospital role reads;
+    # everyone else gets the descriptive model card only (About page). Readmissions
+    # only - GLP-1 has no such endpoint, so there is no twin in its access.py.
+    "view_model_metrics": ("superadmin",),
 }
 
 # ------------------------------------------------ overview and clinical layer
@@ -224,6 +230,10 @@ def sees_costs(user: dict) -> bool:
 
 def sees_mood(user: dict) -> bool:
     return user["role"] in ACTIONS["view_mood"]
+
+
+def sees_model_metrics(user: dict) -> bool:
+    return user["role"] in ACTIONS["view_model_metrics"]
 
 
 def needs_reason(user: dict) -> bool:
@@ -425,7 +435,7 @@ def on_care_team(db, user: dict, patient_id) -> bool:
 
 
 def id_variants(ids) -> list:
-    """Each id in both stored forms. Patient ids are strings ("MIMIC-12345"),
+    """Each id in both stored forms. Patient ids are strings ("PT-12345"),
     but older data stored plain numbers, and a browser always sends strings."""
     out = []
     for pid in ids:

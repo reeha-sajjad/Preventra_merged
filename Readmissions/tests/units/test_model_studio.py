@@ -58,6 +58,14 @@ def _wait(job_id, user, statuses, timeout=240):
 
 
 # ------------------------------------------------------------------ the guard
+def test_the_built_in_model_and_medicine_sources_do_not_name_the_source_dataset():
+    builtin = ms._builtins()[ms.BUILTIN_MIMIC]
+    assert "MIMIC" not in builtin["name"] and "MIMIC" not in builtin["description"]
+    assert builtin["name"] == "Preventra Phase 1 discharge model"
+    from api import patient_medicines
+    assert "MIMIC" not in str(patient_medicines.SOURCES)
+
+
 def test_standard_pipeline_passes_the_guard():
     assert studio_guard.check_code(STANDARD_PIPELINE) == []
 

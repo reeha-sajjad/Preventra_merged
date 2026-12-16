@@ -30,11 +30,11 @@ const ENTITY_ROUTES = {
   doctor:    (v, t) => ({ to: worklist({ doctor: v }), title: `Show ${t}'s patients` }),
 };
 
-// Patient ids are stored as "MIMIC-12431768". An id the backend did not hand
+// Patient ids are stored as "PT-12431768". An id the backend did not hand
 // over (one from an earlier turn, say) still links: with the prefix it is
 // unambiguous; as eight bare digits - which counts and dates never are - it
 // becomes a worklist search, which matches the id in either stored form.
-const PATIENT_ID = /(?<![\w-])(MIMIC-)?(\d{8})(?![\w-])/g;
+const PATIENT_ID = /(?<![\w-])(PT-)?(\d{8})(?![\w-])/g;
 
 const BAND_TO = (word) => {
   const band = word[0].toUpperCase() + word.slice(1).toLowerCase();
@@ -79,7 +79,7 @@ export function buildMatchers({ entities = [], groups = [], patientOnly = false 
     if (!clinical && (e.kind === 'condition' || e.kind === 'diagnosis')) continue;
     const re = new RegExp(`(?<![\\w-])${escapeRe(text)}(?![\\w-])`, 'gi');
     matchers.push({ re, priority: 2, kind: e.kind, link: () => route(String(e.value), text) });
-    // The answer often drops the prefix: "12431768" for MIMIC-12431768.
+    // The answer often drops the prefix: "12431768" for PT-12431768.
     const bare = e.kind === 'patient' && /^[A-Za-z]+-(\d+)$/.exec(text);
     if (bare) {
       matchers.push({ re: new RegExp(`(?<![\\w-])${bare[1]}(?![\\w-])`, 'g'), priority: 2,

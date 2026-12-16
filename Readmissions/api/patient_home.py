@@ -90,7 +90,7 @@ def carer_status_of(band: Optional[str], name: str) -> dict:
 
 def short_name(full: Optional[str]) -> str:
     """How the page names the patient to their carer: a first name, or the whole
-    label when there is no real name ("Patient MIMIC-123")."""
+    label when there is no real name ("Patient PT-123")."""
     text = (full or "").strip()
     parts = text.split()
     if len(parts) >= 2 and parts[0].lower() not in ("patient", "demo"):

@@ -7,7 +7,7 @@ touched: the uploaded patients on the worklist, their scores, weekly records,
 care-team and alert records, their patients' own check-ins, discharge plans and
 recorded outcomes, the stored discharges and check-ins, the upload
 history, and - unless kept - the hospital's Model Studio models and its saved
-file reading. The demo patients (MIMIC-...), the hospital itself, its staff
+file reading. The demo patients (PT-...), the hospital itself, its staff
 accounts and the access log are left alone: the access log is the record of
 who looked at what, and is not wiped with the data it describes.
 

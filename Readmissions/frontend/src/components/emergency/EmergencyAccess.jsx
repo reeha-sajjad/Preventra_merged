@@ -85,7 +85,7 @@ export function EmergencyAccessDialog({ onClose }) {
             <div className="mt-1.5 flex gap-2">
               <input id="ea-number" value={number} autoFocus
                 onChange={(e) => { setNumber(e.target.value); setFound(null); setError(null); }}
-                placeholder="Exactly as on the chart, e.g. MIMIC-1042"
+                placeholder="Exactly as on the chart, e.g. PT-1042"
                 className="min-w-0 flex-1 rounded-md border border-gray-300 px-3 py-2 font-mono text-sm focus:border-ns-navy focus:outline-none focus:ring-1 focus:ring-ns-navy" />
               <button type="submit" disabled={busy || !number.trim()}
                 className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40">

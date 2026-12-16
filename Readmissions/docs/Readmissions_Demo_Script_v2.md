@@ -125,9 +125,7 @@ screen, ask **What are the most common conditions among high-risk patients?**, a
 camera, cut the dead air — do not speed-ramp the cursor.
 
 ### 8 · 3:56–4:21 · Close — 58 words
-**On screen:** Back to the Overview, or the Analytics page showing model performance.
-**Capture:** If you use the Analytics page, the metrics on it are legible and on the record —
-make sure they are numbers you are willing to publish.
+**On screen:** Back to the Overview, or the Analytics page's Top Drivers table.
 
 ---
 
@@ -142,7 +140,7 @@ make sure they are numbers you are willing to publish.
 | A weekly score is a calibrated probability | "directional, not a calibrated expected value" |
 
 The discharge-score claim ("sixty percent means roughly six in ten") **is** supportable —
-calibration slope 1.010 on MIMIC. It is scoped to discharge on purpose. Do not let a rewrite
+calibration slope 1.010 on the held-out test set. It is scoped to discharge on purpose. Do not let a rewrite
 move it.
 
 Scene 8's "The clinical decision stays where it belongs — with the care team" is the

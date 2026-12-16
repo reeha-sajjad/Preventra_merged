@@ -219,9 +219,12 @@ def confirm_draft(draft_id: str, body: ConfirmIn, request: Request, hospital_id:
     prefix = ingest.hospital_prefix(db, hospital)
     if not prefix:
         prefix = (body.patient_prefix or "").strip().upper()
-        if not ingest.PREFIX_RE.match(prefix):
+        if not ingest.PREFIX_RE.match(prefix) or prefix in ingest.RESERVED_PREFIXES:
+            reserved = " That prefix is reserved for the built-in demo patients." \
+                if prefix in ingest.RESERVED_PREFIXES else ""
             raise HTTPException(status_code=422, detail=["Choose a patient id prefix: 2 to 10 capital letters or "
-                                                         "digits, the start of every patient id (CGH-P1931)"])
+                                                         "digits, the start of every patient id (CGH-P1931)."
+                                                         + reserved])
     frames = _frames(draft)
     problems = _validate(body, draft, frames)
     if problems:
