@@ -5,10 +5,11 @@
 #   ./start_local_demo.sh stop     stop everything
 #   ./start_local_demo.sh status   is each part up?
 #
-# Starts four things, all on this computer:
+# Starts five things, all on this computer:
 #   Readmissions API  :8001   the sign-in service (it issues the login for both apps)
 #   GLP-1 API         :8000
 #   GLP-1 app         :5173
+#   Readmissions app  :5174
 #   Portal            :5175   the sign-in page - open http://localhost:5175
 #
 # It uses the SAME database as the live app (the MONGODB_URI and
@@ -20,8 +21,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LOGS="$ROOT/.local-demo"
 mkdir -p "$LOGS"
-PORTS=(8001 8000 5173 5175)
-NAMES=("Readmissions API (sign-in)" "GLP-1 API" "GLP-1 app" "Portal")
+PORTS=(8001 8000 5173 5174 5175)
+NAMES=("Readmissions API (sign-in)" "GLP-1 API" "GLP-1 app" "Readmissions app" "Portal")
 
 pid_on() { lsof -ti tcp:"$1" -sTCP:LISTEN 2>/dev/null | head -1; }
 
@@ -110,6 +111,16 @@ echo "Starting..."
   VITE_API_URL=http://localhost:8000 VITE_AUTH_URL=http://localhost:8001 \
   VITE_PORTAL_URL=http://localhost:5175 VITE_READMISSIONS_URL=http://localhost:5174 \
   nohup npx vite --port 5173 --strictPort > "$LOGS/glp1-app.log" 2>&1 & )
+
+# 3b. Readmissions app, pointed at the local Readmissions API, GLP-1 app and Portal
+if [ ! -d "$ROOT/Readmissions/frontend/node_modules" ]; then
+  echo "Installing the Readmissions app (first time only)..."
+  npm --prefix "$ROOT/Readmissions/frontend" install --silent
+fi
+( cd "$ROOT/Readmissions/frontend" && \
+  VITE_API_BASE_URL=http://localhost:8001 VITE_USE_MOCK=false \
+  VITE_GLP1_URL=http://localhost:5173 VITE_PORTAL_URL=http://localhost:5175 \
+  nohup npx vite --port 5174 --strictPort > "$LOGS/readmissions-app.log" 2>&1 & )
 
 # 4. Portal (its committed config.js already points at localhost)
 ( cd "$ROOT" && nohup npx --yes serve Portal -l 5175 > "$LOGS/portal.log" 2>&1 & )

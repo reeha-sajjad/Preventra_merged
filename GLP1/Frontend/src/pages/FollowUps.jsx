@@ -17,6 +17,20 @@ import { ago } from '../components/followups/format';
  * row has one main button, and everything else - notes, the activity trail -
  * opens under the row. Shows what booking needs and nothing of the clinical layer.
  */
+/** Where a request stands, as its case manager reads it: an open request on
+ *  their own patient is theirs already - nobody else sees it - so it reads
+ *  "New", not "Waiting for a case manager". */
+function OpenPill({ f, isCaseManager }) {
+  if (f.status !== 'open' || !isCaseManager) return <StatusPill f={f} />;
+  const [bg, fg, text] = f.my_patient
+    ? ['#EBF4FF', '#1B4F8A', 'New · not called yet']
+    : ['#FFF7ED', '#B45309', 'Unassigned · any case manager can take it'];
+  return (
+    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold"
+          style={{ background: bg, color: fg }}>{text}</span>
+  );
+}
+
 export default function FollowUps() {
   const navigate = useNavigate();
   const { isCaseManager, isManager } = useRole();
@@ -90,7 +104,9 @@ export default function FollowUps() {
     const link = 'hover:underline disabled:opacity-50';
     return (
       <div className="flex flex-col items-end gap-1.5">
-        {f.status === 'open' && isCaseManager ? (
+        {/* Only a request several case managers can see (a patient with no case
+            manager yet) needs claiming; one on your own patient is already yours. */}
+        {f.status === 'open' && isCaseManager && !f.my_patient ? (
           <button type="button" disabled={busy === f.id} onClick={() => take(f)} className={primary}
             style={{ background: 'var(--color-primary)' }}>I&rsquo;ll take it</button>
         ) : f.status === 'open' && !isCaseManager ? (
@@ -109,10 +125,12 @@ export default function FollowUps() {
             <PhoneCall size={12} /> Record a call
           </button>
         )}
-        {f.status === 'in_progress' && (
+        {(f.status === 'in_progress' || (f.status === 'open' && isCaseManager && f.my_patient)) && (
           <div className="flex gap-3 text-[11px] font-semibold">
             <button type="button" onClick={() => setHandFor(f)} className={link} style={{ color: 'var(--color-primary)' }}>Hand over</button>
-            <button type="button" disabled={busy === f.id} onClick={() => putBack(f)} className={`${link} text-gray-500`}>Put back</button>
+            {f.status === 'in_progress' && (
+              <button type="button" disabled={busy === f.id} onClick={() => putBack(f)} className={`${link} text-gray-500`}>Put back</button>
+            )}
           </div>
         )}
       </div>
@@ -133,7 +151,8 @@ export default function FollowUps() {
             </h2>
             <p className="text-xs text-gray-500 mt-0.5 max-w-xl">
               Take a request, call the patient and record the call. Not reached? Try again on another day, at a different
-              time of day &mdash; after tries on 3 days it can be closed as &ldquo;Couldn&rsquo;t reach&rdquo;.
+              time of day &mdash; after attempts on 3 days it can be closed as &ldquo;Unable to reach&rdquo;.
+              Requests on your own patients are already yours; &ldquo;I&rsquo;ll take it&rdquo; is only for patients with no case manager yet.
             </p>
           </div>
           {isManager && (
@@ -148,7 +167,7 @@ export default function FollowUps() {
             ? box('due', PhoneCall, 'Call today', counts.calls_due ?? 0, 'your tries due now', '#C62828')
             : box('overdue', AlertTriangle, 'Overdue', counts.overdue ?? 0, 'open more than 7 days', '#B45309')}
           {box('active', ListTodo, 'To do', toDo,
-               `${counts.open ?? 0} waiting · ${counts.in_progress ?? 0} in progress`, '#1B4F8A')}
+               `${counts.open ?? 0} not started · ${counts.in_progress ?? 0} in progress`, '#1B4F8A')}
           {box('done', CheckCircle2, 'Completed', counts.done, 'closed requests', '#2E7D32')}
         </div>
       </div>
@@ -226,7 +245,7 @@ export default function FollowUps() {
                         {f.note && <div className="text-xs text-gray-500 mt-1 truncate">{f.note}</div>}
                       </td>
                       <td>
-                        <StatusPill f={f} />
+                        <OpenPill f={f} isCaseManager={isCaseManager} />
                         <TriesProgress f={f} />
                         {tab === 'done' && <div className="text-[11px] text-gray-500 mt-0.5">{f.done_by?.name} · {ago(f.done_at)}</div>}
                       </td>

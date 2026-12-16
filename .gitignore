@@ -16,3 +16,6 @@ DEPLOYMENT.md
 # Office/LibreOffice lock files
 .~lock.*#
 ~$*
+
+# Local demo logs (start_local_demo.sh) - they can hold patient numbers and logins; never commit
+.local-demo/

@@ -795,7 +795,10 @@ async def hand_over(user: dict, scope: Optional[list], followup_id: str, to_user
         raise HTTPException(status_code=409, detail="This request is already done")
     if doc["status"] == "in_progress":
         _may_reassign(user, doc)
-    elif user["role"] == "case_manager":
+    elif user["role"] == "case_manager" and (await case_managers_of([doc["patient_idx"]])).get(
+            int(doc["patient_idx"])) != user["id"]:
+        # A new request on their own patient is theirs to pass on; one on an
+        # unowned patient is taken first.
         raise HTTPException(status_code=409, detail="Take the request first, or let a colleague take it")
     target = next((h for h in await handlers(user) if h["id"] == to_user_id), None)
     if target is None or doc.get("hospital_id") != hospital_of(user):

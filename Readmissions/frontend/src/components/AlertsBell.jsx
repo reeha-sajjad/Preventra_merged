@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getAlerts, acknowledgeAlert, getRisingRisk, markRiskSeen, getFollowUpBell, markInsurerAlertsSeen, markCaretakerSeen, FOLLOWUPS_CHANGED } from '../api';
 import { readClaims } from '../api/auth';
-import { Bell, Check, CheckCheck, Loader2, Pill, CalendarCheck, Receipt, Siren, PackageX } from 'lucide-react';
+import { Bell, Check, CheckCheck, Loader2, Pill, CalendarCheck, Receipt, Siren, PackageX, PhoneCall, ArrowRightLeft } from 'lucide-react';
 import { can, WATCH_ROLES, FOLLOWUP_HANDLE_ROLES, PHARMACY_ROLES, INSURER_ROLES } from '../roles';
 import { RisingRiskRow } from './shared/RisingRiskList';
 
@@ -199,6 +199,8 @@ export default function AlertsBell() {
                     {item.kind === 'report_done'
                       ? <CalendarCheck size={16} className="mt-0.5 text-green-700 shrink-0" />
                       : item.kind === 'insurer_flag' ? <Receipt size={16} className="mt-0.5 text-ns-navy shrink-0" />
+                      : item.kind === 'followup_due' ? <PhoneCall size={16} className="mt-0.5 text-risk-high shrink-0" />
+                      : item.kind === 'followup_handed' ? <ArrowRightLeft size={16} className="mt-0.5 text-ns-navy shrink-0" />
                       : item.kind === 'turned_high' ? <Siren size={16} className="mt-0.5 text-risk-high shrink-0" />
                       : item.kind === 'refill_problem' ? <PackageX size={16} className="mt-0.5 text-red-700 shrink-0" />
                       : item.kind === 'booked' ? <CalendarCheck size={16} className="mt-0.5 text-green-700 shrink-0" />
@@ -214,6 +216,8 @@ export default function AlertsBell() {
                           : isPatient && item.kind === 'booked' ? apptLine(item.appointment)
                           : item.kind === 'report_done'
                           ? `${item.problem_label ? `${item.problem_label} · ` : ''}done: ${item.outcome_label}`
+                          : item.kind === 'followup_due' ? `Call again today · tried ${item.try_days} of ${item.tries_needed} days`
+                          : item.kind === 'followup_handed' ? `Handed to you by ${item.by}`
                           : item.kind === 'insurer_flag' ? `${item.hospital}: ${item.kind_label} · from ${item.by}`
                           : item.kind === 'refill_problem' ? `Pharmacy: ${item.label}`
                           : item.kind === 'dose_due' ? "Today's medicines not logged yet"

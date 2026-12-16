@@ -2900,6 +2900,49 @@ def finish_followup(followup_id: str, body: FollowUpDone, request: Request):
                               body.outcome, body.note, body.appointment)
 
 
+class FollowUpTry(BaseModel):
+    result: str                      # followups.TRY_RESULTS
+    note: Optional[str] = None
+
+
+class FollowUpHandOver(BaseModel):
+    to: str                          # a case manager's account id
+
+
+class FollowUpMove(BaseModel):
+    from_id: str
+    to_id: str
+    mode: str                        # cover | permanent
+
+
+@app.get("/api/followups/handlers")
+def followup_handlers(request: Request):
+    """The hospital's active case managers - who a request can go to."""
+    return {"handlers": followups.handlers(db, request.state.user)}
+
+
+@app.post("/api/followups/move")
+def move_case_manager_work(body: FollowUpMove, request: Request):
+    """Hospital admin: move one case manager's work to another, as cover or for good."""
+    return followups.move_work(db, request.state.user, body.from_id, body.to_id, body.mode)
+
+
+@app.post("/api/followups/{followup_id}/try")
+def log_followup_try(followup_id: str, body: FollowUpTry, request: Request):
+    """An attempt to reach the patient that didn't."""
+    return followups.log_try(db, request.state.user, _scope(request), followup_id, body.result, body.note)
+
+
+@app.post("/api/followups/{followup_id}/hand-over")
+def hand_over_followup(followup_id: str, body: FollowUpHandOver, request: Request):
+    return followups.hand_over(db, request.state.user, _scope(request), followup_id, body.to)
+
+
+@app.post("/api/followups/{followup_id}/release")
+def release_followup(followup_id: str, request: Request):
+    return followups.release(db, request.state.user, _scope(request), followup_id)
+
+
 # ---------------------------------------------------------------------------
 # Pharmacies - their patients and refill-problem reports (api/pharmacy.py; GLP-1's twin)
 # ---------------------------------------------------------------------------

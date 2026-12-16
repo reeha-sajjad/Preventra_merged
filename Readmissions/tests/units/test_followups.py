@@ -80,7 +80,7 @@ def test_take_then_done_then_ask_again(main, world):
     assert cm.post(f"/api/followups/{fid}/take").json()["status"] == "in_progress"
     assert cm.post(f"/api/followups/{fid}/take").status_code == 409     # already taken
     done = cm.post(f"/api/followups/{fid}/done", json={"outcome": "booked", "note": "Tue 10:30"}).json()
-    assert done["status"] == "done" and done["outcome_label"] == "Booked"
+    assert done["status"] == "done" and done["outcome_label"] == "Appointment booked"
 
     seen = as_user(main, world, "doc.a@a.test").get(f"/api/patients/{A1}/followup").json()
     assert seen["active"] is None and seen["recent"]["outcome"] == "booked" and seen["can_request"]
