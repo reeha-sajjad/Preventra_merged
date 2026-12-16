@@ -24,6 +24,7 @@ from pymongo.errors import AutoReconnect, ServerSelectionTimeoutError
 from api import doctor_service
 from api.db_utils import get_db_name, get_latest_batch_date, get_mongo_client
 from api import auth as shared_auth
+from api import activity_log
 from api import user_admin
 from api import access
 from api import access_log
@@ -208,7 +209,16 @@ def auth_hospitals():
 
 @app.post("/auth/login")
 def auth_login(body: LoginRequest):
-    return shared_auth.login(db, body.email, body.password)
+    # Every sign-in, and every failed one, goes in the audit trail (api/activity_log.py).
+    account = shared_auth.users(db).find_one({"email": shared_auth.normalise_email(body.email or "")},
+                                             {"role": 1, "hospital_id": 1})
+    try:
+        result = shared_auth.login(db, body.email, body.password)
+    except HTTPException:
+        activity_log.sign_in(db, body.email, False, account)
+        raise
+    activity_log.sign_in(db, body.email, True, account)
+    return result
 
 
 @app.get("/auth/me")
@@ -353,6 +363,44 @@ def admin_import_users(body: ImportUsersRequest, actor: dict = Depends(require_m
                                    body.pharmacy_id)
 
 
+# The audit trail - everything staff do in both apps (api/activity_log.py).
+@app.get("/auth/admin/audit-trail")
+def admin_audit_trail(person: Optional[str] = None, category: Optional[str] = None,
+                      app_name: Optional[str] = Query(None, alias="app"),
+                      days: int = Query(7, ge=1, le=365), hospital_id: Optional[str] = None,
+                      limit: int = Query(300, ge=1, le=activity_log.MAX_EVENTS),
+                      actor: dict = Depends(require_manager)):
+    """The newest events, what to review, and who to filter by. A hospital admin
+    sees their own hospital; the superadmin every hospital, or one."""
+    return activity_log.trail(db, actor, person=person, category=category, app=app_name, days=days,
+                              hospital_id=hospital_id, limit=limit)
+
+
+class AuditReview(BaseModel):
+    flag_id: str
+    outcome: str                    # ok | follow_up
+    note: Optional[str] = None
+
+
+@app.post("/auth/admin/audit-trail/review")
+def admin_audit_review(body: AuditReview, actor: dict = Depends(require_manager)):
+    return activity_log.review(db, actor, body.flag_id, body.outcome, body.note)
+
+
+@app.get("/auth/admin/audit-trail/download")
+def admin_audit_download(person: Optional[str] = None, category: Optional[str] = None,
+                         app_name: Optional[str] = Query(None, alias="app"),
+                         days: int = Query(7, ge=1, le=365), hospital_id: Optional[str] = None,
+                         actor: dict = Depends(require_manager)):
+    """The trail as filtered, as a CSV - for an investigation or an auditor. The
+    download itself goes in the trail."""
+    from fastapi.responses import Response
+    text = activity_log.as_csv(db, actor, person=person, category=category, app=app_name, days=days,
+                               hospital_id=hospital_id)
+    return Response(content=text, media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="audit-trail.csv"'})
+
+
 @app.get("/auth/admin/access-log")
 def admin_access_log(hospital_id: Optional[str] = None,
                      app_name: Optional[str] = Query(None, alias="app"),
@@ -445,6 +493,49 @@ db = _mongo_client[get_db_name()]
 # rather than wherever the product collections are set up.
 shared_auth.ensure_indexes(db)
 access_log.ensure_indexes(db)
+activity_log.ensure_indexes(db)
+
+
+@app.middleware("http")
+async def record_activity(request: Request, call_next):
+    """Put what staff do in the audit trail (api/activity_log.py ROUTES): read
+    who they are from their sign-in token, after the request has worked."""
+    response = await call_next(request)
+    if not activity_log.describe(request.method, request.url.path):
+        return response
+    # The account the request was checked against (require_user); for the
+    # /auth/admin pages, which check it themselves, the verified sign-in token.
+    user = getattr(request.state, "user", None)
+    if user:
+        who = {"id": str(user["_id"]), "email": user.get("email", ""), "role": user.get("role", ""),
+               "hospital_id": user.get("hospital_id"), "acting_hospital_id": user.get("acting_hospital_id")}
+    else:
+        header = request.headers.get("authorization") or ""
+        try:
+            claims = shared_auth.decode_token(header[7:]) if header.lower().startswith("bearer ") else None
+            account = (shared_auth.users(db).find_one({"_id": shared_auth.ObjectId(claims["sub"])},
+                                                      {"email": 1, "role": 1, "hospital_id": 1})
+                       if claims and claims.get("sub") else None)
+        except Exception:                                   # noqa: BLE001 - not signed in: nothing to record
+            account = None
+        who = ({"id": str(account["_id"]), "email": account.get("email", ""), "role": account.get("role", ""),
+                "hospital_id": account.get("hospital_id")} if account else None)
+        if who and who["role"] == "superadmin":
+            who["acting_hospital_id"] = request.headers.get("x-hospital-id")
+    activity_log.from_request(db, who, request.method, request.url.path, response.status_code)
+    return response
+
+
+class DownloadRecord(BaseModel):
+    what: str
+    count: int
+
+
+@app.post("/api/activity/download")
+def record_download(body: DownloadRecord, request: Request):
+    """The page made a download of patients (the file is built in the browser):
+    it goes in the audit trail, and a big one is flagged for review."""
+    return activity_log.download(db, request.state.user, "readmissions", body.what[:80], body.count)
 
 # The ingest API (api/ingest.py) reads the database through a getter, so it
 # always uses this module's db - the same handle as every other route.
@@ -2967,6 +3058,49 @@ def take_followup(followup_id: str, request: Request):
 def finish_followup(followup_id: str, body: FollowUpDone, request: Request):
     return followups.complete(db, request.state.user, _scope(request), followup_id,
                               body.outcome, body.note, body.appointment)
+
+
+class FollowUpTry(BaseModel):
+    result: str                      # followups.TRY_RESULTS
+    note: Optional[str] = None
+
+
+class FollowUpHandOver(BaseModel):
+    to: str                          # a case manager's account id
+
+
+class FollowUpMove(BaseModel):
+    from_id: str
+    to_id: str
+    mode: str                        # cover | permanent
+
+
+@app.get("/api/followups/handlers")
+def followup_handlers(request: Request):
+    """The hospital's active case managers - who a request can go to."""
+    return {"handlers": followups.handlers(db, request.state.user)}
+
+
+@app.post("/api/followups/move")
+def move_case_manager_work(body: FollowUpMove, request: Request):
+    """Hospital admin: move one case manager's work to another, as cover or for good."""
+    return followups.move_work(db, request.state.user, body.from_id, body.to_id, body.mode)
+
+
+@app.post("/api/followups/{followup_id}/try")
+def log_followup_try(followup_id: str, body: FollowUpTry, request: Request):
+    """An attempt to reach the patient that didn't."""
+    return followups.log_try(db, request.state.user, _scope(request), followup_id, body.result, body.note)
+
+
+@app.post("/api/followups/{followup_id}/hand-over")
+def hand_over_followup(followup_id: str, body: FollowUpHandOver, request: Request):
+    return followups.hand_over(db, request.state.user, _scope(request), followup_id, body.to)
+
+
+@app.post("/api/followups/{followup_id}/release")
+def release_followup(followup_id: str, request: Request):
+    return followups.release(db, request.state.user, _scope(request), followup_id)
 
 
 # ---------------------------------------------------------------------------

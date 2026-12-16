@@ -134,7 +134,7 @@ def test_a_report_becomes_a_request_for_the_case_managers(main, world):
     cm = as_user(main, world, "cm@a.test")
     assert cm.post(f"/api/followups/{doc['_id']}/done", json={"outcome": "booked", "note": "Seen Friday"}).status_code == 200
     row = next(p for p in rx(main, world).get("/api/pharmacy/home").json()["patients"] if p["id"] == A2)
-    assert row["open_followup"] is None and row["last_done"]["outcome_label"] == "Booked"
+    assert row["open_followup"] is None and row["last_done"]["outcome_label"] == "Appointment booked"
     assert "Seen Friday" not in str(row)
 
 
@@ -191,7 +191,7 @@ def test_the_pharmacy_hears_when_its_report_is_done(main, world):
                                                   json={"outcome": "booked", "note": "New pickup Thursday"})
     assert done.status_code == 200
     [item] = bell(main, world, "rx@bay.test")
-    assert item["kind"] == "report_done" and item["outcome_label"] == "Booked"
+    assert item["kind"] == "report_done" and item["outcome_label"] == "Appointment booked"
     assert item["problem_label"] == "Missed a refill pickup" and "Thursday" not in str(item)
     assert as_user(main, world, "cm@a.test").post("/api/pharmacy/seen").status_code == 403
     assert rx(main, world).post("/api/pharmacy/seen").json()["seen"] == 1

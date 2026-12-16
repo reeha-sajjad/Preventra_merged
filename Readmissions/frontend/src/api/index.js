@@ -157,6 +157,15 @@ const RealAPI = {
     apiFetch(`/api/followups/${fid}/take`, { method: 'POST' }).then(followUpsChanged),
   finishFollowUp: (fid, body) =>
     apiFetch(`/api/followups/${fid}/done`, json(body)).then(followUpsChanged),
+  // An attempt that didn't reach the patient; handing a request to a colleague;
+  // putting it back; and the admin moving one case manager's work to another.
+  // A download built in the browser goes in the audit trail (api/activity_log.py).
+  recordDownload: (what, count) => apiFetch('/api/activity/download', json({ what, count })),
+  logFollowUpTry: (fid, body) => apiFetch(`/api/followups/${fid}/try`, json(body)).then(followUpsChanged),
+  handOverFollowUp: (fid, to) => apiFetch(`/api/followups/${fid}/hand-over`, json({ to })).then(followUpsChanged),
+  releaseFollowUp: (fid) => apiFetch(`/api/followups/${fid}/release`, { method: 'POST' }).then(followUpsChanged),
+  getFollowUpHandlers: () => apiFetch('/api/followups/handlers'),
+  moveCaseManagerWork: (body) => apiFetch('/api/followups/move', json(body)).then(followUpsChanged),
   // Pharmacies (api/pharmacy.py): their patients, and refill-problem reports.
   getPharmacyHome: () => apiFetch('/api/pharmacy/home'),
   // A patient's own home page (api/patient_home.py), and asking a case manager.
@@ -581,6 +590,12 @@ export const requestFollowUp     = realOnly(RealAPI.requestFollowUp);
 export const addFollowUpNote     = realOnly(RealAPI.addFollowUpNote);
 export const takeFollowUp        = realOnly(RealAPI.takeFollowUp);
 export const finishFollowUp      = realOnly(RealAPI.finishFollowUp);
+export const logFollowUpTry      = realOnly(RealAPI.logFollowUpTry);
+export const recordDownload      = realOnly(RealAPI.recordDownload);
+export const handOverFollowUp    = realOnly(RealAPI.handOverFollowUp);
+export const releaseFollowUp     = realOnly(RealAPI.releaseFollowUp);
+export const getFollowUpHandlers = realOnly(RealAPI.getFollowUpHandlers);
+export const moveCaseManagerWork = realOnly(RealAPI.moveCaseManagerWork);
 export const getPharmacyHome     = realOnly(RealAPI.getPharmacyHome);
 export const getMyHome           = realOnly(RealAPI.getMyHome);
 export const getMyPeople         = realOnly(RealAPI.getMyPeople);

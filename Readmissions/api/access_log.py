@@ -82,6 +82,12 @@ def record(db, user: dict, app: str, patient_id, hospital_id: Optional[str],
              "patient_id": str(patient_id), "hospital_id": hospital_id,
              "reason": reason, "reason_label": label, "session": session,
              "at": datetime.now(timezone.utc)}
+    if user["role"] == "case_manager":
+        # For the audit trail's review: a patient who belongs to another case
+        # manager (api/activity_log.py flags many of these in one day).
+        owner = (db["care_actions"].find_one({"patient_id": {"$in": access.id_variants([str(patient_id)])}},
+                                             {"assigned_case_manager_id": 1}) or {}).get("assigned_case_manager_id")
+        entry["others_patient"] = bool(owner) and str(owner) != str(user["_id"])
     collection(db).insert_one(dict(entry))
     return entry
 

@@ -142,7 +142,8 @@ def test_acting_on_alerts_and_follow_ups(main, world, clock):
     assert alerts["median_hours_to_acknowledge"] == 3.0 and alerts["median_hours_to_answer"] == 6.0
     f = page["followups"]
     assert (f["requested"], f["done"], f["overdue"]) == (3, 2, 1)
-    assert {o["key"]: o["count"] for o in f["outcomes"]} == {"booked": 1, "unreachable": 1, "not_needed": 0}
+    assert {o["key"]: o["count"] for o in f["outcomes"]} == {"booked": 1, "resolved": 0, "referred": 0,
+                                                            "declined": 0, "unreachable": 1, "not_needed": 0}
     assert f["median_days_to_done"] == 1.5
 
 

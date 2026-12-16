@@ -51,7 +51,7 @@ def test_the_patient_never_sees_the_care_teams_notes(main, world):
     assert me(main, world).post(f"/api/followups/{fid}/note", json={"text": "hi"}).status_code == 403
     assert cm.post(f"/api/followups/{fid}/done", json={"outcome": "booked", "note": "Thu 10am clinic"}).status_code == 200
     recent = me(main, world).get("/api/my-home").json()["followup"]["recent"]
-    assert recent["outcome_label"] == "Booked" and "Thu 10am" not in str(recent)
+    assert recent["outcome_label"] == "Appointment booked" and "Thu 10am" not in str(recent)
 
 
 def test_asking_needs_a_reason_and_is_for_patients(main, world):

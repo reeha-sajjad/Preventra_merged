@@ -4,7 +4,7 @@ import { CalendarClock, Loader2, Send, MessageSquarePlus, ArrowRight, Bell } fro
 import { addFollowUpNote, getPatientFollowUp, requestFollowUp, takeFollowUp } from '../../api';
 import { readClaims } from '../../api/auth';
 import { can, FOLLOWUP_HANDLE_ROLES, FOLLOWUP_REQUEST_ROLES } from '../../roles';
-import { DoneDialog, StatusPill, UrgencyPill, appointmentText } from './shared';
+import { DoneDialog, StatusPill, TriesProgress, UrgencyPill, appointmentText } from './shared';
 import { ago } from './format';
 
 /**
@@ -91,6 +91,7 @@ export default function FollowUpCard({ patientId }) {
           <div className="flex flex-wrap items-center gap-2">
             <UrgencyPill urgency={active.urgency} />
             <StatusPill f={active} />
+            <TriesProgress f={active} />
             {active.reason_label && (
               <span className="rounded bg-ns-navy/10 px-1.5 py-0.5 text-[11px] font-semibold text-ns-navy">{active.reason_label}</span>
             )}
@@ -141,7 +142,7 @@ export default function FollowUpCard({ patientId }) {
               )}
               <button type="button" disabled={busy} onClick={() => setDoneFor(active)}
                 className="rounded-md border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50">
-                Mark done
+                Record outcome
               </button>
             </div>
           )}
