@@ -40,7 +40,8 @@ Five things in here will produce wrong answers if you do not know about them.
 ### `patient_id` is not one type
 
 **HIGH** — In `patient_worklist` and `risk_registry` the field is an `int` on some documents and
-a `MIMIC-`-prefixed `str` on others, because two intakes wrote to the same collection. A query
+a `PT-`-prefixed `str` on others (`MIMIC-` before `scripts/rename_patient_ids.py` runs), because
+two intakes wrote to the same collection. A query
 for `{"patient_id": 85299696}` and one for `{"patient_id": "85299696"}` return different
 documents, and `$lookup` between collections silently drops the mismatched side. Normalise to
 string before joining.
@@ -106,7 +107,7 @@ The table the dashboard renders. One document per patient, carrying the discharg
 | `monitoring_status` | str | 98.84% | `stable` (2,984), `deteriorating` (750), `improving` (170), `action_required` (96) | Derived trend label driving the worklist sort: `action_required`, `deteriorating`, `stable` or `improving`. |
 | `n_diagnoses_coded` | int | 98.84% | 0 to 39; 40 distinct; most common `8` (270), `7` (259), `4` (244) | How many diagnoses were coded for the stay. |
 | `n_prior_adm` | int | 98.84% | 0 to 94; 34 distinct; most common `0` (2,132), `1` (791), `2` (389) | Count of the patient's earlier admissions in the dataset. 0 on a first appearance. |
-| `patient_id` | str / int | all | 196,758 to 113,626,674; 80+ distinct | Dashboard patient identifier. Prefixed `MIMIC-` and derived from the MIMIC `subject_id` for the current cohort; a bare integer on earlier manual-entry records. |
+| `patient_id` | str / int | all | 196,758 to 113,626,674; 80+ distinct | Dashboard patient identifier. Prefixed `PT-` (`MIMIC-` before `scripts/rename_patient_ids.py` runs) and derived from the MIMIC `subject_id` for the current cohort; a bare integer on earlier manual-entry records. |
 | `primary_diagnosis` | str | 98.84% | 80+ distinct | Long-form text of the principal discharge diagnosis. |
 | `primary_driver_label` | str | 98.84% | 80+ distinct | Copy of `driver_1`, denormalised so the worklist can sort and filter on it. |
 | `primary_icd_code` | str | 98.84% | 80+ distinct | ICD code for the principal diagnosis, without punctuation. Mixed ICD-9 and ICD-10 — the cohort spans the transition. |
@@ -153,7 +154,7 @@ Every hospital stay that has been scored, which is why it is larger than the wor
 | `model_version` | str | all | `mimic-hgb-calibrated-v1` (7,902), `readmission-dt-balanced-importa…` (43) | Identifier of the model that produced the score. Compare only within one version. |
 | `n_diagnoses_coded` | int | 99.46% | 0 to 39; 40 distinct; most common `8` (515), `7` (491), `9` (466) | How many diagnoses were coded for the stay. |
 | `n_prior_adm` | int | 99.46% | 0 to 94; 62 distinct; most common `0` (3,424), `1` (1,550), `2` (833) | Count of the patient's earlier admissions in the dataset. 0 on a first appearance. |
-| `patient_id` | str / int | all | 196,758 to 114,314,355; 80+ distinct | Dashboard patient identifier. Prefixed `MIMIC-` and derived from the MIMIC `subject_id` for the current cohort; a bare integer on earlier manual-entry records. |
+| `patient_id` | str / int | all | 196,758 to 114,314,355; 80+ distinct | Dashboard patient identifier. Prefixed `PT-` (`MIMIC-` before `scripts/rename_patient_ids.py` runs) and derived from the MIMIC `subject_id` for the current cohort; a bare integer on earlier manual-entry records. |
 | `primary_diagnosis` | str | 99.46% | 80+ distinct | Long-form text of the principal discharge diagnosis. |
 | `primary_icd_code` | str | 99.46% | 80+ distinct | ICD code for the principal diagnosis, without punctuation. Mixed ICD-9 and ICD-10 — the cohort spans the transition. |
 | `risk_band` | str | all | `Low` (4,617), `Medium` (2,689), `High` (639) | `Low` below 20, `Medium` 20 to under 40, `High` 40 and above. Fixed product bands, not quantiles. |
@@ -208,7 +209,7 @@ Within `monitoring`, seven signals are collected for everyone and the rest only 
 | `monitoring.wound_status` | str | 8.6% | `clean` (1,315), `red` (236), `discharge` (131), `opening` (38) | Surgical wound appearance. *Surgical and injury.* |
 | `note` | str / null | 0.01% | `None` (1), `more breathless on stairs` (1) | Free-text note from a patient-logged week. |
 | `observed` | bool | all | `True` (18,079), `False` (1,923) | Whether observations exist for the week. False means the week was not reported. |
-| `patient_id` | str | all | 80+ distinct | Dashboard patient identifier. Prefixed `MIMIC-` and derived from the MIMIC `subject_id` for the current cohort; a bare integer on earlier manual-entry records. |
+| `patient_id` | str | all | 80+ distinct | Dashboard patient identifier. Prefixed `PT-` (`MIMIC-` before `scripts/rename_patient_ids.py` runs) and derived from the MIMIC `subject_id` for the current cohort; a bare integer on earlier manual-entry records. |
 | `reported_fields` | list | 0.01% | 6 to 7 items | Which fields the patient actually supplied on a self-logged week. |
 | `risk_band` | str | all | `Low` (14,049), `Medium` (4,071), `High` (1,882) | `Low` below 20, `Medium` 20 to under 40, `High` 40 and above. Fixed product bands, not quantiles. |
 | `risk_score` | float | all | 0 to 96; 80+ distinct | Readmission risk, 0 to 100. |
@@ -267,7 +268,7 @@ An alert raised when the early-warning forecast crosses a severity threshold, wi
 | `patient.gender` | str | all | `M` (447), `F` (370) | Recorded sex. |
 | `patient.group_label` | str | all | 11 distinct; most common `General recovery` (154), `Heart failure` (125), `Sepsis or serious infection` (112) | Human-readable group name. |
 | `patient.primary_diagnosis` | str | all | 80+ distinct | Principal discharge diagnosis. |
-| `patient_id` | str | all | 80+ distinct | Dashboard patient identifier. Prefixed `MIMIC-` and derived from the MIMIC `subject_id` for the current cohort; a bare integer on earlier manual-entry records. |
+| `patient_id` | str | all | 80+ distinct | Dashboard patient identifier. Prefixed `PT-` (`MIMIC-` before `scripts/rename_patient_ids.py` runs) and derived from the MIMIC `subject_id` for the current cohort; a bare integer on earlier manual-entry records. |
 | `response` | null / dict | all | `None` | The doctor's response. Null until they reply. |
 | `response.action_labels` | list | 0.12% | 3 to 3 items | Human-readable labels for those codes. |
 | `response.actions` | list | 0.12% | 3 to 3 items | Recommended action codes chosen from the fixed list. |
@@ -298,7 +299,7 @@ The doctor-facing delivery record for each alert, one-to-one with `clinical_aler
 | `doctor_id` | str | all | `DR-dr-amir-haddad-a2c294` (486), `DR-dr-sarah-whitfield-0a8a9c` (165), `DR-dr-priya-raman-e0d761` (88), `DR-dr-elena-kova-0db722` (78) | Identifier of the clinician, derived from their name at registration. |
 | `kind` | str | all | `new_alert` | What happened. `new_alert` is the only kind currently written. |
 | `notification_id` | str | all | 80+ distinct | Notification identifier. |
-| `patient_id` | str | all | 80+ distinct | Dashboard patient identifier. Prefixed `MIMIC-` and derived from the MIMIC `subject_id` for the current cohort; a bare integer on earlier manual-entry records. |
+| `patient_id` | str | all | 80+ distinct | Dashboard patient identifier. Prefixed `PT-` (`MIMIC-` before `scripts/rename_patient_ids.py` runs) and derived from the MIMIC `subject_id` for the current cohort; a bare integer on earlier manual-entry records. |
 | `read` | bool | all | `False` (816), `True` (1) | Whether the doctor has opened it. |
 | `severity` | str | all | `critical` (559), `high` (258) | Forecast severity that justified the alert. |
 
@@ -332,7 +333,7 @@ Free-text care-coordination notes, appended as items in a `notes` array rather t
 | `assigned_at` | str / null | all | `2026-07-29 23:53:54` (1), `None` (1) | When they were assigned. |
 | `coordinator_name` | str / null | all | `Jane Doe` (1), `None` (1) | Care coordinator assigned to the patient, or null if unassigned. |
 | `notes` | list | all | 1 to 1 items; item keys: `alert_id`, `author`, `created_at`, `source`, `text`, `urgency` | Appended notes. Each carries its text, author, source, urgency and the alert it came from, if any. |
-| `patient_id` | str | all | `85299696` (1), `MIMIC-10057218` (1) | Dashboard patient identifier. Prefixed `MIMIC-` and derived from the MIMIC `subject_id` for the current cohort; a bare integer on earlier manual-entry records. |
+| `patient_id` | str | all | `85299696` (1), `MIMIC-10057218` (1) | Dashboard patient identifier. Prefixed `PT-` (`MIMIC-` before `scripts/rename_patient_ids.py` runs) and derived from the MIMIC `subject_id` for the current cohort; a bare integer on earlier manual-entry records. |
 
 ## executive_summary
 

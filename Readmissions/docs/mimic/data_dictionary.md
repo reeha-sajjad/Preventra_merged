@@ -320,7 +320,7 @@ The post-discharge series behind the dashboard's risk trend. **20,002 documents 
 
 | Field | Type | Present on | Range / values | Meaning |
 |---|---|---|---|---|
-| `patient_id` | str | all rows | 4,000 distinct | Dashboard patient identifier, matching patient_worklist. Prefixed MIMIC- and derived from subject_id. |
+| `patient_id` | str | all rows | 4,000 distinct | Dashboard patient identifier, matching patient_worklist. Prefixed PT- (MIMIC- before scripts/rename_patient_ids.py runs) and derived from subject_id. |
 | `week_number` | int | all rows | 0 to 4 for 20,000 rows; 2 logged rows reach 5 and 6. Median 2 | **Week 0 is the discharge baseline** and carries no monitoring sub-document; weeks 1 to 4 are the post-discharge series, and that is every row but two. A patient logging their own week can extend their series past week 4, which is the only reason any row reads 5 or 6. |
 | `days_after_discharge` | int | all rows | 0 to 42, median 14 | Days since discharge, 0 at week 0 then 7 per week. |
 | `model_version` | str | all rows | mimic-hgb-calibrated-v1 | Identifier of the model that produced the week 0 baseline. |

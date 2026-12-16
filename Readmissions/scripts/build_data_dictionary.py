@@ -411,7 +411,7 @@ TABLE_NOTES = {
 # models/monitoring_rules.py, which is what `source` and `trajectory` record.
 
 WEEKLY_DESC = {
- "patient_id": "Dashboard patient identifier, matching patient_worklist. Prefixed MIMIC- and derived from subject_id.",
+ "patient_id": "Dashboard patient identifier, matching patient_worklist. Prefixed PT- (MIMIC- before scripts/rename_patient_ids.py runs) and derived from subject_id.",
  "week_number": ("<strong>Week 0 is the discharge baseline</strong> and carries no monitoring "
                  "sub-document; weeks 1 to 4 are the post-discharge series, and that is every row "
                  "but two. A patient logging their own week can extend their series past week 4, "
