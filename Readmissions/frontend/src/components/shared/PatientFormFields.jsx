@@ -50,9 +50,9 @@ export const CATEGORICAL_FIELDS = [
 ];
 
 // The `step` of each number box below (and of the vitals in IdentityFields) sets how many
-// decimals the Score a patient page is filled with from a stored patient: FORM_DECIMALS in
-// api/mimic_scoring.py. A stored value with more decimals than the step is refused by the
-// browser on submit, so change a step here and that map together.
+// decimals the Score a patient and Update Patient pages are filled with from a stored patient:
+// FORM_DECIMALS in api/mimic_scoring.py. A stored value with more decimals than the step is
+// refused by the browser on submit, so change a step here and that map together.
 export const STAY_FIELDS = [
   { key: 'anchor_age',       label: 'Patient age',                   hint: 'years',  min: 0, max: 120 },
   { key: 'los_days',         label: 'Length of stay',                hint: 'days',   min: 0, step: 0.1 },

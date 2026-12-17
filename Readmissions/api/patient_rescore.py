@@ -326,14 +326,18 @@ def run(db, user: dict, pid, target: str, commit: bool = False) -> dict:
 # ------------------------------------------------------------ hand edits
 def edit_inputs(db, pid) -> dict:
     """The inputs the Update Patient form is filled with, and whether they can
-    be edited by hand."""
+    be edited by hand. Numbers come at the precision of their form boxes (a browser
+    refuses a longer one on submit); a number sent back as shown keeps the exact
+    held value (overlay_manual, held_where_unchanged)."""
     ctx = _context(db, pid)
     if ctx["source"] == "ingest":
         return {"inputs": {}, "editable": False, "reason": FEED}
     if ctx["inputs_doc"] and not (ctx["row"].get("inputs_source") == "typed" and ctx["row"].get("raw_inputs")):
-        return {"inputs": mimic_scoring.manual_from_features(ctx["inputs_doc"].get("features") or {}),
+        return {"inputs": mimic_scoring.at_form_precision(
+                    mimic_scoring.manual_from_features(ctx["inputs_doc"].get("features") or {})),
                 "editable": True, "reason": None}
-    return {"inputs": dict(ctx["row"].get("raw_inputs") or {}), "editable": True, "reason": None}
+    return {"inputs": mimic_scoring.at_form_precision(dict(ctx["row"].get("raw_inputs") or {})),
+            "editable": True, "reason": None}
 
 
 def _edited(ctx: dict, manual: dict) -> dict:
@@ -343,7 +347,8 @@ def _edited(ctx: dict, manual: dict) -> dict:
     if ctx["inputs_doc"] and not (ctx["row"].get("inputs_source") == "typed" and ctx["row"].get("raw_inputs")):
         return mimic_scoring.score_features(
             mimic_scoring.overlay_manual(ctx["inputs_doc"].get("features") or {}, manual))
-    return mimic_scoring.score_manual_entry({k: v for k, v in manual.items() if k != "discharge_date"})
+    typed = mimic_scoring.held_where_unchanged(manual, ctx["row"].get("raw_inputs") or {})
+    return mimic_scoring.score_manual_entry({k: v for k, v in typed.items() if k != "discharge_date"})
 
 
 def preview_edit(db, user: dict, pid, manual: dict) -> dict:
@@ -374,7 +379,8 @@ def commit_edit(db, user: dict, pid, manual: dict) -> dict:
         inputs = "stored_features"
     else:
         extra = {"inputs_source": "typed"} if ctx["source"] == "mimic" else {}
-        db["patient_worklist"].update_one({"_id": row["_id"]}, {"$set": {"raw_inputs": manual, **extra}})
+        typed = mimic_scoring.held_where_unchanged(manual, row.get("raw_inputs") or {})
+        db["patient_worklist"].update_one({"_id": row["_id"]}, {"$set": {"raw_inputs": typed, **extra}})
         inputs = "typed"
     alert = _commit_builtin(db, ctx, scored)
     _log(db, ctx, user, "edit", old,

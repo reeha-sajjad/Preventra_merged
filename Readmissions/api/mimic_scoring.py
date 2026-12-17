@@ -232,37 +232,55 @@ def _known(value) -> bool:
     return value is not None and not (not isinstance(value, str) and pd.isna(value))
 
 
+def _same_as_held(key: str, value, held) -> bool:
+    """Whether a filled field is the stored value as the form showed it."""
+    if not _known(held):
+        return False
+    if key in CHARLSON_FLAGS:
+        return bool(value) == bool(held)
+    if key in FORM_NUMBERS:
+        return same_at_form_precision(key, value, held)
+    return value == held                                  # categories as text, 0 / 1 flags
+
+
 def overlay_manual(features: dict, manual: dict) -> dict:
-    """Stored inputs with the values a person edited laid over them. Only the
-    fields they filled in change; charlson_score and prior_adm_flag are
-    derived again, never taken from the form."""
+    """Stored inputs with the values a person edited laid over them (Update Patient). Only
+    the fields they filled in change; a blank field keeps its stored value. A value equal to
+    the stored one as the form shows it (FORM_DECIMALS) is left as shown, so the stored exact
+    value stays. charlson_score and prior_adm_flag are never taken from the form: they are
+    derived again only when what they derive from changed, so an unchanged form gives back the
+    stored inputs exactly (same values, same types)."""
     st = _load()
-    out = dict(features)
+    out, changed = dict(features), set()
     for key, value in (manual or {}).items():
-        if key in st["features"] and key not in ("charlson_score", "prior_adm_flag") \
-                and value is not None and value != "":
-            out[key] = (1.0 if value else 0.0) if key in CHARLSON_FLAGS else value
-    if any(c in (manual or {}) for c in CHARLSON_FLAGS):
+        if key not in st["features"] or key in ("charlson_score", "prior_adm_flag") \
+                or value is None or value == "":
+            continue
+        if _same_as_held(key, value, features.get(key)):
+            continue                                      # as shown: the exact stored value stays
+        out[key] = (1.0 if value else 0.0) if key in CHARLSON_FLAGS else value
+        changed.add(key)
+    if changed & set(CHARLSON_FLAGS):
         flags = [out.get(c) for c in CHARLSON_FLAGS]
         if any(_known(f) and f for f in flags):
             out["charlson_score"] = float(sum(CHARLSON_WEIGHTS[c] for c in CHARLSON_FLAGS
                                               if _known(out.get(c)) and out.get(c)))
         else:
             out["charlson_score"] = 0.0 if any(_known(f) for f in flags) else np.nan
-    npa = (manual or {}).get("n_prior_adm")
-    if npa not in (None, ""):
-        out["prior_adm_flag"] = 1.0 if float(npa) > 0 else 0.0
+    if "n_prior_adm" in changed:
+        out["prior_adm_flag"] = 1.0 if float(out["n_prior_adm"]) > 0 else 0.0
     return out
 
 
 ENTERABLE = (ENTERABLE_CATEGORICAL + ENTERABLE_NUMERIC + ENTERABLE_FLAGS + CHARLSON_FLAGS
              + ENTERABLE_LABS)
 
-# Decimals each number box of the Score a patient form takes: the `step` of its input in
-# frontend/src/components/shared/PatientFormFields.jsx (step 0.1 -> 1, 0.01 -> 2, 1 or none
-# -> 0). Stored inputs are full-precision floats, which a browser refuses in a box with a
-# coarser step, so the form is filled at this precision (form_precision) and a value typed
-# back at it counts as unchanged (overlay_form). Keep in step with that file. A number not
+# Decimals each number box of the Score a patient and Update Patient forms takes: the `step`
+# of its input in frontend/src/components/shared/PatientFormFields.jsx (step 0.1 -> 1,
+# 0.01 -> 2, 1 or none -> 0). Stored inputs are full-precision floats, which a browser
+# refuses in a box with a coarser step, so the form is filled at this precision
+# (form_precision) and a value typed back at it counts as unchanged (overlay_form,
+# overlay_manual). Keep in step with that file. A number not
 # listed takes 0 decimals.
 FORM_DECIMALS = {
     "los_days": 1, "ed_hours": 1, "weight_kg": 1,
@@ -278,10 +296,42 @@ def form_precision(key: str, value):
     return int(rounded) if decimals == 0 else rounded
 
 
+# The number boxes of the forms (each rounded to FORM_DECIMALS).
+FORM_NUMBERS = frozenset(ENTERABLE_NUMERIC + ENTERABLE_LABS)
+
+
+def _is_number(value) -> bool:
+    """A finite int or float: not a bool, not text, not NaN."""
+    return (isinstance(value, (int, float, np.integer, np.floating))
+            and not isinstance(value, (bool, np.bool_)) and bool(np.isfinite(value)))
+
+
 def at_form_precision(inputs: dict) -> dict:
-    """The manual fields (manual_from_features) with every number at its box's precision."""
-    numbers = set(ENTERABLE_NUMERIC) | set(ENTERABLE_LABS)
-    return {k: (form_precision(k, v) if k in numbers else v) for k, v in inputs.items()}
+    """The manual fields (manual_from_features), or a typed dict as held, with every number
+    at its box's precision. Dates, blanks, flags and other keys are left as they are."""
+    return {k: (form_precision(k, v) if k in FORM_NUMBERS and _is_number(v) else v)
+            for k, v in inputs.items()}
+
+
+def same_at_form_precision(key: str, typed, held) -> bool:
+    """Whether a number from a form equals the held one as the form showed it (form_precision):
+    a value left as shown. The one test behind overlay_form (Score a patient) and
+    overlay_manual / held_where_unchanged (Update Patient). False when the held value is not
+    a number, or the typed one cannot be read as one."""
+    if not _is_number(held):
+        return False
+    try:
+        return float(typed) == form_precision(key, held)
+    except (TypeError, ValueError):
+        return False
+
+
+def held_where_unchanged(typed: dict, held: dict) -> dict:
+    """A typed form with every number left as shown put back to the exact held value;
+    everything else as typed. Update Patient for a patient scored from typed inputs."""
+    held = held or {}
+    return {k: (held[k] if k in FORM_NUMBERS and same_at_form_precision(k, v, held.get(k)) else v)
+            for k, v in (typed or {}).items()}
 
 
 def overlay_form(features: dict, typed: dict) -> dict:
@@ -312,7 +362,7 @@ def overlay_form(features: dict, typed: dict) -> dict:
         elif key in ENTERABLE_FLAGS:
             if held.get(key) is None or int(typed[key]) != held[key]:
                 changes[key] = int(typed[key])
-        elif held.get(key) is None or float(typed[key]) != form_precision(key, held[key]):
+        elif held.get(key) is None or not same_at_form_precision(key, typed[key], held[key]):
             changes[key] = float(typed[key])
 
     out = {**features, **changes}

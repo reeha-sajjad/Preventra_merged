@@ -2803,7 +2803,8 @@ def rescore_patient(patient_id: str, body: RescoreRequest, request: Request):
 @app.get("/api/patients/{patient_id}/edit")
 def get_patient_for_edit(patient_id: str, request: Request):
     """Return a patient's stored inputs (prefilled with defaults for any missing
-    field) plus their current risk_score/band, for the Update Patient form."""
+    field, numbers at the precision of their form boxes) plus their current
+    risk_score/band, for the Update Patient form."""
     _require_detail(request, patient_id)
     batch_date = get_latest_batch_date(db, "patient_worklist")
     if not batch_date:
