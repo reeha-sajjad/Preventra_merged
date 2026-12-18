@@ -51,6 +51,8 @@ export default function FollowUps() {
   const [handFor, setHandFor] = useState(null);
   const [callFor, setCallFor] = useState(null);               // row whose "Record a call" choice is open
   const [moving, setMoving] = useState(false);
+  // Completed: tick "Only mine" to see just the requests you closed yourself.
+  const [onlyMine, setOnlyMine] = useState(false);
   const [shown, setShown] = useState(() => new Set());        // rows with their details open
   const toggle = (id) => setShown((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
@@ -77,7 +79,8 @@ export default function FollowUps() {
   const putBack = act(releaseFollowUp);
 
   const items = (data?.items ?? [])
-    .filter((i) => (view === 'due' ? i.call_due && i.mine : view === 'overdue' ? i.overdue : true));
+    .filter((i) => (view === 'due' ? i.call_due && i.mine : view === 'overdue' ? i.overdue
+      : view === 'done' && isCaseManager && onlyMine ? i.closed_by_me : true));
   const toDo = (counts.open ?? 0) + (counts.in_progress ?? 0);
   const open = (pid) => navigate(`/patients/${encodeURIComponent(pid)}`);
 
@@ -172,6 +175,12 @@ export default function FollowUps() {
         <div className="border-b border-gray-100 px-4 py-2.5 text-sm font-semibold text-gray-700">
           {{ due: 'Call today', active: 'To do', overdue: 'Overdue', done: 'Completed' }[view]}
           {data && <span className="ml-1.5 font-normal text-gray-400">{items.length}</span>}
+          {view === 'done' && isCaseManager && (
+            <label className="float-right inline-flex cursor-pointer select-none items-center gap-2 text-xs font-medium text-gray-600">
+              <input type="checkbox" checked={onlyMine} onChange={(e) => setOnlyMine(e.target.checked)} className="accent-ns-navy" />
+              Only mine
+            </label>
+          )}
         </div>
         {error && <p className="m-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
         {!data && !error && <div className="m-4 h-32 animate-pulse rounded-lg bg-gray-100" />}

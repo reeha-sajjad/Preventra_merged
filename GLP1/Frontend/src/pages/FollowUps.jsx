@@ -46,6 +46,8 @@ export default function FollowUps() {
   const [tryFor, setTryFor] = useState(null);
   const [callFor, setCallFor] = useState(null);             // row whose "Record a call" choice is open
   const [moving, setMoving] = useState(false);
+  // Completed: tick "Only mine" to see just the requests you closed yourself.
+  const [onlyMine, setOnlyMine] = useState(false);
   const [shown, setShown] = useState(() => new Set());       // rows with their details open
   const toggle = (id) => setShown((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
@@ -76,7 +78,8 @@ export default function FollowUps() {
 
   const all = data?.items ?? [];
   const items = all
-    .filter((i) => view === 'due' ? i.call_due && i.mine : view === 'overdue' ? i.overdue : true);
+    .filter((i) => view === 'due' ? i.call_due && i.mine : view === 'overdue' ? i.overdue
+      : view === 'done' && isCaseManager && onlyMine ? i.closed_by_me : true);
 
   const box = (key, Icon, label, value, sub, color) => {
     const on = view === key;
@@ -178,6 +181,12 @@ export default function FollowUps() {
             {{ due: 'Call today', active: 'To do', overdue: 'Overdue', done: 'Completed' }[view]}
             {data && <span className="ml-1.5 text-gray-400 font-normal">{items.length}</span>}
           </span>
+          {view === 'done' && isCaseManager && (
+            <label className="ml-auto inline-flex items-center gap-2 text-xs font-medium text-gray-600 cursor-pointer select-none">
+              <input type="checkbox" checked={onlyMine} onChange={(e) => setOnlyMine(e.target.checked)} className="accent-blue-700" />
+              Only mine
+            </label>
+          )}
         </div>
 
         {error && <p className="m-4 rounded-md px-3 py-2 text-sm" style={{ background: '#FFEBEE', color: '#C62828' }}>{error}</p>}

@@ -962,6 +962,8 @@ def listing(db, user: dict, status: str = "active") -> dict:
         item["doctors"] = [team["doctor"]["name"]] if team.get("doctor") else []
         item["nurses"] = [n["name"] for n in team.get("nurses", [])]
         item["mine"] = (d.get("taken_by") or {}).get("id") == me
+        # Completed: the ones this person closed ("Only ones I closed").
+        item["closed_by_me"] = (d.get("done_by") or {}).get("id") == me
         # The patient's own case manager (the lead), so the row says whose patient it is.
         case_manager = team.get("case_manager") or {}
         item["case_manager"] = case_manager.get("name")
