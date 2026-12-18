@@ -860,6 +860,8 @@ async def listing(user: dict, status: str = "active") -> dict:
         item["doctors"] = [p["name"] for p in team.get("doctors", [])]
         item["nurses"] = [p["name"] for p in team.get("nurses", [])]
         item["mine"] = (d.get("taken_by") or {}).get("id") == user["id"]
+        # Completed: the ones this person closed ("Only ones I closed").
+        item["closed_by_me"] = (d.get("done_by") or {}).get("id") == user["id"]
         # The patient's main case manager, so the team sees whose patient it is.
         item["case_manager"] = team.get("case_manager")
         item["my_patient"] = (team.get("case_manager") or {}).get("id") == user["id"]
