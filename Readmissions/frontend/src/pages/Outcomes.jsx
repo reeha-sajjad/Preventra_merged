@@ -2,9 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Target, AlertCircle, BellRing, Timer, CalendarClock, PhoneOff, ClipboardCheck, HeartHandshake, Users,
-  MessageSquareText, Flag, Info, Brain,
+  MessageSquareText, Flag, Info, Brain, ShieldCheck, Wallet,
 } from 'lucide-react';
 import { getOutcomes } from '../api';
+import SourceNote from '../components/shared/SourceNote';
 
 /**
  * Outcomes (api/outcomes.py): did the care team act on what Preventra told
@@ -20,6 +21,11 @@ const pct = (n, d) => (d ? `${Math.round((100 * n) / d)}%` : '—');
 const rate = (r) => (r === null || r === undefined ? '—' : `${r}%`);
 const plural = (n, word) => `${(n ?? 0).toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 const shown = (n) => (n === null || n === undefined ? 'fewer than 11' : n.toLocaleString());
+// "N of them were simulated by the demo setup script", for a source note.
+const sim = (n, what) => (n ? ` ${n.toLocaleString()} ${what} simulated by the demo setup script and labeled “Demo data (simulated)”.` : '');
+const usd = (v) => (v === null || v === undefined ? '—' : `${v < 0 ? '−' : ''}$${Math.abs(Math.round(v)).toLocaleString('en-US')}`);
+const usdShort = (v) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 2 }).format(v);
+const sharePct = (x) => `${(100 * x).toFixed(1)}%`;
 const HIDDEN = {
   small: 'Fewer than 11 patients - hidden',
   complement: 'Hidden so the smaller group beside it cannot be worked out',
@@ -45,11 +51,14 @@ function Tile({ icon, label, value, sub, tone = 'gray', to }) {
     : <div className={cls}>{body}</div>;
 }
 
-function Section({ title, sub, children }) {
+function Section({ title, sub, source, children }) {
   return (
     <section className="space-y-3">
       <div>
-        <h2 className="text-base font-semibold text-ns-navy">{title}</h2>
+        <div className="flex items-center gap-1.5">
+          <h2 className="text-base font-semibold text-ns-navy">{title}</h2>
+          {source && <SourceNote label={`Where the “${title}” numbers come from`}>{source}</SourceNote>}
+        </div>
         {sub && <p className="text-sm text-gray-600">{sub}</p>}
       </div>
       {children}
@@ -72,6 +81,8 @@ export default function Outcomes() {
   const [days, setDays] = useState(30);
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
+  // What was typed into "Discharges a year" (null: the default). Kept here so changing the period does not reset it.
+  const [annual, setAnnual] = useState(null);
 
   useEffect(() => {
     let live = true;
@@ -110,19 +121,20 @@ export default function Outcomes() {
           {[...Array(8)].map((_, i) => <div key={i} className="h-28 rounded-lg bg-gray-100" />)}
         </div>
       )}
-      {data && <Body data={data} />}
+      {data && <Body data={data} annual={annual} setAnnual={setAnnual} />}
     </div>
   );
 }
 
-function Body({ data }) {
+function Body({ data, annual, setAnnual }) {
   const { alerts: a, followups: f, contact: c, discharge_planning: p, readmissions: r } = data;
   return (
     <>
-      <Section title="Acting on alerts" sub={`Clinical alerts raised in the last ${data.days} days.`}>
+      <Section title="Acting on alerts" sub={`Clinical alerts raised in the last ${data.days} days.`}
+        source={`Clinical alerts raised by Preventra’s early-warning forecast over each patient’s weekly readings (nightly, and at once after a check-in), routed to a doctor and acknowledged, answered or dismissed in the Clinician Console. Only alerts raised within a patient’s 30 days (plus a week) count.${sim(a.simulated, 'of them were')}`}>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Tile icon={BellRing} label="Alerts raised" value={a.raised.toLocaleString()}
-            sub={a.unrouted ? `${a.unrouted} with no doctor to route to` : 'all routed to a doctor'} tone={a.unrouted ? 'amber' : 'gray'} />
+            sub={`${a.unrouted ? `${a.unrouted} with no doctor to route to` : 'all routed to a doctor'}${a.simulated > 0 ? ` · ${a.simulated.toLocaleString()} simulated for the demo` : ''}`} tone={a.unrouted ? 'amber' : 'gray'} />
           <Tile icon={ClipboardCheck} label="Acknowledged" value={pct(a.acknowledged, a.raised)}
             sub={`${a.acknowledged.toLocaleString()} of ${a.raised.toLocaleString()}`} />
           <Tile icon={Timer} label="Time to acknowledge" value={hours(a.median_hours_to_acknowledge)} sub="median" />
@@ -131,11 +143,12 @@ function Body({ data }) {
         </div>
       </Section>
 
-      <Section title="Follow-ups" sub={`Requests made in the last ${data.days} days, and how they ended.`}>
+      <Section title="Follow-ups" sub={`Requests made in the last ${data.days} days, and how they ended.`}
+        source={`Follow-up requests made in Preventra - by a doctor or nurse, from a reply to an alert, by a pharmacy or by the patient - and how a case manager closed them.${sim(f.simulated, 'of them were')}`}>
         <div className="grid gap-4 lg:grid-cols-3">
           <div className="grid gap-4 sm:grid-cols-2 lg:col-span-2">
             <Tile icon={CalendarClock} label="Requested" value={f.requested.toLocaleString()}
-              sub={`${f.done.toLocaleString()} done${f.median_days_to_done === null ? '' : ` · median ${plural(f.median_days_to_done, 'day')}`}`}
+              sub={`${f.done.toLocaleString()} done${f.median_days_to_done === null ? '' : ` · median ${plural(f.median_days_to_done, 'day')}`}${f.simulated > 0 ? ` · ${f.simulated.toLocaleString()} simulated` : ''}`}
               to="/follow-ups" />
             <Tile icon={AlertCircle} label="Open for over a week" value={f.overdue.toLocaleString()}
               tone={f.overdue ? 'red' : 'green'} sub={f.overdue ? 'waiting on a case manager' : 'none waiting'} to="/follow-ups" />
@@ -151,7 +164,8 @@ function Body({ data }) {
         </div>
       </Section>
 
-      <Section title="Staying in touch" sub="Patients inside their 30 days now, and the weekly check-ins sent from home.">
+      <Section title="Staying in touch" sub="Patients inside their 30 days now, and the weekly check-ins sent from home."
+        source={`Being monitored and Gone quiet: the weekly readings Preventra holds for each patient, checked against the calendar. Check-ins: sent by patients and caretakers from the Preventra app.${c.monitored_simulated ? ` ${c.monitored_simulated.toLocaleString()} of the patients being monitored have readings from Preventra’s weekly monitoring simulator, not from the patient.` : ''}${c.checkins_simulated ? ` ${c.checkins_simulated.toLocaleString()} check-ins simulated by the demo setup script are not counted.` : ''}`}>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Tile icon={Users} label="Being monitored" value={c.monitored_now.toLocaleString()} sub="inside the 30-day window today" />
           <Tile icon={PhoneOff} label="Gone quiet" value={c.overdue_now.toLocaleString()} tone={c.overdue_now ? 'red' : 'green'}
@@ -165,11 +179,12 @@ function Body({ data }) {
 
       {data.mental_health && <MentalHealth m={data.mental_health} days={data.days} />}
 
-      <Section title="Discharge planning" sub={`Patients discharged in the last ${data.days} days.`}>
+      <Section title="Discharge planning" sub={`Patients discharged in the last ${data.days} days.`}
+        source={`Discharge checklists and social-needs answers recorded in Preventra by the care team; some items tick themselves once a caretaker or pharmacy is on file. Discharges come from the patient list.${sim(p.simulated, 'checklists were')}`}>
         <div className="grid gap-4 lg:grid-cols-3">
           <div className="grid gap-4 sm:grid-cols-3 lg:col-span-2">
             <Tile icon={ClipboardCheck} label="Plan complete" value={pct(p.complete, p.discharges)}
-              sub={`${p.complete} of ${p.discharges.toLocaleString()} discharges`} />
+              sub={`${p.complete} of ${p.discharges.toLocaleString()} discharges${p.simulated > 0 ? ` · ${p.simulated.toLocaleString()} simulated` : ''}`} />
             <Tile icon={CalendarClock} label="Follow-up booked" value={pct(p.followup_booked, p.discharges)}
               sub="ticked on the discharge plan" />
             <Tile icon={HeartHandshake} label="Social needs asked" value={pct(p.screened, p.discharges)}
@@ -189,8 +204,155 @@ function Body({ data }) {
 
       <Readmissions r={r} />
 
+      {data.savings && <Savings s={data.savings} annual={annual} setAnnual={setAnnual} />}
+
       {data.readmission_detail && <ReadmissionDetail d={data.readmission_detail} />}
     </>
+  );
+}
+
+/**
+ * What it saves (api/outcomes.py savings): the readmissions avoided and what they
+ * are worth. Measured at this hospital, and projected from published evidence.
+ * The server leaves every dollar figure out for a role that cannot see costs
+ * (`costs_shown`), so this page only formats what arrives.
+ */
+function Savings({ s, annual, setAnnual }) {
+  const m = s.measured;
+  const p = s.projected;
+  const money = s.costs_shown;
+  const typed = annual ?? String(p.default_annual_discharges);
+  const n = Math.min(1_000_000, Math.max(0, Math.floor(Number(typed) || 0)));
+  const oneDecimal = (v) => v.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const base = p.scenarios.find((sc) => sc.base) || p.scenarios[0];
+  const note = 'flex gap-2 rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-700';
+  const deliveryPerYear = n * p.scenarios[0].per_discharge.delivery_usd;
+  return (
+    <Section title="What it saves"
+      sub="Readmissions avoided, and what they are worth: measured from this hospital’s outcomes, and projected from published evidence."
+      source="Measured: every discharge with a known 30-day outcome here, against what its discharge score expected. Projected: published averages (AHRQ HCUP 2020 costs and 2016-2020 rates; Leppin 2014; Project RED 2009) and this hospital’s discharge scores. Sources are listed at the end of this section.">
+      <h3 className="text-sm font-semibold text-gray-900">Measured at this hospital</h3>
+      {m.demo > 0 && (
+        <p className={note}>
+          <Info size={16} className="mt-0.5 shrink-0 text-gray-500" />
+          <span>
+            {m.demo.toLocaleString()} of these outcomes are simulated demo data
+            {m.demo_effect !== null && m.demo_effect !== undefined ? `, drawn ${Math.round(m.demo_effect * 100)}% below expected` : ''}
+            {' '}- this shows how the section reads, not a result.
+          </span>
+        </p>
+      )}
+      {!m.enough ? (
+        <p className={note}>
+          <Info size={16} className="mt-0.5 shrink-0 text-gray-500" />
+          <span>
+            Measured savings appear once at least {m.min_group} discharges have a known 30-day outcome - from the hospital’s
+            records or recorded by the care team. So far: {m.known.toLocaleString()}.
+          </span>
+        </p>
+      ) : m.avoided <= 0 ? (
+        <p className={note}>
+          <Info size={16} className="mt-0.5 shrink-0 text-gray-500" />
+          <span>
+            No readmissions avoided were measured: {m.observed.toLocaleString()} of {m.known.toLocaleString()} discharges came
+            back, against {m.expected} expected from their discharge scores - as many or more than expected.
+          </span>
+        </p>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Tile icon={ShieldCheck} label="Readmissions avoided" value={m.avoided}
+            sub={`${m.expected} expected · ${m.observed} came back · ${m.known.toLocaleString()} discharges`} tone="green" />
+          {money && (
+            <>
+              <Tile icon={Wallet} label="Readmission cost avoided" value={usd(m.gross_usd)}
+                sub={`${m.avoided} × ${usd(p.readmission_cost_usd)}`} />
+              <Tile icon={Users} label="Delivery cost" value={usd(m.delivery_usd)}
+                sub={`${m.known.toLocaleString()} patients × ${usd(p.delivery_cost_usd)}`} />
+              <Tile icon={Target} label="Net" value={usd(m.net_usd)} tone={m.net_usd < 0 ? 'red' : 'green'}
+                sub={m.net_usd < 0 ? 'cost more than it saved' : 'after delivery cost'} />
+            </>
+          )}
+        </div>
+      )}
+      {m.enough && (
+        <p className={note}>
+          <Info size={16} className="mt-0.5 shrink-0 text-gray-500" />
+          <span>
+            A readmission to another hospital only counts when someone records it, so observed can be too low and these
+            savings too high. Expected comes from the model’s discharge scores. Read fewer than about 30 known outcomes as a
+            direction, not a result.
+            {money && ' Delivery is charged for every discharge counted here; the projection below charges it only for High-band patients.'}
+          </span>
+        </p>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2 pt-2">
+        <h3 className="text-sm font-semibold text-gray-900">Projected from published evidence</h3>
+        <span className="rounded-full bg-gray-100 px-2 text-xs font-medium text-gray-700">Estimate</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <label htmlFor="annual-discharges" className="text-sm font-medium text-gray-700">Discharges a year</label>
+        <input id="annual-discharges" type="number" inputMode="numeric" min="0" step="100" value={typed}
+          onChange={(e) => setAnnual(e.target.value)}
+          className="w-32 rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-ns-navy/40" />
+      </div>
+      <p className="text-sm text-gray-700">
+        National readmission rate {(p.readmission_rate * 100).toFixed(1)} per 100 discharges.{' '}
+        {p.high_share_basis === 'hospital'
+          ? `The High band holds ${sharePct(p.high_share_of_readmissions)} of the readmissions this hospital’s discharge scores expect, and ${sharePct(p.high_share_of_discharges)} of its ${p.scored_discharges.toLocaleString()} scored discharges.`
+          : `This hospital has no scored discharges yet, so the High band’s share comes from Preventra internal testing on historical hospital records (${sharePct(p.high_share_of_readmissions)} of readmissions, ${sharePct(p.high_share_of_discharges)} of discharges).`}
+        {money && ` ${usd(p.readmission_cost_usd)} per readmission; delivery ${usd(p.delivery_cost_usd)} per High-band patient.`}
+      </p>
+      {/* One short line is announced as the number is typed, not all three cards. */}
+      <p className="sr-only" aria-live="polite">
+        {base.label}: {oneDecimal(n * base.per_discharge.readmissions_avoided)} readmissions avoided a year
+        {money ? `, ${usd(n * base.per_discharge.gross_usd)} readmission cost avoided` : ''}.
+      </p>
+      <div className="space-y-3">
+        <div className="grid gap-4 sm:grid-cols-3">
+          {p.scenarios.map((sc) => {
+            const per = sc.per_discharge;
+            const net = n * per.net_usd;
+            return (
+              <div key={sc.key} className={`rounded-xl border bg-white p-5 shadow-sm ${sc.base ? 'border-ns-navy' : 'border-gray-200'}`}>
+                <div className="text-sm font-semibold text-gray-900">{sc.label}</div>
+                <div className="text-sm text-gray-700">{Math.round(sc.effect * 100)}% fewer readmissions</div>
+                <p className="mt-1 text-xs text-gray-600">{sc.basis}</p>
+                <div className="mt-3 text-xs text-gray-600">Readmissions avoided a year</div>
+                <div className="text-2xl font-bold text-gray-900">{oneDecimal(n * per.readmissions_avoided)}</div>
+                {money && (
+                  <>
+                    <div className="mt-3 text-3xl font-bold text-green-800">{usdShort(n * per.gross_usd)}</div>
+                    <div className="text-xs text-gray-600">{usd(n * per.gross_usd)} readmission cost avoided</div>
+                    <div className="mt-3 text-xs text-gray-600">Net after delivery</div>
+                    <div className={`text-lg font-semibold ${net < 0 ? 'text-red-700' : 'text-gray-900'}`}>{usd(net)}</div>
+                    {net < 0 && <div className="text-xs text-red-700">costs more than it saves</div>}
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        {money && (
+          <p className="text-sm text-gray-700">
+            Delivery: {usd(deliveryPerYear)} a year - the {sharePct(p.high_share_of_discharges)} of discharges in the High band × {usd(p.delivery_cost_usd)}.
+          </p>
+        )}
+        <p className="text-xs text-gray-600">
+          An estimate from published national averages, all payers{money ? `, in ${p.usd_price_year} dollars` : ''} - not this hospital’s own figures.
+        </p>
+      </div>
+
+      <h3 className="pt-2 text-sm font-semibold text-gray-900">Where these figures come from</h3>
+      <ol className="list-decimal space-y-1 pl-5 text-xs text-gray-600">
+        {s.sources.map((src) => (
+          <li key={src.key}>
+            <strong>{src.figure}</strong> - {src.what}. {src.source}{src.year ? `, data from ${src.year}` : ''}.
+            {src.url && <> <a href={src.url} target="_blank" rel="noopener noreferrer" className="text-ns-navy underline">source</a></>}
+          </li>
+        ))}
+      </ol>
+    </Section>
   );
 }
 
@@ -203,7 +365,8 @@ function MentalHealth({ m, days }) {
   const compare = m.by_screen.positive.known > 0 || m.by_screen.negative.known > 0;
   return (
     <Section title="Mental health"
-      sub={`Mood screens patients answered in their weekly check-ins in the last ${days} days. Screens, not diagnoses: they flag, they never change a risk score.`}>
+      sub={`Mood screens patients answered in their weekly check-ins in the last ${days} days. Screens, not diagnoses: they flag, they never change a risk score.`}
+      source={`Mood questions (PHQ-2, PHQ-8) patients answered in their weekly check-ins; Referred counts behavioral health follow-up requests.${m.simulated ? ` ${m.simulated.toLocaleString()} patients’ answers were simulated by the demo setup script.` : ''}`}>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Tile icon={Brain} label="Patients screened" value={m.screened.toLocaleString()} sub={`answered the PHQ-2 at least once${m.simulated ? ` · ${m.simulated} with simulated demo answers` : ''}`} />
         <Tile icon={Flag} label="Screened positive" value={m.positive.toLocaleString()} tone={m.positive ? 'amber' : 'gray'}
@@ -247,15 +410,25 @@ function Readmissions({ r }) {
   const ratioText = (x) => (x === null || x === undefined ? '—' : `${x}×`);
   return (
     <Section title="Readmissions: observed against expected"
-      sub="Expected is the average discharge score - the model is calibrated, so a band’s scores are its expected rate. Every discharge with a known 30-day outcome, whatever the period above.">
+      sub="Expected is the average discharge score - the model is calibrated, so a band’s scores are its expected rate. Every discharge with a known 30-day outcome, whatever the period above."
+      source={`Outcomes come from the hospital’s own records - a later admission within 30 days, or none by day 30 (${plural(r.sources.records, 'outcome')}) - and from the care team’s record on each patient’s page (${r.sources.care_team}).${r.demo > 0 ? ` ${r.demo.toLocaleString()} are demo outcomes generated by the demo setup script from each patient’s risk score.` : ''} Expected: the model’s discharge risk scores.`}>
       {r.demo > 0 && (
         <p className="flex gap-2 rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-700">
           <Info size={16} className="mt-0.5 shrink-0 text-gray-500" />
-          <span>
-            Demo data: {r.demo.toLocaleString()} of these outcomes were simulated by the demo script, each drawn from the
-            patient’s own discharge risk score - so observed close to expected is by design. They show how this page reads,
-            not a result.
-          </span>
+          {r.demo_effect !== null && r.demo_effect !== undefined ? (
+            <span>
+              Demo data: {r.demo.toLocaleString()} of these outcomes were simulated by the demo setup script. They are drawn{' '}
+              {Math.round(r.demo_effect * 100)}% below what the patients’ discharge scores expect - a demo scenario at the
+              published average effect (Leppin 2014), built into the data, not a result. Who came back follows each
+              patient’s own score.
+            </span>
+          ) : (
+            <span>
+              Demo data: {r.demo.toLocaleString()} of these outcomes were simulated by the demo script, each drawn from the
+              patient’s own discharge risk score - so observed close to expected is by design. They show how this page reads,
+              not a result.
+            </span>
+          )}
         </p>
       )}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -342,6 +515,8 @@ function GroupRow({ label, cell }) {
   );
 }
 
+const WHO_SOURCE = 'Age, sex, insurance, earlier admissions and where the patient went come from the hospital’s records (ingested admissions), the patient list, or the inputs the model was given.';
+
 /**
  * Who came back (api/outcomes.py readmission_detail): readmitted patients against
  * those who were not, by who they were, their conditions and their last readings.
@@ -352,7 +527,8 @@ function GroupRow({ label, cell }) {
 function ReadmissionDetail({ d }) {
   if (!d.enough) {
     return (
-      <Section title="Who comes back" sub="Readmitted patients against those who were not: who they were, their conditions and their last readings.">
+      <Section title="Who comes back" sub="Readmitted patients against those who were not: who they were, their conditions and their last readings."
+        source={`The known outcomes counted under Readmissions above. ${WHO_SOURCE}`}>
         <p className="flex gap-2 rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm text-gray-700">
           <Info size={16} className="mt-0.5 shrink-0 text-gray-500" />
           <span>
@@ -384,6 +560,7 @@ function ReadmissionDetail({ d }) {
         </p>
       )}
       <Section title="Who was readmitted"
+        source={`The known outcomes counted under Readmissions above${d.demo > 0 ? `, ${d.demo.toLocaleString()} of them demo outcomes generated by the demo setup script from each patient’s risk score` : ''}. ${WHO_SOURCE}`}
         sub={`Readmission rate by group, against ${rate(d.overall.observed_rate)} for all ${d.overall.known.toLocaleString()} discharges with a known 30-day outcome, whatever the period above.`}>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {d.who.map((dim) => (
@@ -407,7 +584,8 @@ function ReadmissionDetail({ d }) {
         </p>
       </Section>
 
-      <Section title="Disease mix" sub="Readmission rate with and without each condition. A patient with several conditions counts under each.">
+      <Section title="Disease mix" sub="Readmission rate with and without each condition. A patient with several conditions counts under each."
+        source="Diagnoses on the hospital’s records (ingested admissions), otherwise the conditions on the patient list, sorted into Preventra’s monitoring groups.">
         {mix.known === null ? (
           <p className="flex gap-2 rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm text-gray-700">
             <Info size={16} className="mt-0.5 shrink-0 text-gray-500" />
@@ -446,6 +624,7 @@ function ReadmissionDetail({ d }) {
       </Section>
 
       <Section title="Readings before readmission"
+        source={`Each patient’s last weekly reading held in Preventra before the day they came back or day 30 - from the hospital’s feed for ingested admissions, otherwise Preventra’s weekly monitoring.${withheld ? '' : lr.simulated === null ? ' Some are simulated.' : lr.simulated ? ` ${lr.simulated.toLocaleString()} of these readings are simulated.` : ''}`}
         sub="Each warning sign at the patient’s last weekly reading: before the day they came back, or within their 30 days for those who did not.">
         {!withheld && (
           <p className="text-sm text-gray-700">

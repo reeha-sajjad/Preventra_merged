@@ -34,8 +34,9 @@ export const CONSOLE_ROLES = ['superadmin', 'doctor', 'nurse', 'case_manager'];
 // A doctor or nurse hears about their own patients only.
 export const WATCH_ROLES = ['superadmin', 'doctor', 'nurse', 'case_manager'];
 // Model Studio: training, comparing and deploying the hospital's own models
-// (api/access.py manage_models).
-export const STUDIO_ROLES = ['superadmin', 'hospital_admin'];
+// (api/access.py manage_models). Hidden from hospital admins for now
+// (2026-12-17); to put them back, add 'hospital_admin' here and in manage_models.
+export const STUDIO_ROLES = ['superadmin'];
 // Who calculates a risk score for a typed or uploaded patient, which writes
 // nothing (api/access.py ACTIONS score_patients), and who may then ADD that
 // patient to the list (add_patients - admins only, and only while the
@@ -50,8 +51,9 @@ export const RESCORE_ROLES = ['superadmin', 'hospital_admin', 'doctor', 'nurse',
 // the care plan, without the dollar figures.
 export const COST_ROLES = ['superadmin', 'hospital_admin', 'doctor', 'nurse', 'insurer', 'patient'];
 // The Outcomes page (api/access.py view_outcomes): acting on alerts and
-// follow-ups, discharge plans, readmissions observed against expected. No
-// money on it, so a case manager sees it too.
+// follow-ups, discharge plans, readmissions observed against expected, and what
+// it saves. The dollar figures are for COST_ROLES only - the server leaves them
+// out for a case manager, who sees the readmissions avoided as counts.
 export const OUTCOME_ROLES = ['superadmin', 'hospital_admin', 'case_manager'];
 // Adding or removing a patient's own checklist items and check-in questions
 // (api/access.py ACTIONS customise_plan). Nurses and hospital admins tick but

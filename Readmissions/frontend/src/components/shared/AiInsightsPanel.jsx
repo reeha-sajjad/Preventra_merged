@@ -206,7 +206,7 @@ export default function AiInsightsPanel({ patientId, riskScore, riskBand, driver
                 </summary>
 
                 <div className="mt-3 space-y-4">
-                  <CostSourceNote />
+                  <CostSourceNote cost={insights.estimated_readmission_cost_usd} />
                   <CostTable
                     title="Cost of one readmission episode"
                     items={insights.readmission_cost_items}

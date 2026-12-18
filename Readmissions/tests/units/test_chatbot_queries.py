@@ -717,6 +717,19 @@ def test_workload_counts_open_alerts_only():
     assert result["responded_alerts"] == 1
 
 
+def test_workload_does_not_count_alerts_the_demo_script_simulated_as_answered():
+    database = _directory_db()
+    database["clinical_alerts"].insert_one({
+        "alert_id": "A6", "patient_id": "P5", "week_number": None, "doctor_id": "DR-gen",
+        "doctor_name": "Dr. Gen", "severity": "high", "status": "responded", "simulated": True})
+    result = get_doctor_workload(database)
+    assert result["responded_alerts"] == 1                 # still only the real one
+    database["clinical_alerts"].insert_one({
+        "alert_id": "A7", "patient_id": "P6", "week_number": 4, "doctor_id": "DR-gen",
+        "doctor_name": "Dr. Gen", "severity": "high", "status": "responded"})
+    assert get_doctor_workload(database)["responded_alerts"] == 2
+
+
 def test_workload_separates_critical_and_unacknowledged():
     hart = next(w for w in get_doctor_workload(_directory_db())["workload"]
                 if w["doctor"] == "Dr. Hart")

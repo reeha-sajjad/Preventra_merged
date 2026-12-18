@@ -459,14 +459,14 @@ def summary(db, rows: list) -> dict:
     which needs were found."""
     if not rows:
         return {"discharges": 0, "with_plan": 0, "followup_booked": 0, "complete": 0,
-                "screened": 0, "with_needs": 0, "needs": []}
+                "screened": 0, "with_needs": 0, "simulated": 0, "needs": []}
     keys = {(str(r["patient_id"]), str(r.get("discharge_date") or "")) for r in rows}
     docs = {(d["patient_id"], d["discharge_date"]): d for d in db[COLLECTION].find(
         {"patient_id": {"$in": sorted({k[0] for k in keys})}})}
     owners = {str(o["patient_id"]): o for o in db["care_actions"].find(
         {"patient_id": {"$in": access.id_variants(sorted({k[0] for k in keys}))}},
         {"patient_id": 1, "caretaker_ids": 1, "pharmacy_id": 1})}
-    with_plan = booked = complete = screened = with_needs = 0
+    with_plan = booked = complete = screened = with_needs = simulated = 0
     by_need = {k: 0 for k in SOCIAL}
     for r in rows:
         pid = str(r["patient_id"])
@@ -474,6 +474,7 @@ def summary(db, rows: list) -> dict:
         if not doc:
             continue
         with_plan += 1
+        simulated += bool(doc.get("simulated"))     # written by the demo script (scripts/prepare_demo.py)
         own = owners.get(pid) or {}
         shaped = _shape(pid, r, doc, {"contact_named": bool(own.get("caretaker_ids")),
                                       "pharmacy_on_file": bool(own.get("pharmacy_id"))}, False)
@@ -485,7 +486,7 @@ def summary(db, rows: list) -> dict:
         for n in found:
             by_need[n["key"]] += 1
     return {"discharges": len(rows), "with_plan": with_plan, "followup_booked": booked, "complete": complete,
-            "screened": screened, "with_needs": with_needs,
+            "screened": screened, "with_needs": with_needs, "simulated": simulated,
             "needs": [{"key": k, "label": NEED_LABELS[k], "count": c} for k, c in by_need.items() if c]}
 
 

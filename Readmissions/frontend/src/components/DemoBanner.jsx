@@ -26,14 +26,15 @@ export default function DemoBanner() {
   );
 }
 
-/** The source line under every readmission cost figure. */
-export function CostSourceNote({ className = '' }) {
+/** The source line under every readmission cost figure. `cost` is the figure the server used. */
+export function CostSourceNote({ className = '', cost }) {
+  const figure = cost ? `$${Math.round(cost).toLocaleString('en-US')} is` : 'The readmission cost is';
   return (
     <p className={`text-xs text-gray-500 ${className}`}>
-      Illustrative figures, not this organisation&rsquo;s costs. $15,500 is the average hospital cost of a
-      Medicare 30-day readmission in 2018 (
-      <a href="https://hcup-us.ahrq.gov/reports/statbriefs/sb278-Conditions-Frequent-Readmissions-By-Payer-2018.jsp"
-        target="_blank" rel="noreferrer" className="text-ns-navy underline">AHRQ HCUP Statistical Brief #278</a>
+      Illustrative figures, not this organization&rsquo;s costs. {figure} the mean hospital cost of an adult
+      30-day all-cause readmission in 2020, all payers (
+      <a href="https://hcup-us.ahrq.gov/reports/statbriefs/sb304-readmissions-2016-2020.jsp"
+        target="_blank" rel="noopener noreferrer" className="text-ns-navy underline">AHRQ HCUP Statistical Brief #304</a>
       ); the line items split it for illustration. &ldquo;Avoidable&rdquo; assumes follow-up prevents a quarter
       of readmissions &mdash; an assumption, not a measured result.
     </p>

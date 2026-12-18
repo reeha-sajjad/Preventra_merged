@@ -77,8 +77,9 @@ def home(db, user: dict, scope: Optional[list]) -> dict:
     # and does not report the same thing again. GLP-1 does the same.
     since = datetime.now(timezone.utc) - timedelta(days=RECENT_DAYS)
     last_done = {}
+    # Not the ones the demo script simulated (scripts/prepare_demo.py): no one dealt with those.
     for d in db[followups.COLLECTION].find({"patient_id": {"$in": access.id_variants(ids)}, "status": "done",
-                                            "done_at": {"$gte": since}},
+                                            "done_at": {"$gte": since}, "simulated": {"$ne": True}},
                                            {"patient_id": 1, "outcome": 1, "done_at": 1}).sort("done_at", 1):
         at = d["done_at"] if d["done_at"].tzinfo else d["done_at"].replace(tzinfo=timezone.utc)
         last_done[str(d["patient_id"])] = {"outcome_label": followups.OUTCOMES.get(d.get("outcome"), "Done"),

@@ -125,11 +125,17 @@ def test_a_model_can_be_trained_on_what_was_stored(main, studio, flat):
     draft = upload(admin, **{"diabetic_data.csv": flat}).json()
     confirm(admin, draft, patient_prefix="DIA", history_only=True)
     wait(admin, draft["draft_id"])
-    ready = admin.get("/api/ingest/training").json()
+    # Model Studio is the superadmin's for now (2026-12-17): the hospital admin who
+    # stored the data cannot train on it, so the superadmin picks the hospital.
+    ops = as_user(main, studio, "ops@team.test")
+    picked = {"X-Hospital-Id": "hosp-a"}
+    assert admin.get("/api/ingest/training").status_code == 403
+    assert admin.post("/api/ingest/train", json={}).status_code == 403
+    ready = ops.get("/api/ingest/training", headers=picked).json()
     assert ready["discharges"] == 400 and ready["outcome_known"] == 400 and ready["ready"]
-    r = admin.post("/api/ingest/train", json={"name": "Diabetes first model"})
+    r = ops.post("/api/ingest/train", json={"name": "Diabetes first model"}, headers=picked)
     assert r.status_code == 201, r.text
-    job = admin.get(f"/api/studio/jobs/{r.json()['job_id']}").json()
+    job = ops.get(f"/api/studio/jobs/{r.json()['job_id']}", headers=picked).json()
     assert job["name"] == "Diabetes first model"
     csv = pd.read_csv(f"{job.get('workdir') or ''}/upload.csv") if job.get("workdir") else None
     if csv is not None:
@@ -146,8 +152,9 @@ def test_the_dataset_patients_prefixes_cannot_start_an_import(main, world, flat)
 
 
 def test_too_little_history_says_so(main, world):
-    r = as_user(main, world, "admin@a.test").post("/api/ingest/train", json={})
+    r = as_user(main, world, "ops@team.test").post("/api/ingest/train", json={}, headers={"X-Hospital-Id": "hosp-a"})
     assert r.status_code == 422 and "Not enough to train on yet" in r.json()["detail"]
+    assert as_user(main, world, "admin@a.test").post("/api/ingest/train", json={}).status_code == 403
 
 
 def test_incomplete_discharges_wait_for_the_hospitals_own_model(main, world, flat):
@@ -346,7 +353,8 @@ def test_patients_waiting_for_a_model_are_scored_when_one_is_deployed(main, stud
 
     config, blob = _raw_model(tmp_path)
     _register(db, "m-raw", config, blob)
-    deployed = admin.post("/api/studio/models/m-raw/deploy")
+    deployed = as_user(main, studio, "ops@team.test").post("/api/studio/models/m-raw/deploy",
+                                                            headers={"X-Hospital-Id": "hosp-a"})
     assert deployed.status_code == 200, deployed.text
     assert deployed.json()["rescore"]["queued"] == waiting      # queued by the deploy itself
     worker.run(db, once=True)

@@ -295,6 +295,7 @@ class TrainIn(BaseModel):
 def training_status(request: Request, hospital_id: Optional[str] = None):
     """How much this hospital's stored history could teach a model now."""
     hospital = ingest._admin_hospital(request, hospital_id)
+    access.require(request.state.user, "manage_models")   # Model Studio only (api/access.py)
     table = canonical.training_table(list(ingest._db()[ingest.STAYS].find({"hospital_id": hospital}, {"_id": 0})))
     known = table[canonical.discharge_features.OUTCOME].dropna()
     return {"discharges": int(len(table)), "outcome_known": int(len(known)),

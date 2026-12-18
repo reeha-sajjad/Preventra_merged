@@ -45,9 +45,11 @@ whichever database MONGO_URI / MONGO_DB point at.
 
 With --count N, N more demo patients move too (up to 500; 200 fills the Outcomes
 page): half still inside their 30 days, on track (the last reading under a week old), and half
-past day 30 with a SIMULATED outcome. Each outcome is drawn from the patient's own
-discharge risk score (High mostly readmitted, Low rarely, at least 11 of each so the
-Who comes back panels can show), a readmission falls in week 1, 2 or 3 and always
+past day 30 with a SIMULATED outcome. Each outcome is drawn so that observed lands 18% below
+expected (round(expected x 0.82)) - a demo scenario at the published average effect
+(Leppin 2014), built into the data, not a result - choosing who comes back by a fixed
+score-weighted draw (High mostly readmitted, Low rarely), with at least 11 of each so the
+Who comes back panels can show; a readmission falls in week 1, 2 or 3 and always
 after a week-1 reading that stays. The patients are spread over risk bands and
 conditions, and each outcome is labelled "Recorded by Demo data (simulated)" on the
 patient's page; Outcomes says how many are simulated. An alert about a week set
@@ -55,6 +57,16 @@ aside goes with it; the rest stay. These ride the same put-back: a re-run or --u
 returns them - so repeat --count N on every run that should keep them.
 
     .venv/bin/python scripts/prepare_demo.py --count 200 --yes   # the six, plus 200 more
+
+The --count patients also get SIMULATED, closed care-team activity, so the Acting on
+alerts, Follow-ups and Discharge planning sections have something to count: one or two
+clinical alerts for most High patients (fewer for Medium and Low), each routed to the
+patient's own doctor and already answered or dismissed; a follow-up request a case
+manager finished (booked, not needed or unreachable); and a discharge checklist, mostly
+complete. Every one is labelled "Demo data (simulated)" and marked `simulated`, is dated
+inside the patient's own days, ends before today, and raises no bell. Outcomes counts
+them and says how many. Nothing here uses the clock, so a re-run writes the same records.
+--undo removes them by the `simulated` mark.
 """
 from __future__ import annotations
 
@@ -66,6 +78,7 @@ from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from models import patient_ids  # noqa: E402
+from api.roi_model import BASE_EFFECT as DEMO_EFFECT  # noqa: E402  - Leppin 2014 base case
 
 STATE = "demo_prep"
 WEEKLY = "weekly_monitoring"
@@ -90,9 +103,19 @@ BULK_MIX = (("High", 0.30), ("Medium", 0.35), ("Low", 0.35))
 DEMO_BY = {"id": "scripts/prepare_demo.py", "name": "Demo data (simulated)", "role": "script"}
 # A patient with any of these is a real person's record: left alone.
 KEPT_OUT = ("readmission_outcomes", "checkins", "discharge_plans")
-NOTES = {True: "Demo data: a simulated 30-day outcome drawn from this patient's discharge risk score; "
-                "the day is chosen at random from week 1 on.",
-         False: "Demo data: a simulated 30-day outcome drawn from this patient's discharge risk score."}
+# What marks a record this script made up for --count (outcomes, alerts, follow-ups, checklists).
+SIM = {"simulated": True, "demo": True, "simulated_by": DEMO_BY}
+_STATED = (f"Demo data: a simulated 30-day outcome. Across the demo patients, readmissions are drawn "
+           f"{round(DEMO_EFFECT * 100)}% below what their discharge scores expect - a demo scenario at the "
+           f"published average effect (Leppin 2014), built into the data, not a result")
+NOTES = {True: f"{_STATED}; the day is chosen at random from week 1 on.",
+         False: f"{_STATED}."}
+# When the Who comes back floor overrode the quota (_draw_outcomes, raised or lowered), the 18% is not true of the
+# run, so it is not claimed.
+_ADJUSTED = ("Demo data: a simulated 30-day outcome drawn from this patient's discharge risk score, then adjusted so "
+             "the Who comes back panels have at least 11 readmitted and 11 not; it is not a result")
+NOTES_ADJUSTED = {True: f"{_ADJUSTED}; the day is chosen at random from week 1 on.",
+                  False: f"{_ADJUSTED}."}
 
 
 def _as_date(value):
@@ -352,25 +375,26 @@ def _quiet(weeks: dict, days: int) -> bool:
     return not observed or days - offset > CONTACT_DUE_DAYS
 
 
-def _draw_outcomes(past: list) -> int:
-    """Sets `readmitted` on each patient (a dict) past their 30 days: readmitted when a
-    fixed draw falls under the patient's own discharge score. A group too small for the
-    panels to show is topped up, the likeliest first (High before Medium before Low, then
-    the higher score): a fixed number of each, so the page is never empty. Returns how
-    many were turned over to get there."""
+def _draw_outcomes(past: list) -> dict:
+    """Sets `readmitted` on each patient (a dict) past their 30 days, so that observed lands on exactly
+    round(expected x (1 - DEMO_EFFECT)) - the same figure every run. Who comes back is a fixed
+    score-weighted sample (each patient's key is a fixed uniform draw raised to 1 / score): High
+    mostly, Low rarely, a score of 0 last. The Who comes back panels need MIN_GROUP of each, so with
+    room for that (twice MIN_GROUP patients) the number readmitted is held between MIN_GROUP and
+    all but MIN_GROUP - the floor wins over the quota. Returns what was drawn."""
     from api import outcomes
-    for e in past:
-        e["readmitted"] = _uniform(e["patient_id"], "outcome") < e["score"] / 100
-    need, turned = outcomes.MIN_GROUP, 0
+    expected = sum(e["score"] for e in past) / 100
+    quota = max(0, min(len(past), round(expected * (1 - DEMO_EFFECT))))
+    ranked = sorted(past, key=lambda e: (e["score"] <= 0,
+                                         -(_uniform(e["patient_id"], "outcome") ** (1 / max(e["score"], 0.01))),
+                                         _rank(e["patient_id"])))
+    target, floor, need = quota, None, outcomes.MIN_GROUP
     if len(past) >= 2 * need:
-        while sum(1 for e in past if e["readmitted"]) < need:
-            nxt = min((e for e in past if not e["readmitted"]),
-                      key=lambda e: (e["band"] != "High", e["band"] != "Medium", -e["score"], _rank(e["patient_id"])))
-            nxt["readmitted"], turned = True, turned + 1
-        while sum(1 for e in past if not e["readmitted"]) < need:
-            nxt = min((e for e in past if e["readmitted"]), key=lambda e: (e["score"], _rank(e["patient_id"])))
-            nxt["readmitted"], turned = False, turned + 1
-    return turned
+        target = min(max(quota, need), len(past) - need)
+        floor = "raised" if target > quota else "lowered" if target < quota else None
+    for place, e in enumerate(ranked):
+        e["readmitted"] = place < target
+    return {"expected": round(expected, 1), "quota": quota, "readmitted": target, "floor": floor}
 
 
 def choose_bulk(db, hospital: str, count: int, taken, today) -> tuple:
@@ -381,8 +405,8 @@ def choose_bulk(db, hospital: str, count: int, taken, today) -> tuple:
     own is left alone, and so is one with no week-1 reading (a readmission needs a
     reading before it to be compared). Reads only."""
     from api.db_utils import get_latest_batch_date
-    report = {"asked": count, "found": 0, "linked": 0, "kept_out": 0, "no_week1": 0, "topped_up": 0,
-              "by_band": {}, "by_group": {}}
+    report = {"asked": count, "found": 0, "linked": 0, "kept_out": 0, "no_week1": 0, "draw": None,
+              "activity": None, "by_band": {}, "by_group": {}}
     batch = get_latest_batch_date(db, "patient_worklist")
     if count <= 0 or not batch:
         return [], report
@@ -486,7 +510,7 @@ def choose_bulk(db, hospital: str, count: int, taken, today) -> tuple:
                          "shift": shift, "live": first == 1, "quiet": quiet, "readmitted": None, "keep": (days - 1) // 7,
                          "readmit_date": None})
     past = [e for e in plan if not e["live"]]
-    report["topped_up"] = _draw_outcomes(past)
+    report["draw"] = _draw_outcomes(past)
     for e in past:
         if e["readmitted"]:
             week, day = _readmit_day(e["patient_id"])
@@ -497,6 +521,176 @@ def choose_bulk(db, hospital: str, count: int, taken, today) -> tuple:
         report["by_band"][e["band"]] = report["by_band"].get(e["band"], 0) + 1
         report["by_group"][e["group"]] = report["by_group"].get(e["group"], 0) + 1
     return plan, report
+
+
+# ------------------------------------------------------------ simulated care-team activity (--count)
+# Closed records, labelled "Demo data (simulated)", so the Outcomes page's alert, follow-up and discharge
+# planning sections have something to count. Nothing here reads the clock: every time comes from a
+# patient's own discharge date, `today` and a fixed hash of their id, so a re-run writes the same
+# records. Every event ends on or before yesterday, and nothing is left open, so no bell rings and no
+# queue grows.
+def _pick(pid, salt: str, low: int, high: int) -> int:
+    """A fixed whole number from low to high, the same for the same patient and salt."""
+    return low + int(_rank(pid, salt)[:12], 16) % (high - low + 1)
+
+
+def _utc(day, hour: int = 9):
+    return datetime(day.year, day.month, day.day, hour, tzinfo=timezone.utc)
+
+
+def _stamp(at) -> str:
+    """The server's local-clock format for alert times (doctor_service._now)."""
+    return at.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _sim_alerts(plan: list, today, doctors: dict) -> list:
+    """Clinical alerts raised in a patient's weeks 1 and 2, already acknowledged and then answered (85%)
+    or dismissed. `doctors` is {patient_id: (doctor_id, doctor_name)}. week_number stays None so the
+    nightly forecast, which matches alerts by (patient, week), never meets one of these."""
+    from models.monitoring_rules import MONITORING_DAYS
+    last = today - timedelta(days=1)
+    out = []
+    for e in plan:
+        pid = e["patient_id"]
+        if e["band"] == "High":
+            wanted = 1 + (_uniform(pid, "alert2") < 0.5)
+        else:
+            wanted = int(_uniform(pid, "alert") < (0.5 if e["band"] == "Medium" else 0.15))
+        doctor_id, doctor_name = doctors.get(pid, (None, None))
+        for k in range(wanted):
+            raised = 7 * (k + 1) + 1                                       # day 8, then day 15
+            came = (e["readmit_date"] - e["target"]).days if e["readmit_date"] else None
+            if raised > MONITORING_DAYS or (came is not None and raised >= came):
+                continue
+            created = (datetime.combine(e["target"] + timedelta(days=raised), datetime.min.time())
+                       + timedelta(hours=9, minutes=_pick(pid, f"alert-min{k}", 0, 479)))
+            acked = created + timedelta(hours=_pick(pid, f"alert-ack{k}", 1, 10))
+            answered = _uniform(pid, f"alert-status{k}") < 0.85
+            closed = acked + timedelta(hours=_pick(pid, f"alert-close{k}", 1, 24 if answered else 6))
+            if closed.date() > last or (e["readmit_date"] and closed.date() >= e["readmit_date"]):
+                continue                                  # not after today, and answered before they came back
+            severity = "critical" if _uniform(pid, f"alert-sev{k}") < 0.2 else "high"
+            doc = {
+                "alert_id": f"AL-demo-{_rank(pid, f'alert{k}')[:12]}", "patient_id": pid, "week_number": None,
+                "created_at": _stamp(created), "severity": severity,
+                "status": "responded" if answered else "dismissed",
+                "doctor_id": doctor_id, "doctor_name": doctor_name, "routing_reason": DEMO_BY["name"],
+                "forecast": {"severity": severity, "current_score": e["score"], "current_band": e["band"],
+                             "projected_score": e["score"], "projected_band": e["band"],
+                             "velocity_per_week": 0, "acceleration": 0, "horizon_weeks": 2, "triggers": [],
+                             "recommended_review_by": "within 48 hours", "clinical_group": e["group"],
+                             "as_of_week": None},
+                "patient": {"group_label": None, "clinical_group": e["group"], "current_score": e["score"],
+                            "current_band": e["band"], "discharge_date": e["target"].isoformat()},
+                "acknowledged_at": _stamp(acked), "acknowledged_by": doctor_id, "acknowledged_by_account": DEMO_BY,
+                "response": None, **SIM}
+            if answered:
+                doc["response"] = {
+                    "doctor_id": doctor_id, "doctor_name": DEMO_BY["name"], "specialty": None,
+                    "answered_by": DEMO_BY["name"], "answered_as": "doctor", "responder": DEMO_BY,
+                    "recommendation": "Demo data (simulated): telephoned the patient; plan unchanged.",
+                    "actions": ["contact_patient"], "action_labels": ["Telephone the patient"],
+                    "urgency": "routine", "responded_at": _stamp(closed)}
+            else:
+                doc.update(dismissed_at=_stamp(closed), dismissed_by=doctor_id, dismissed_by_account=DEMO_BY,
+                           dismissal_reason=DEMO_BY["name"])
+            out.append(doc)
+    return out
+
+
+def _sim_followups(plan: list, hospital: str, today) -> list:
+    """A follow-up request a case manager finished: asked for 2-9 days after discharge, then booked
+    (65%), no longer needed (20%) or unreachable after three tries on three days (15%). It has no
+    appointment and no reason, and is not `active_patient`: nothing is left open."""
+    last = today - timedelta(days=1)
+    chance = {"High": 0.9, "Medium": 0.6, "Low": 0.25}
+    out = []
+    for e in plan:
+        pid = e["patient_id"]
+        if _uniform(pid, "fu") >= chance.get(e["band"], 0):
+            continue
+        asked = e["target"] + timedelta(days=_pick(pid, "fu-asked", 2, 9))
+        draw = _uniform(pid, "fu-outcome")
+        outcome = "booked" if draw < 0.65 else "not_needed" if draw < 0.85 else "unreachable"
+        wait = {"booked": _pick(pid, "fu-wait", 1, 3), "not_needed": _pick(pid, "fu-wait", 0, 2),
+                "unreachable": 3}[outcome]
+        finished = asked + timedelta(days=wait)
+        if finished > last or (e["readmit_date"] and finished >= e["readmit_date"]):
+            continue
+        requested_at = _utc(asked, 10)
+        urgency = "urgent" if e["band"] == "High" else "routine"
+        history = [{"action": "requested", "by": DEMO_BY, "at": requested_at, "urgency": urgency,
+                    "source": "demo"},
+                   {"action": "taken", "by": DEMO_BY, "at": requested_at}]
+        tries = []
+        if outcome == "unreachable":
+            for n in range(3):
+                at = _utc(asked + timedelta(days=n), 15)
+                tries.append({"result": "no_answer", "note": "", "by": DEMO_BY, "at": at})
+                history.append({"action": "try", "by": DEMO_BY, "at": at, "result": "no_answer",
+                                "try_number": n + 1})
+        done_at = _utc(finished, 14)
+        history.append({"action": "done", "by": DEMO_BY, "at": done_at, "outcome": outcome})
+        out.append({
+            "patient_id": pid, "hospital_id": hospital, "status": "done", "urgency": urgency,
+            "note": DEMO_BY["name"], "requested_by": DEMO_BY, "requested_at": requested_at, "notes": [],
+            "source": "demo", "alert_id": None, "risk_at_request": e["score"], "taken_by": DEMO_BY,
+            "taken_at": requested_at, **({"tries": tries} if tries else {}), "outcome": outcome,
+            "outcome_note": DEMO_BY["name"], "done_by": DEMO_BY, "done_at": done_at, "history": history, **SIM})
+    return out
+
+
+def _sim_plans(plan: list, hospital: str) -> tuple:
+    """One discharge checklist per patient, written on their discharge day: social needs asked of 80%,
+    and every item ticked except now and then one (the teach-back, else the booked follow-up), so most
+    plans read complete (all but the ones with no social answers: that item ticks itself from them).
+    Returns (checklists, how many are complete)."""
+    from api import discharge_plan
+    # question -> (the answer that is a need, the other answer, chance of the need)
+    asked = {"lives_alone": ("yes", "no", 0.25), "help_at_home": ("no", "yes", 0.15),
+             "transport": ("no", "yes", 0.15), "medicine_cost": ("no", "yes", 0.10),
+             "food": ("no", "yes", 0.05), "housing": ("unstable", "stable", 0.05)}
+    out, complete = [], 0
+    for e in plan:
+        pid, day = e["patient_id"], e["target"]
+        social = {}
+        if _uniform(pid, "social") < 0.8:
+            social = {key: need if _uniform(pid, f"social-{key}") < chance else other
+                      for key, (need, other, chance) in asked.items()}
+        keys = [k for k in discharge_plan.items_for(e["group"], e["band"], social)
+                if k not in discharge_plan.AUTOMATIC_ONLY]
+        gap = None
+        if _uniform(pid, "plan-gap") < 0.25:
+            gap = "teach_back" if "teach_back" in keys else "followup_booked"
+        at = _utc(day, 9)
+        doc = {"patient_id": pid, "discharge_date": day.isoformat(), "hospital_id": hospital,
+               "checklist": {k: {"done": True, "by": DEMO_BY, "at": at} for k in keys if k != gap},
+               "created_at": at, "updated_at": at, **SIM}
+        if social:
+            doc.update(social=social, social_by=DEMO_BY, social_at=at)
+        complete += bool(social) and gap is None
+        out.append(doc)
+    return out, complete
+
+
+def _sim_activity(db, plan: list, hospital: str, today) -> tuple:
+    """(alerts, followups, plans, counts) for the --count patients, built from the plan alone, so a
+    preview reports the counts a real run would write."""
+    from api.access import id_variants
+    pids = [e["patient_id"] for e in plan]
+    owner = {str(o["patient_id"]): o.get("assigned_doctor_id") for o in db["care_actions"].find(
+        {"patient_id": {"$in": id_variants(pids)}}, {"patient_id": 1, "assigned_doctor_id": 1})}
+    names = {d["doctor_id"]: d.get("name") for d in db["doctors"].find({}, {"doctor_id": 1, "name": 1})}
+    doctors = {pid: (owner.get(pid), names.get(owner.get(pid))) for pid in pids}
+    alerts, followups = _sim_alerts(plan, today, doctors), _sim_followups(plan, hospital, today)
+    plans, complete = _sim_plans(plan, hospital)
+    counts = {"alerts": len(alerts), "answered": sum(1 for a in alerts if a["status"] == "responded"),
+              "dismissed": sum(1 for a in alerts if a["status"] == "dismissed"),
+              "followups": len(followups),
+              "by_outcome": {k: sum(1 for f in followups if f["outcome"] == k)
+                             for k in ("booked", "unreachable", "not_needed")},
+              "plans": len(plans), "complete": complete}
+    return alerts, followups, plans, counts
 
 
 def existing_outcomes(db, hospital: str) -> int:
@@ -555,6 +749,8 @@ def prepare_bulk(db, hospital: str, count: int, today=None, write: bool = False,
     if write and db[STATE].count_documents({"hospital_id": hospital, "scene": "bulk"}):
         raise RuntimeError("put the last run back first")
     plan, report = choose_bulk(db, hospital, count, set(taken), today)
+    if plan:                                        # built in a preview too, so the sheet can say what it will write
+        alerts_made, followups_made, plans_made, report["activity"] = _sim_activity(db, plan, hospital, today)
     if not write or not plan:
         return plan, report
     pids = [e["patient_id"] for e in plan]
@@ -616,13 +812,21 @@ def prepare_bulk(db, hospital: str, count: int, today=None, write: bool = False,
     past = [e for e in plan if not e["live"]]
     if past:
         outcomes.ensure_indexes(db)
+        # The stated effect is claimed only when the draw landed on it: the floor overrides the quota on a small run.
+        stated = (report.get("draw") or {}).get("floor") is None
+        notes = NOTES if stated else NOTES_ADJUSTED
         ops = [UpdateOne({"patient_id": e["patient_id"], "discharge_date": e["target"].isoformat()}, {"$set": {
             "readmitted": e["readmitted"], "readmit_date": e["readmit_date"].isoformat() if e["readmit_date"] else None,
-            "note": NOTES[e["readmitted"]], "discharge_score": e["score"], "discharge_band": e["band"], "hospital_id": hospital,
-            "recorded_by": DEMO_BY, "recorded_at": now, "demo": True, "outcome_simulated": True}}, upsert=True)
+            "note": notes[e["readmitted"]], "discharge_score": e["score"], "discharge_band": e["band"], "hospital_id": hospital,
+            "recorded_by": DEMO_BY, "recorded_at": now, "demo": True, "outcome_simulated": True,
+            **({"demo_effect": DEMO_EFFECT} if stated else {})}}, upsert=True)
             for e in past]
         for i in range(0, len(ops), 1000):
             db["readmission_outcomes"].bulk_write(ops[i:i + 1000], ordered=False)
+    for name, docs in (("clinical_alerts", alerts_made), ("followups", followups_made),
+                       ("discharge_plans", plans_made)):
+        for i in range(0, len(docs), 1000):
+            db[name].insert_many(docs[i:i + 1000])
     _refresh(db, pids)
     return plan, report
 
@@ -651,6 +855,10 @@ def _undo_bulk(db, hospital: str) -> list:
     for name in ("clinical_alerts", "notifications"):
         db[name].delete_many({"patient_id": {"$in": ids}, "created_at": {"$gte": since_local}})
     db["followups"].delete_many({"patient_id": {"$in": ids}, "requested_at": {"$gte": since}})
+    # The simulated ones are back-dated into each patient's own days, so the time cut-offs above miss them.
+    # (discharge_plans is cleared through LEFTOVERS.)
+    for name in ("clinical_alerts", "followups"):
+        db[name].delete_many({"patient_id": {"$in": ids}, "simulated": True})
     restore = {"patient_worklist": [], WEEKLY: []}
     for st in states:
         restore["patient_worklist"] += [
@@ -747,8 +955,24 @@ def bulk_sheet(db, scene_plan: list, plan: list, report: dict, panels: dict, exi
         lines.append("    bands: " + ", ".join(f"{n} {b or 'unscored'}" for b, n in sorted(report["by_band"].items())))
         groups = sorted(report["by_group"].items(), key=lambda kv: (-kv[1], kv[0]))
         lines.append("    conditions: " + ", ".join(f"{n} {g.replace('_', ' ')}" for g, n in groups))
-    if report["topped_up"]:
-        lines.append(f"    {report['topped_up']} outcome(s) turned over so the panels have 11 readmitted and 11 not")
+    draw = report.get("draw")
+    pct = round(DEMO_EFFECT * 100)
+    if draw:
+        lines.append(f"    observed is drawn {pct}% below expected - a demo scenario at the published average effect "
+                     f"(Leppin 2014), built into the data, not a result: {draw['readmitted']} readmitted against "
+                     f"{draw['expected']} expected")
+        if draw["floor"]:
+            lines.append(f"    (the {pct}% quota was {draw['quota']}; "
+                         f"{'raised' if draw['floor'] == 'raised' else 'lowered'} to {draw['readmitted']} so the "
+                         "Who comes back panels have 11 readmitted and 11 not - the floor wins)")
+    act = report.get("activity")
+    if act:
+        by = act["by_outcome"]
+        lines.append(f"    simulated care-team activity: {act['alerts']} alerts ({act['answered']} answered, "
+                     f"{act['dismissed']} dismissed - all closed, no bells), {act['followups']} follow-ups done "
+                     f"({by['booked']} booked, {by['unreachable']} unreachable, {by['not_needed']} not needed), "
+                     f"{act['plans']} discharge checklists ({act['complete']} complete) - labelled 'Demo data "
+                     "(simulated)'; Outcomes counts them and says how many")
     if past:
         lines.append("    labelled 'Recorded by Demo data (simulated)' on each patient's page; "
                      "Outcomes says how many are simulated")

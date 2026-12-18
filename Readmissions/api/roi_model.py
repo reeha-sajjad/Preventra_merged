@@ -21,9 +21,11 @@ figures. That is the point of itemising: every number is visible and separately
 editable rather than buried in a prompt.
 
 Public anchors used for the defaults:
-  - AHRQ HCUP Statistical Brief 278: mean cost of an adult 30-day all-cause
-    readmission is approximately 15,200 USD all-payer, and slightly higher for
-    Medicare.
+  - AHRQ HCUP Statistical Brief #304 (Jiang & Hensche, Sept 2023): the mean
+    hospital cost of an adult 30-day all-cause readmission in 2020 was 16,300
+    USD, all payers, 12.4% above the 14,500 USD index stay.
+    READMISSION_COST_TOTAL equals it exactly; the five line items are an
+    illustrative split of that figure, not separately sourced.
   - Mean readmission length of stay is approximately 5.2 days.
   - Meta-analyses of transitional-care and post-discharge follow-up programmes
     report a relative reduction in 30-day readmission of roughly 20-30%.
@@ -44,7 +46,7 @@ NOT EVERY PATIENT HAS AN ROI CASE
 The arithmetic runs for any score, but below a certain risk it returns a
 NEGATIVE net benefit: the coordinator hours cost more than the readmission they
 are expected to avert. That break-even point falls straight out of the line
-items above and is computed as BREAK_EVEN_RISK_PCT, currently about 9%.
+items above and is computed as BREAK_EVEN_RISK_PCT, currently about 8.6%.
 
 Presenting "expected savings" for a low-risk, improving patient is worse than
 useless - it implies enrolling them is free money when the model's own numbers
@@ -70,27 +72,27 @@ READMISSION_COST_ITEMS = [
     {
         "item": "Emergency department presentation and triage",
         "basis": "1 ED visit before admission",
-        "amount": 1250.0,
+        "amount": 1320.0,
     },
     {
         "item": "Inpatient bed-days",
-        "basis": "5.2 days at 2,150 per day",
-        "amount": 11180.0,
+        "basis": "5.2 days at 2,250 per day",
+        "amount": 11700.0,
     },
     {
         "item": "Laboratory and diagnostic imaging",
         "basis": "per readmission episode",
-        "amount": 1120.0,
+        "amount": 1180.0,
     },
     {
         "item": "Pharmacy and procedures",
         "basis": "per readmission episode",
-        "amount": 1450.0,
+        "amount": 1550.0,
     },
     {
         "item": "Discharge planning for the return stay",
         "basis": "per readmission episode",
-        "amount": 500.0,
+        "amount": 550.0,
     },
 ]
 
@@ -143,6 +145,123 @@ INTERVENTION_COST_TOTAL = sum(i["amount"] for i in INTERVENTION_COST_ITEMS)
 # derived, not chosen, so editing any line item above moves it automatically.
 BREAK_EVEN_RISK_PCT = round(
     INTERVENTION_COST_TOTAL / (READMISSION_COST_TOTAL * INTERVENTION_EFFECTIVENESS) * 100, 1)
+
+
+# ---------------------------------------------------------------------------
+# What a programme saves across a hospital
+# ---------------------------------------------------------------------------
+# The single source of truth for the Outcomes page's "What it saves" section
+# (api/outcomes.py) and for the demo outcomes (scripts/prepare_demo.py).
+HCUP_SB304_URL = "https://hcup-us.ahrq.gov/reports/statbriefs/sb304-readmissions-2016-2020.jsp"
+
+# 30-day all-cause readmissions per index admission, all payers, HCUP SB #304.
+NATIONAL_READMISSION_RATE = 0.139
+# The index stay the readmission cost is compared with. Shown in text only.
+INDEX_STAY_COST = 14500.0
+# The dollar year of READMISSION_COST_TOTAL.
+PRICE_YEAR = 2020
+
+# Relative reduction in readmissions used as the base case: Leppin 2014.
+BASE_EFFECT = 0.18
+
+# Used only while a hospital has no scored discharges of its own: the High
+# band's share of expected readmissions and of discharges.
+FALLBACK_HIGH_SHARE_OF_READMISSIONS = 0.601
+FALLBACK_HIGH_SHARE_OF_DISCHARGES = 0.345
+FALLBACK_BASIS = "Preventra internal testing on historical hospital records"
+
+DEFAULT_ANNUAL_DISCHARGES = 10_000
+
+EFFECT_SCENARIOS = (
+    {"key": "cautious", "label": "Cautious", "effect": 0.10,
+     "basis": "Near the cautious end of Leppin 2014's 95% interval (RR 0.73-0.91)",
+     "source": "leppin"},
+    {"key": "base", "label": "Base case", "effect": BASE_EFFECT,
+     "basis": "Leppin 2014: pooled RR 0.82 over 42 randomized trials",
+     "source": "leppin"},
+    {"key": "strong", "label": "Strong program", "effect": 0.30,
+     "basis": "Project RED: IRR 0.695 for 30-day hospital use",
+     "source": "project_red"},
+)
+
+# Where each figure on the page comes from. `money` marks the entries that quote
+# a dollar amount: the server leaves those out for roles that cannot see costs.
+# `year` is the year of the DATA, where the source has one; a citation that
+# carries its own year (Leppin 2014, Project RED 2009) leaves it None.
+SAVINGS_SOURCES = (
+    {"key": "hcup_cost", "money": True,
+     "figure": f"${READMISSION_COST_TOTAL:,.0f}",
+     "what": ("Mean hospital cost of an adult 30-day all-cause readmission, all "
+              "payers, 2020 - 12.4% above the $14,500 index stay"),
+     "source": "AHRQ HCUP Statistical Brief #304 (2023)",
+     "year": "2020", "url": HCUP_SB304_URL},
+    {"key": "hcup_rate", "money": False,
+     "figure": "13.9 per 100",
+     "what": "30-day all-cause readmissions per 100 index admissions, all payers",
+     "source": "AHRQ HCUP Statistical Brief #304 (2023)",
+     "year": "2016-2020", "url": HCUP_SB304_URL},
+    {"key": "leppin", "money": False,
+     "figure": "RR 0.82 (95% CI 0.73-0.91)",
+     "what": ("Pooled effect of interventions to prevent 30-day readmission, "
+              "42 randomized trials"),
+     "source": "Leppin et al., JAMA Intern Med 2014;174(7):1095-1107",
+     "year": None, "url": "https://doi.org/10.1001/jamainternmed.2014.1608"},
+    {"key": "project_red", "money": False,
+     "figure": "IRR 0.695",
+     "what": ("Re-engineered hospital discharge: 30-day hospital use (emergency "
+              "visits and readmissions), randomized trial"),
+     "source": "Jack et al., Ann Intern Med 2009;150(3):178-187 (Project RED)",
+     "year": None,
+     "url": ("https://psnet.ahrq.gov/issue/reengineered-hospital-discharge-"
+             "program-decrease-rehospitalization-randomized-trial")},
+    {"key": "delivery", "money": True,
+     "figure": f"${INTERVENTION_COST_TOTAL:,.0f}",
+     "what": ("Cost of delivering the follow-up program to one patient for 30 "
+              "days: coordinator, pharmacist, monitoring, scheduling and platform "
+              "- to be replaced by the hospital's own figures"),
+     "source": "Preventra's itemized default", "year": None, "url": None},
+    {"key": "high_share", "money": False,
+     "figure": "60.1% of readmissions, 34.5% of discharges",
+     "what": ("The High band's share, used only when this hospital has no scored "
+              "discharges yet"),
+     "source": FALLBACK_BASIS, "year": None, "url": None},
+)
+
+
+def projected_savings(annual_discharges, high_share_of_readmissions,
+                      high_share_of_discharges, rounded=True) -> list:
+    """
+    What a follow-up programme would save in a year, one row per effect scenario.
+
+        readmissions_avoided = annual x NATIONAL_READMISSION_RATE
+                               x high_share_of_readmissions x effect
+        gross_usd            = readmissions_avoided x READMISSION_COST_TOTAL
+        delivery_usd         = annual x high_share_of_discharges x INTERVENTION_COST_TOTAL
+        net_usd              = gross_usd - delivery_usd
+
+    Only the High band is followed up, so delivery is paid for that band's share
+    of discharges and the avoided readmissions are that band's share of the
+    expected ones. This is an ESTIMATE from national all-payer averages in 2020
+    dollars, not this hospital's finance figures.
+    """
+    out = []
+    for sc in EFFECT_SCENARIOS:
+        avoided = (annual_discharges * NATIONAL_READMISSION_RATE
+                   * high_share_of_readmissions * sc["effect"])
+        gross = avoided * READMISSION_COST_TOTAL
+        delivery = annual_discharges * high_share_of_discharges * INTERVENTION_COST_TOTAL
+        net = gross - delivery
+        if rounded:
+            avoided, gross, delivery, net = (
+                round(avoided, 1), round(gross), round(delivery), round(net))
+        out.append({
+            "key": sc["key"], "label": sc["label"], "effect": sc["effect"],
+            "basis": sc["basis"], "source": sc["source"],
+            "base": sc["key"] == "base",
+            "readmissions_avoided": avoided, "gross_usd": gross,
+            "delivery_usd": delivery, "net_usd": net,
+        })
+    return out
 
 
 # Trend statuses from the monitoring series that mean "getting better".

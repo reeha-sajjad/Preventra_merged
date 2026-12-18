@@ -138,6 +138,20 @@ def test_a_report_becomes_a_request_for_the_case_managers(main, world):
     assert "Seen Friday" not in str(row)
 
 
+def test_a_follow_up_the_demo_script_simulated_is_not_shown_as_dealt_with(main, world):
+    import datetime as dt
+    world["db"][followups.COLLECTION].insert_one({
+        "patient_id": A2, "status": "done", "outcome": "booked", "simulated": True,
+        "done_at": dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=1)})
+    row = next(p for p in rx(main, world).get("/api/pharmacy/home").json()["patients"] if p["id"] == A2)
+    assert row["last_done"] is None
+    world["db"][followups.COLLECTION].insert_one({
+        "patient_id": A2, "status": "done", "outcome": "booked",
+        "done_at": dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=1)})
+    row = next(p for p in rx(main, world).get("/api/pharmacy/home").json()["patients"] if p["id"] == A2)
+    assert row["last_done"]["outcome_label"] == "Appointment booked"
+
+
 def test_with_a_request_already_open_the_report_is_added_and_notes_stay_hidden(main, world):
     doctor = as_user(main, world, "doc.a@a.test")
     assert doctor.post(f"/api/patients/{A2}/followup",

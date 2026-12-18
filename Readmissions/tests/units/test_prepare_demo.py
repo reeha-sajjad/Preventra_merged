@@ -7,7 +7,7 @@ from pathlib import Path
 import mongomock
 import pytest
 
-from api import auth, checkins, outcomes
+from api import auth, checkins, discharge_plan, doctor_service, outcomes, roi_model
 from models.monitoring_rules import contact_gap
 from tests.units.test_isolation import main  # noqa: F401  - imports the service with a dead MONGO_URI
 
@@ -296,7 +296,7 @@ def page_of(db):
 
 def snapshot(db, drop=()):
     names = ("weekly_monitoring", "patient_worklist", "clinical_alerts", "notifications", "readmission_outcomes",
-             "checkins", "demo_prep")
+             "checkins", "demo_prep", "followups", "discharge_plans")
     order = lambda d: tuple(str(d.get(k)) for k in ("patient_id", "week_number", "alert_id", "discharge_date"))  # noqa: E731
     return {n: sorted(({k: v for k, v in d.items() if k not in drop} for d in db[n].find()), key=order)
             for n in names}
@@ -335,23 +335,42 @@ def test_more_patients_are_spread_over_bands_and_conditions_and_never_the_same_t
     assert report["kept_out"] == 2 and report["no_week1"] == 1 and report["found"] == 91
 
 
-def test_outcomes_follow_the_score_with_a_top_up(monkeypatch):
-    entry = lambda i, band, score: {"patient_id": f"P{i}", "band": band, "score": score}   # noqa: E731
-    monkeypatch.setattr(prepare_demo, "_uniform", lambda pid, salt: 0.999)          # nobody drawn
-    past = [entry(i, "Low", float(i % 5)) for i in range(30)]
-    assert prepare_demo._draw_outcomes(past) == 11
-    got = sorted((e["score"] for e in past if e["readmitted"]), reverse=True)
-    assert len(got) == 11 and got == sorted((e["score"] for e in past), reverse=True)[:11]
-    past = [entry(i, "High", 0.0) for i in range(5)] + [entry(10 + i, "Medium", float(i)) for i in range(20)]
+def entry(i, band, score):
+    return {"patient_id": f"MIMIC-{i}", "band": band, "score": float(score)}
+
+
+def test_outcomes_land_on_the_stated_effect_below_expected_and_follow_the_score():
+    past = [entry(i, "High", 70) for i in range(50)] + [entry(100 + i, "Low", 10) for i in range(50)]
+    assert prepare_demo._draw_outcomes(past) == {"expected": 40.0, "quota": 33, "readmitted": 33, "floor": None}
+    back = {e["patient_id"] for e in past if e["readmitted"]}
+    assert len(back) == 33
+    assert sum(1 for e in past[:50] if e["readmitted"]) > sum(1 for e in past[50:] if e["readmitted"])
+    again = [entry(i, "High", 70) for i in range(50)] + [entry(100 + i, "Low", 10) for i in range(50)]
+    prepare_demo._draw_outcomes(again)
+    assert {e["patient_id"] for e in again if e["readmitted"]} == back          # the same set every run
+
+
+def test_the_panels_floor_wins_over_the_quota_when_there_is_room():
+    past = [entry(i, "Low", 10) for i in range(30)]                             # quota 2
+    assert prepare_demo._draw_outcomes(past) == {"expected": 3.0, "quota": 2, "readmitted": 11, "floor": "raised"}
+    assert sum(e["readmitted"] for e in past) == 11
+    past = [entry(i, "High", 100) for i in range(30)]                           # quota 25
+    assert prepare_demo._draw_outcomes(past) == {"expected": 30.0, "quota": 25, "readmitted": 19, "floor": "lowered"}
+    assert sum(e["readmitted"] for e in past) == 19
+    past = [entry(i, "Medium", 50) for i in range(10)]                          # too few for a floor
+    assert prepare_demo._draw_outcomes(past) == {"expected": 5.0, "quota": 4, "readmitted": 4, "floor": None}
+    assert prepare_demo._draw_outcomes([]) == {"expected": 0.0, "quota": 0, "readmitted": 0, "floor": None}
+
+
+def test_a_patient_scored_zero_is_drawn_last():
+    past = [entry(i, "Low", 20) for i in range(40)] + [entry(900, "Low", 0)]
     prepare_demo._draw_outcomes(past)
-    assert {e["patient_id"] for e in past if e["readmitted"]} == (
-        {f"P{i}" for i in range(5)} | {f"P{10 + i}" for i in range(14, 20)})
-    monkeypatch.setattr(prepare_demo, "_uniform", lambda pid, salt: 0.0)            # everybody drawn
-    past = [entry(i, "High", 100.0) for i in range(22)]
-    assert prepare_demo._draw_outcomes(past) == 11 and sum(e["readmitted"] for e in past) == 11
-    past = [entry(i, "Low", 0.0) for i in range(21)]
-    monkeypatch.setattr(prepare_demo, "_uniform", lambda pid, salt: 0.999)
-    assert prepare_demo._draw_outcomes(past) == 0 and not any(e["readmitted"] for e in past)
+    assert not next(e for e in past if e["patient_id"] == "MIMIC-900")["readmitted"]
+    assert sum(e["readmitted"] for e in past) == 11                              # the floor, from 40 scored
+
+
+def test_the_demo_effect_is_the_published_base_case():
+    assert prepare_demo.DEMO_EFFECT == roi_model.BASE_EFFECT == 0.18
 
 
 def test_a_readmission_comes_in_week_one_to_three_after_that_weeks_reading():
@@ -393,7 +412,9 @@ def test_patients_past_day_30_have_a_labelled_drawn_outcome_and_readings_before_
     assert len(back) >= 11 and len(past) - len(back) >= 11
     for e in past:
         pid, doc = e["patient_id"], docs[e["patient_id"]]
-        assert doc["demo"] and doc["outcome_simulated"] and doc["note"] == prepare_demo.NOTES[doc["readmitted"]]
+        # 30 patients are too few for the 18% (the panels' floor wins), so the effect is not claimed.
+        assert doc["demo"] and doc["outcome_simulated"] and doc["note"] == prepare_demo.NOTES_ADJUSTED[doc["readmitted"]]
+        assert "demo_effect" not in doc and "18%" not in doc["note"]
         assert doc["recorded_by"]["id"] == "scripts/prepare_demo.py" and doc["readmitted"] == e["readmitted"]
         assert doc["discharge_date"] == e["target"].isoformat() and doc["discharge_score"] == e["score"]
         weeks = series(db, pid)
@@ -416,6 +437,8 @@ def test_the_outcomes_page_shows_all_three_panels_and_says_what_is_simulated(cro
     _, bulk, report = set_up(db)
     page = page_of(db)
     assert page["readmissions"]["demo"] == 30 and page["readmissions"]["sources"]["care_team"] == 1
+    assert page["readmissions"]["demo_effect"] is None            # the floor overrode the 18% on this small crowd
+    assert page["savings"]["measured"]["demo"] == 30 and page["savings"]["measured"]["demo_effect"] is None
     detail = page["readmission_detail"]
     assert detail["enough"] and detail["demo"] == 30
     assert any(c["hidden"] is None and c["known"] > 0 for dim in detail["who"] for c in dim["groups"])
@@ -432,17 +455,39 @@ def test_the_outcomes_page_shows_all_three_panels_and_says_what_is_simulated(cro
     assert (forecast["readmitted"], forecast["not_readmitted"]) == (lr["readmitted"]["known"], lr["not_readmitted"]["known"] - 1)
     checked = prepare_demo.panel_check(db, HID, TODAY)
     assert checked["enough"] and checked["readings"] and checked["conditions"] == forecast["conditions"]
-    assert len(checked["who"]) == 5 and report["topped_up"] == 0
+    past = [e for e in bulk if not e["live"]]
+    assert len(checked["who"]) == 5 and report["draw"]["readmitted"] == sum(e["readmitted"] for e in past)
 
 
-def test_a_draw_with_nobody_readmitted_is_topped_up_so_the_panels_still_show(crowd, monkeypatch):
+def test_a_small_crowd_is_held_to_the_panels_floor_and_says_so(crowd):
     db = crowd
-    monkeypatch.setattr(prepare_demo, "_uniform", lambda pid, salt: 0.999)
     _, bulk, report = set_up(db)
     past = [e for e in bulk if not e["live"]]
-    assert report["topped_up"] == 11 and sum(e["readmitted"] for e in past) == 11
-    assert {e["band"] for e in past if e["readmitted"]} == {"High", "Medium"}        # the likeliest came back
+    # 30 patients expect about 9 readmissions, so the 18% quota is 7: the floor of 11 wins.
+    assert report["draw"]["floor"] == "raised" and report["draw"]["readmitted"] == 11
+    assert report["draw"]["quota"] < 11 and sum(e["readmitted"] for e in past) == 11
+    assert (sum(1 for e in past if e["readmitted"] and e["band"] == "High")
+            >= sum(1 for e in past if e["readmitted"] and e["band"] == "Low"))
     assert page_of(db)["readmission_detail"]["last_readings"]["hidden"] is None
+    # So the page does not say "drawn 18% below" of a run where observed is above expected.
+    page = page_of(db)
+    assert page["readmissions"]["demo_effect"] is None and page["savings"]["measured"]["demo_effect"] is None
+    for doc in db["readmission_outcomes"].find({"demo": True}):
+        assert "demo_effect" not in doc and "18%" not in doc["note"] and "adjusted so" in doc["note"]
+
+
+def test_a_crowd_big_enough_for_the_quota_claims_the_stated_effect(crowd):
+    db = crowd
+    _, bulk, report = set_up(db, count=90)
+    past = [e for e in bulk if not e["live"]]
+    assert len(past) == 45 and report["draw"]["floor"] is None
+    assert report["draw"]["readmitted"] == report["draw"]["quota"] == sum(e["readmitted"] for e in past)
+    docs = list(db["readmission_outcomes"].find({"demo": True}))
+    assert len(docs) == 45 and all(d["demo_effect"] == 0.18 and "18% below" in d["note"] for d in docs)
+    page = page_of(db)
+    assert page["readmissions"]["demo_effect"] == 0.18 and page["savings"]["measured"]["demo_effect"] == 0.18
+    m = page["savings"]["measured"]
+    assert m["observed"] < m["expected"]                                 # fewer came back than expected
 
 
 def test_alerts_about_weeks_set_aside_go_with_them_and_the_rest_stay(crowd):
@@ -454,7 +499,7 @@ def test_alerts_about_weeks_set_aside_go_with_them_and_the_rest_stay(crowd):
         for name in ("clinical_alerts", "notifications"):
             assert db[name].count_documents({"alert_id": f"AL-{i}-0"}) == 1
             assert db[name].count_documents({"alert_id": f"AL-{i}-4"}) == (0 if gone4 else 1)
-    assert db["clinical_alerts"].count_documents({"created_at": {"$gte": "2026"}}) == 0
+    assert db["clinical_alerts"].count_documents({"created_at": {"$gte": "2026"}, "simulated": {"$ne": True}}) == 0
 
 
 def test_running_again_gives_the_same_patients_whatever_the_last_demo_left(crowd):
@@ -483,6 +528,7 @@ def test_undo_puts_back_the_six_and_every_one_of_the_more(crowd):
         assert after[name] == before[name]
     assert dates(db) == rows_before
     assert [d["patient_id"] for d in db["readmission_outcomes"].find()] == ["MIMIC-9091"]
+    assert db["followups"].count_documents({}) == 0 and db["discharge_plans"].count_documents({}) == 0
     assert db[prepare_demo.STATE].count_documents({}) == 0
     assert prepare_demo.undo(db, HID) == []
 
@@ -502,7 +548,8 @@ def test_the_sheet_says_what_was_done_and_what_to_watch(crowd):
     scenes, bulk, report = set_up(db)
     sheet = prepare_demo.bulk_sheet(db, scenes, bulk, report, prepare_demo.panel_check(db, HID, TODAY), 1)
     for words in ("60 more:", "being monitored", "simulated 30-day outcome", "readmitted", "Demo data (simulated)",
-                  "week-1 reading (2026-09-24)", "backfill_model_inputs"):
+                  "week-1 reading (2026-09-24)", "backfill_model_inputs", "18% below expected",
+                  "simulated care-team activity"):
         assert words in sheet
     assert "last stay" not in sheet
 
@@ -515,6 +562,152 @@ def test_the_care_teams_word_replaces_a_simulated_one(crowd):
     doc = db["readmission_outcomes"].find_one({"patient_id": pid})
     assert "demo" not in doc and "outcome_simulated" not in doc
     assert page_of(db)["readmissions"]["demo"] == 29
+
+
+# ---- simulated care-team activity (--count)
+YESTERDAY = TODAY - dt.timedelta(days=1)
+
+
+def day_of(value):
+    """The date of an alert's "YYYY-MM-DD HH:MM:SS" string or of a datetime."""
+    return dt.date.fromisoformat(str(value)[:10])
+
+
+def test_simulated_alerts_are_closed_labelled_and_inside_the_patients_own_days(crowd):
+    db = crowd
+    _, bulk, _ = set_up(db)
+    by = {e["patient_id"]: e for e in bulk}
+    alerts = list(db["clinical_alerts"].find({"simulated": True}))
+    assert len(alerts) > 10 and {a["patient_id"] for a in alerts} <= set(by)
+    assert len({a["alert_id"] for a in alerts}) == len(alerts)
+    for a in alerts:
+        e = by[a["patient_id"]]
+        assert a["status"] in ("responded", "dismissed") and a["acknowledged_at"]
+        assert a["week_number"] is None and a["doctor_id"] == "DR-1" and a["doctor_name"] == "Dr Amina Rahman"
+        assert a["simulated"] and a["demo"] and a["routing_reason"] == "Demo data (simulated)"
+        assert a["forecast"]["current_band"] == e["band"] and a["patient"]["discharge_date"] == e["target"].isoformat()
+        if a["status"] == "responded":
+            assert a["response"]["doctor_name"] == "Demo data (simulated)"
+            assert a["response"]["recommendation"].startswith("Demo data (simulated)")
+        else:
+            assert a["dismissal_reason"] == "Demo data (simulated)" and a["response"] is None
+        assert db["notifications"].count_documents({"alert_id": a["alert_id"]}) == 0
+        raised = day_of(a["created_at"])
+        assert e["target"] + dt.timedelta(days=8) <= raised <= e["target"] + dt.timedelta(days=30)
+        if e["readmit_date"]:
+            assert raised < e["readmit_date"]
+        stamps = [a["created_at"], a["acknowledged_at"], (a["response"] or {}).get("responded_at") or a["dismissed_at"]]
+        assert stamps == sorted(stamps) and all(day_of(t) <= YESTERDAY for t in stamps)
+        if e["readmit_date"]:
+            assert all(day_of(t) < e["readmit_date"] for t in stamps)      # answered before they came back
+    assert {e["band"] for e in bulk if any(a["patient_id"] == e["patient_id"] for a in alerts)} >= {"High", "Medium"}
+    assert any(a["status"] == "dismissed" for a in alerts) and any(a["status"] == "responded" for a in alerts)
+
+
+def test_a_simulated_alert_is_closed_before_the_patient_comes_back():
+    target = TODAY - dt.timedelta(days=40)
+    plan = [{"patient_id": f"MIMIC-{i}", "band": "High", "group": "general", "score": 70.0, "target": target,
+             "readmit_date": target + dt.timedelta(days=9)} for i in range(300)]    # back the day after the first alert
+    alerts = prepare_demo._sim_alerts(plan, TODAY, {})
+    assert alerts and len(alerts) < 300                                             # some answered on day 9 or later are dropped
+    assert all(day_of(a["created_at"]) == target + dt.timedelta(days=8) for a in alerts)
+    for a in alerts:
+        closed = (a["response"] or {}).get("responded_at") or a["dismissed_at"]
+        assert day_of(closed) < target + dt.timedelta(days=9)
+
+
+def test_simulated_followups_are_done_labelled_and_leave_nothing_open(crowd):
+    db = crowd
+    _, bulk, _ = set_up(db)
+    by = {e["patient_id"]: e for e in bulk}
+    docs = list(db["followups"].find({"simulated": True}))
+    assert len(docs) > 10 and len({d["patient_id"] for d in docs}) == len(docs)
+    assert db["followups"].count_documents({}) == len(docs)
+    assert {d["outcome"] for d in docs} <= {"booked", "unreachable", "not_needed"} and len({d["outcome"] for d in docs}) == 3
+    for d in docs:
+        e = by[d["patient_id"]]
+        assert d["status"] == "done" and d["demo"] and d["source"] == "demo"
+        assert "active_patient" not in d and "appointment" not in d and "reason" not in d
+        assert d["requested_by"] == d["done_by"] == d["taken_by"] == prepare_demo.DEMO_BY
+        assert d["note"] == d["outcome_note"] == "Demo data (simulated)"
+        assert e["target"] + dt.timedelta(days=2) <= day_of(d["requested_at"]) <= day_of(d["done_at"]) <= YESTERDAY
+        if e["readmit_date"]:
+            assert day_of(d["done_at"]) < e["readmit_date"]
+        if d["outcome"] == "unreachable":
+            assert len({day_of(t["at"]) for t in d["tries"]}) == 3 and all(t["result"] == "no_answer" for t in d["tries"])
+        assert all(h["by"] == prepare_demo.DEMO_BY for h in d["history"]) and d["history"][-1]["action"] == "done"
+
+
+def test_every_bulk_patient_gets_a_simulated_checklist_and_most_are_complete(crowd):
+    db = crowd
+    _, bulk, _ = set_up(db)
+    plans = {d["patient_id"]: d for d in db["discharge_plans"].find({"simulated": True})}
+    assert set(plans) == {e["patient_id"] for e in bulk} and db["discharge_plans"].count_documents({}) == 60
+    for e in bulk:
+        doc = plans[e["patient_id"]]
+        assert doc["discharge_date"] == e["target"].isoformat() and doc["demo"]
+        assert all(t["by"] == prepare_demo.DEMO_BY and t["done"] for t in doc["checklist"].values())
+        assert "social_screened" not in doc["checklist"]                     # ticks itself from the answers
+    done = discharge_plan.complete_for(db, [(e["patient_id"], e["target"].isoformat()) for e in bulk])
+    assert len(done) == 60 and sum(done.values()) >= 30
+
+
+def test_the_counts_reach_the_outcomes_page(crowd):
+    from api import access
+    db = crowd
+    _, bulk, report = set_up(db)
+    view = access.ScopedDB(db, CM, access.patient_scope(db, CM))
+    since = dt.datetime(2026, 1, 1)
+    alerts = outcomes._alerts(view, since)
+    assert alerts["simulated"] == alerts["raised"] == report["activity"]["alerts"] > 0
+    assert alerts["answered"] == report["activity"]["answered"] and alerts["dismissed"] == report["activity"]["dismissed"]
+    assert alerts["median_hours_to_acknowledge"] is not None and alerts["median_hours_to_answer"] is not None
+    follow = outcomes._followups(view, since.replace(tzinfo=dt.timezone.utc))
+    assert follow["simulated"] == follow["requested"] == follow["done"] == report["activity"]["followups"] > 0
+    by = {o["key"]: o["count"] for o in follow["outcomes"]}
+    assert {k: by[k] for k in ("booked", "unreachable", "not_needed")} == report["activity"]["by_outcome"]
+    rows = list(db["patient_worklist"].find({"patient_id": {"$in": [e["patient_id"] for e in bulk]}}))
+    plans = discharge_plan.summary(db, rows)
+    assert plans["simulated"] == plans["with_plan"] == 60 and plans["complete"] == report["activity"]["complete"]
+    assert report["activity"]["plans"] == 60
+
+
+def test_a_simulated_alert_does_not_meet_the_nightly_forecast(crowd):
+    db = crowd
+    set_up(db)
+    mine = db["clinical_alerts"].find_one({"simulated": True})
+    before = dict(mine)
+    alert, created = doctor_service.create_alert(
+        db, mine["patient_id"], {"severity": "high", "as_of_week": 2, "clinical_group": "general"}, {"hospital_id": HID})
+    assert created is True and alert["alert_id"] != mine["alert_id"]
+    assert db["clinical_alerts"].find_one({"alert_id": mine["alert_id"]}) == before
+
+
+def test_a_preview_reports_the_activity_and_writes_none(crowd):
+    db = crowd
+    scenes = prepare_demo.prepare(db, HID, TODAY)
+    before = snapshot(db)
+    plan, report = prepare_demo.prepare_bulk(db, HID, 60, TODAY, False, {p for _, p, _, _ in scenes})
+    act = report["activity"]
+    assert act["alerts"] > 0 and act["plans"] == 60 and act["answered"] + act["dismissed"] == act["alerts"]
+    assert sum(act["by_outcome"].values()) == act["followups"]
+    assert snapshot(db) == before and db["followups"].count_documents({}) == 0
+    # The same counts as a real run writes.
+    prepare_demo.prepare(db, HID, TODAY, write=True)
+    _, written = prepare_demo.prepare_bulk(db, HID, 60, TODAY, True, {p for _, p, _, _ in scenes})
+    assert written["activity"] == act
+    assert db["clinical_alerts"].count_documents({"simulated": True}) == act["alerts"]
+
+
+def test_simulated_activity_goes_with_undo_even_though_it_is_back_dated(crowd):
+    db = crowd
+    alerts_before = db["clinical_alerts"].count_documents({})
+    set_up(db)
+    assert db["clinical_alerts"].count_documents({"simulated": True}) > 0
+    prepare_demo.undo(db, HID)
+    for name in ("clinical_alerts", "followups", "discharge_plans"):
+        assert db[name].count_documents({"simulated": True}) == 0
+    assert db["clinical_alerts"].count_documents({}) == alerts_before          # the old alerts are back
 
 
 def run_cli(monkeypatch, capsys, db, *args):

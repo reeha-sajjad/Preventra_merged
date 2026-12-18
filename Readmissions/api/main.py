@@ -2298,7 +2298,8 @@ def get_pipeline_status(run_id: str, request: Request):
 # ---------------------------------------------------------------------------
 # The flow, the sandbox and the deploy rules live in api/model_studio.py; these
 # routes only check the role and translate errors. A hospital admin works on
-# their own hospital's models; the superadmin sees every hospital's.
+# their own hospital's models (hidden from hospital admins for now, 2026-12-17:
+# see manage_models in api/access.py); the superadmin sees every hospital's.
 from api import model_studio  # noqa: E402
 
 

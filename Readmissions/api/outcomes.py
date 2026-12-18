@@ -48,9 +48,23 @@ at their last weekly reading before the readmission or day 30. Descriptive: a
 difference says two things went together, never that one caused the other. Any
 group of 1-10 patients is withheld on the server (MIN_GROUP).
 
+WHAT IT SAVES - the readmissions avoided, and what they are worth:
+    measured    expected less observed over every known outcome, demo outcomes
+                included and counted (the page says how many)
+    priced      the avoided readmissions x READMISSION_COST_TOTAL, less
+                INTERVENTION_COST_TOTAL per discharge, and only once MIN_GROUP
+                outcomes are known; never shown as savings when it is negative
+    projected   annual discharges x 13.9% x the High band's share of expected
+                readmissions x the effect x $16,300, less the delivery cost of
+                the High band. The formula and every source are in
+                api/roi_model.py (projected_savings, SAVINGS_SOURCES)
+
 Scoped like everything else: counts over the caller's patients only (the
 ScopedDB view), and only for the roles that run a hospital's care
-(access.ACTIONS view_outcomes). No dollar figures, so a case manager sees it.
+(access.ACTIONS view_outcomes). Dollar figures (What it saves) go only to the
+roles that see costs (access.ACTIONS view_costs); a case manager gets the
+readmissions avoided as counts, and the dollar keys are removed on the server
+(`_without_money`), not hidden by the page.
 """
 from __future__ import annotations
 
@@ -61,7 +75,7 @@ from typing import Optional
 
 from fastapi import HTTPException
 
-from api import access, discharge_plan
+from api import access, discharge_plan, roi_model
 from api.db_utils import get_latest_batch_date
 from ingestion import scheduler
 from models.monitoring_rules import (
@@ -174,7 +188,7 @@ def record(db, user: dict, scope: Optional[list], patient_id: str, readmitted: b
                   "discharge_band": str(row.get("risk_band") or "").title() or None,
                   "hospital_id": own.get("hospital_id"), "recorded_by": _who(user), "recorded_at": _now()},
          # The care team's word replaces a demo script's simulated one.
-         "$unset": {"demo": "", "outcome_simulated": ""}},
+         "$unset": {"demo": "", "outcome_simulated": "", "demo_effect": ""}},
         upsert=True)
     return patient_outcome(db, user, patient_id, today)
 
@@ -225,7 +239,7 @@ def _alerts(view, since: datetime) -> dict:
     docs = [d for d in view["clinical_alerts"].find(
         {"created_at": {"$gte": since.strftime("%Y-%m-%d %H:%M:%S")}},
         {"_id": 0, "status": 1, "created_at": 1, "acknowledged_at": 1, "response.responded_at": 1,
-         "patient.discharge_date": 1}) if _during_monitoring(d)]
+         "patient.discharge_date": 1, "simulated": 1}) if _during_monitoring(d)]
     answered = [d for d in docs if d.get("status") == "responded"]
     acked = [d for d in docs if d.get("acknowledged_at") or d.get("status") == "responded"]
     return {
@@ -235,6 +249,8 @@ def _alerts(view, since: datetime) -> dict:
         "dismissed": sum(1 for d in docs if d.get("status") == "dismissed"),
         "unrouted": sum(1 for d in docs if d.get("status") == "unrouted"),
         "open": sum(1 for d in docs if d.get("status") in ("pending", "unrouted", "acknowledged", "open")),
+        # Written by the demo script (scripts/prepare_demo.py); counted above like any other.
+        "simulated": sum(1 for d in docs if d.get("simulated")),
         "median_hours_to_acknowledge": _median([_hours(d["created_at"], d["acknowledged_at"])
                                                 for d in docs if d.get("acknowledged_at")]),
         "median_hours_to_answer": _median([_hours(d["created_at"], (d.get("response") or {}).get("responded_at"))
@@ -245,11 +261,13 @@ def _alerts(view, since: datetime) -> dict:
 def _followups(view, since: datetime) -> dict:
     from api.followups import OUTCOMES, OVERDUE_DAYS
     docs = list(view["followups"].find({"requested_at": {"$gte": since}},
-                                       {"_id": 0, "status": 1, "outcome": 1, "requested_at": 1, "done_at": 1}))
+                                       {"_id": 0, "status": 1, "outcome": 1, "requested_at": 1, "done_at": 1,
+                                        "simulated": 1}))
     done = [d for d in docs if d.get("status") == "done"]
     now = _now().replace(tzinfo=None)
     return {
         "requested": len(docs), "done": len(done),
+        "simulated": sum(1 for d in docs if d.get("simulated")),
         "outcomes": [{"key": k, "label": label, "count": sum(1 for d in done if d.get("outcome") == k)}
                      for k, label in OUTCOMES.items()],
         "median_days_to_done": _median([(_hours(d["requested_at"], d["done_at"]) or 0) / 24 for d in done
@@ -262,7 +280,7 @@ def _followups(view, since: datetime) -> dict:
 def _contact(db, view, since: datetime, today) -> dict:
     from api.worklist_summary import in_window
     ids = in_window(db, today)
-    monitored = overdue = 0
+    monitored = overdue = monitored_simulated = 0
     if ids:
         for doc in view["weekly_monitoring"].aggregate([
                 {"$match": {"patient_id": {"$in": ids}}},
@@ -271,18 +289,20 @@ def _contact(db, view, since: datetime, today) -> dict:
                     "week_number": "$week_number", "observed": {"$ifNull": ["$observed", True]},
                     "risk_band": "$risk_band", "red_flags": {"$ifNull": ["$red_flags", []]},
                     "week_date": {"$ifNull": ["$week_date", None]},
-                    "days_after_discharge": {"$ifNull": ["$days_after_discharge", None]}}}}}]):
+                    "days_after_discharge": {"$ifNull": ["$days_after_discharge", None]},
+                    "source": {"$ifNull": ["$source", None]}}}}}]):
             week0 = next((w for w in doc["weeks"] if w.get("week_number") == 0), None)
             start = _as_date((week0 or {}).get("week_date"))
             if start is None or (today - start).days > MONITORING_DAYS:
                 continue
             monitored += 1
+            monitored_simulated += any(w.get("source") == "simulated" for w in doc["weeks"])
             overdue += contact_gap(doc["weeks"], today)["overdue"]
     docs = list(view["checkins"].find({"at": {"$gte": since}}, {"_id": 0, "patient_id": 1, "by_role": 1,
                                                                 "red_flags": 1, "simulated": 1}))
     # A record a script wrote for the demo (scripts/prepare_demo.py) is not a patient sending anything.
     sent = [c for c in docs if not c.get("simulated")]
-    return {"monitored_now": monitored, "overdue_now": overdue,
+    return {"monitored_now": monitored, "overdue_now": overdue, "monitored_simulated": monitored_simulated,
             "checkins": len(sent), "checkin_patients": len({c["patient_id"] for c in sent}),
             "by_caretaker": sum(1 for c in sent if c.get("by_role") == "caretaker"),
             "with_red_flags": sum(1 for c in sent if c.get("red_flags")),
@@ -366,7 +386,7 @@ def _known_outcomes(db, view, batch: Optional[str], today) -> tuple:
         known[(str(s["patient_id"]), when.isoformat())] = (
             float(reg["risk_score"]), str(reg.get("risk_band") or "").title(), bool(s["readmitted_30d"]), "records",
             {"readmit_date": None, "hospital_id": s.get("hospital_id"), "n_prior_adm": reg.get("n_prior_adm"),
-             "demo": False})
+             "demo": False, "demo_effect": None})
     # The care team's own record wins for the same discharge.
     for d in db[COLLECTION].find(access.scope_query(scope), {"_id": 0}):
         key = (str(d["patient_id"]), d["discharge_date"])
@@ -374,7 +394,7 @@ def _known_outcomes(db, view, batch: Optional[str], today) -> tuple:
         known[key] = (
             float(d.get("discharge_score") or 0), d.get("discharge_band") or "", bool(d["readmitted"]), "care_team",
             {"readmit_date": d.get("readmit_date"), "hospital_id": d.get("hospital_id"), "n_prior_adm": earlier,
-             "demo": bool(d.get("demo"))})
+             "demo": bool(d.get("demo")), "demo_effect": d.get("demo_effect")})
     # Every discharge whose outcome could be known by now: the current ones on
     # the worklist past their 30 days, and any with a known outcome - a
     # readmission is known the day it happens, before the 30 days are up.
@@ -385,6 +405,13 @@ def _known_outcomes(db, view, batch: Optional[str], today) -> tuple:
     closed |= set(known)
     rows = [(pid, day, *values) for (pid, day), values in known.items()]
     return rows, len(closed)
+
+
+def _demo_effect(rows) -> Optional[float]:
+    """The effect the demo outcomes were drawn at (scripts/prepare_demo.py), or None when there are
+    none, they were drawn at different effects, or they were drawn before the effect was recorded."""
+    effects = {r[6].get("demo_effect") for r in rows if r[6].get("demo")}
+    return effects.pop() if len(effects) == 1 else None
 
 
 def _observed_vs_expected(rows: list) -> dict:
@@ -780,6 +807,81 @@ def _readmission_detail(db, view, rows: list, batch: Optional[str]) -> dict:
             "last_readings": _readings_before(rows, facts)}
 
 
+# ============================================================ what it saves
+def _high_share(view, batch: Optional[str]) -> dict:
+    """The High band's share of the readmissions this hospital's discharge scores expect, and of
+    its discharges. Falls back to Preventra's own testing figures until it has scored discharges."""
+    n = n_high = 0
+    total = high = 0.0
+    if batch:
+        for r in view["patient_worklist"].find({"batch_date": batch},
+                                               {"_id": 0, "risk_score": 1, "risk_band": 1}):
+            score = _number(r.get("risk_score"))
+            if score is None or score < 0:
+                continue
+            n += 1
+            total += score
+            if str(r.get("risk_band") or "").title() == "High":
+                n_high += 1
+                high += score
+    if n == 0 or total <= 0:
+        return {"high_share_of_readmissions": roi_model.FALLBACK_HIGH_SHARE_OF_READMISSIONS,
+                "high_share_of_discharges": roi_model.FALLBACK_HIGH_SHARE_OF_DISCHARGES,
+                "high_share_basis": "fallback", "scored_discharges": 0}
+    return {"high_share_of_readmissions": round(high / total, 4),
+            "high_share_of_discharges": round(n_high / n, 4),
+            "high_share_basis": "hospital", "scored_discharges": n}
+
+
+def _measured(rows: list) -> dict:
+    """Readmissions avoided at this hospital: expected less observed over every known outcome (demo
+    outcomes included, and counted). Priced only when something was avoided - a negative figure is
+    never shown as savings."""
+    out = {"min_group": MIN_GROUP, "known": len(rows), "demo": sum(1 for r in rows if r[6].get("demo")),
+           "demo_effect": _demo_effect(rows), "enough": len(rows) >= MIN_GROUP}
+    if not out["enough"]:
+        return out
+    expected = sum(r[2] for r in rows) / 100
+    observed = sum(1 for r in rows if r[4])
+    avoided = round(expected - observed, 1)
+    out.update(expected=round(expected, 1), observed=observed, avoided=avoided)
+    if avoided > 0:
+        gross = round(avoided * roi_model.READMISSION_COST_TOTAL)
+        delivery = round(roi_model.INTERVENTION_COST_TOTAL * len(rows))
+        out.update(gross_usd=gross, delivery_usd=delivery, net_usd=gross - delivery)
+    return out
+
+
+def _without_money(value):
+    """Every dollar key is named with "usd" so this can drop them all, at any depth."""
+    if isinstance(value, dict):
+        return {k: _without_money(v) for k, v in value.items() if "usd" not in k}
+    if isinstance(value, list):
+        return [_without_money(v) for v in value]
+    return value
+
+
+def savings(view, user: dict, rows: list, batch: Optional[str]) -> dict:
+    """The What it saves section. The dollar figures are taken out HERE for roles that cannot see
+    costs; the page does not decide that."""
+    costs = access.sees_costs(user)
+    share = _high_share(view, batch)
+    per = roi_model.projected_savings(1, share["high_share_of_readmissions"],
+                                      share["high_share_of_discharges"], rounded=False)
+    scenarios = [{**{k: s[k] for k in ("key", "label", "effect", "base", "basis", "source")},
+                  "per_discharge": {k: s[k] for k in ("readmissions_avoided", "gross_usd",
+                                                      "delivery_usd", "net_usd")}} for s in per]
+    projected = {"default_annual_discharges": roi_model.DEFAULT_ANNUAL_DISCHARGES,
+                 "readmission_rate": roi_model.NATIONAL_READMISSION_RATE, **share,
+                 "readmission_cost_usd": roi_model.READMISSION_COST_TOTAL,
+                 "delivery_cost_usd": roi_model.INTERVENTION_COST_TOTAL,
+                 "usd_price_year": roi_model.PRICE_YEAR, "scenarios": scenarios}
+    sources = [{k: v for k, v in s.items() if k != "money"}
+               for s in roi_model.SAVINGS_SOURCES if costs or not s["money"]]
+    out = {"costs_shown": costs, "measured": _measured(rows), "projected": projected, "sources": sources}
+    return out if costs else _without_money(out)
+
+
 def page(db, view, user: dict, days: int = 30, today=None) -> dict:
     access.require(user, "view_outcomes")
     if days not in PERIODS:
@@ -812,5 +914,7 @@ def page(db, view, user: dict, days: int = 30, today=None) -> dict:
             "sources": {"records": sum(1 for r in rows if r[5] == "records"),
                         "care_team": sum(1 for r in rows if r[5] == "care_team" and not r[6].get("demo"))},
             "demo": sum(1 for r in rows if r[6].get("demo")),
+            "demo_effect": _demo_effect(rows),
         },
+        "savings": savings(view, user, rows, batch),
     }

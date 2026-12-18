@@ -1489,7 +1489,8 @@ def get_doctor_workload(db, doctor_name: Optional[str] = None) -> dict:
                                                        e["assigned_patients"]), reverse=True)
 
     unrouted = db[CLINICAL_ALERTS].count_documents({"status": "unrouted"})
-    responded = db[CLINICAL_ALERTS].count_documents({"status": "responded"})
+    # Not the alerts the demo script simulated (scripts/prepare_demo.py): nobody answered those.
+    responded = db[CLINICAL_ALERTS].count_documents({"status": "responded", "simulated": {"$ne": True}})
 
     return {
         "workload": workload,

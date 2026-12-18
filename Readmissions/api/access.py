@@ -100,7 +100,11 @@ ACTIONS = {
     # Model Studio (api/model_studio.py): training on uploaded hospital data and
     # choosing which model scores that hospital's patients. An administrative
     # decision about the hospital's tooling, so the roles that run the account.
-    "manage_models":  ("superadmin", "hospital_admin"),
+    # Hidden from hospital admins for now (2026-12-17): the superadmin only.
+    # To put them back: ("superadmin", "hospital_admin") here, the same in
+    # STUDIO_ROLES (frontend/src/roles.js), and flip tests/units/test_studio_access.py.
+    # A model a hospital admin already deployed keeps scoring meanwhile.
+    "manage_models":  ("superadmin",),
     # The hospital's ingest credentials and code mappings (api/ingest.py):
     # which systems may send its records, and how its codes are read.
     "manage_ingest":  ("superadmin", "hospital_admin"),
@@ -118,8 +122,10 @@ ACTIONS = {
     "view_mood":      ("doctor", "nurse", "case_manager"),
     # The Outcomes page (api/outcomes.py): how the hospital acted on alerts,
     # follow-ups and discharge plans, and readmissions observed against
-    # expected. Counts about the whole hospital and no money, so the roles that
-    # run its care - a case manager included.
+    # expected. Counts about the whole hospital, so the roles that run its care -
+    # a case manager included. Its "What it saves" dollar figures go only to the
+    # view_costs roles: a case manager gets the readmissions avoided as counts,
+    # with the dollar keys removed on the server (outcomes._without_money).
     "view_outcomes":  ("superadmin", "hospital_admin", "case_manager"),
     # Adding or removing a patient's own checklist items and check-in questions
     # (api/discharge_plan.py): the doctor and case manager who plan their care.
