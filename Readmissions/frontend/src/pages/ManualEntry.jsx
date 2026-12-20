@@ -357,7 +357,7 @@ function TypedPatient({ categoricals, canAdd }) {
         <div className="flex flex-wrap items-center justify-end gap-4">
           <span className="text-sm text-gray-600">
             {linked?.basis === 'stored'
-              ? `Filled from ${lookup.id}. Fields this form doesn't show come from their stored record. Nothing is saved.`
+              ? `Filled from ${lookup.id}. Nothing is saved.`
               : `${filledFieldCount(form)} field${filledFieldCount(form) === 1 ? '' : 's'} supplied — the rest score as unknown. Nothing is saved.`}
           </span>
           <button
