@@ -8,6 +8,7 @@ import { getMyPatients } from '../api';
 import { readClaims } from '../api/auth';
 import RiskBadge from '../components/shared/RiskBadge';
 import TrendStatusBadge from '../components/shared/TrendStatusBadge';
+import CopyableId from '../components/shared/CopyableId';
 import { EmergencyAccessButton } from '../components/emergency/EmergencyAccess';
 
 /**
@@ -203,7 +204,7 @@ export default function MyPatients() {
                 {data.attention.map((p) => (
                   <tr key={p.id} onClick={() => navigate(`/patients/${encodeURIComponent(p.id)}`)}
                       className="group cursor-pointer transition-colors hover:bg-blue-50/50">
-                    <td className="whitespace-nowrap px-5 py-3 font-semibold text-gray-800">{p.id}</td>
+                    <td className="whitespace-nowrap px-5 py-3 font-semibold text-gray-800"><CopyableId id={p.id} /></td>
                     <td className="whitespace-nowrap px-5 py-3">
                       <span className="mr-2 font-bold text-gray-900">{p.risk_score.toFixed(1)}%</span>
                       <RiskBadge riskBand={p.risk_band} size="sm" />

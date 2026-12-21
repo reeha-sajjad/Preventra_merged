@@ -5,6 +5,7 @@ import ConditionFilter from './ConditionFilter';
 import RiskBadge from '../shared/RiskBadge';
 import TrendStatusBadge from '../shared/TrendStatusBadge';
 import CareTeamDialog from '../shared/CareTeamDialog';
+import CopyableId from '../shared/CopyableId';
 import { can, ASSIGN_ROLES, INSURER_ROLES } from '../../roles';
 import { ChevronRight, ChevronLeft, AlertCircle, ArrowUp, ArrowDown, ArrowDownUp,
          Download, Users } from 'lucide-react';
@@ -557,7 +558,7 @@ export default function PatientWorklist({ onSelectPatient, refreshKey = 0 }) {
                     <RiskBadge riskBand={row.risk_band} size="sm" />
                   </td>
                   <td className="px-6 py-3 font-semibold text-gray-800">
-                    {row.id}
+                    <CopyableId id={row.id} />
                     {row.member_id && <div className="text-xs font-mono font-normal text-gray-500">{row.member_id}</div>}
                   </td>
                   <td className="px-6 py-3"><CareTeamCell row={row} /></td>

@@ -11,7 +11,7 @@ import PharmacySelect from '../components/pharmacy/PharmacySelect';
 import DriverCard from '../components/shared/DriverCard';
 import ClinicalGate from '../components/shared/ClinicalGate';
 import {
-  MimicPatientForm, IdentityFields, emptyForm, emptyIdentity, identityPayload, filledFieldCount,
+  MimicPatientForm, IdentityFields, emptyForm, emptyIdentity, identityPayload,
   ALL_FIELD_KEYS, CATEGORICAL_FIELDS, ENCOUNTER_FLAGS, MEDICATION_FLAGS, COMORBIDITIES,
 } from '../components/shared/PatientFormFields';
 import {
@@ -355,11 +355,9 @@ function TypedPatient({ categoricals, canAdd }) {
         {error && <ErrorBox title="Could not calculate">{error}</ErrorBox>}
 
         <div className="flex flex-wrap items-center justify-end gap-4">
-          <span className="text-sm text-gray-600">
-            {linked?.basis === 'stored'
-              ? `Filled from ${lookup.id}. Nothing is saved.`
-              : `${filledFieldCount(form)} field${filledFieldCount(form) === 1 ? '' : 's'} supplied — the rest score as unknown. Nothing is saved.`}
-          </span>
+          {linked?.basis === 'stored' && (
+            <span className="text-sm text-gray-600">Filled from {lookup.id}. Nothing is saved.</span>
+          )}
           <button
             type="submit"
             disabled={calculating}
