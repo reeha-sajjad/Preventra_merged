@@ -22,10 +22,14 @@ editable rather than buried in a prompt.
 
 Public anchors used for the defaults:
   - AHRQ HCUP Statistical Brief #304 (Jiang & Hensche, Sept 2023): the mean
-    hospital cost of an adult 30-day all-cause readmission in 2020 was 16,300
-    USD, all payers, 12.4% above the 14,500 USD index stay.
+    hospital cost of a 30-day all-cause readmission in 2020 (patients aged 1 and
+    older) was 16,300 USD, all payers, 12.4% above the 14,500 USD index stay.
     READMISSION_COST_TOTAL equals it exactly; the five line items are an
     illustrative split of that figure, not separately sourced.
+  - AHRQ HCUP Statistical Brief #304, Figure 2: the mean cost of a readmission
+    by the body system of the index stay's principal diagnosis (circulatory
+    17,700, neoplasms 20,200, mental/behavioral 8,800 ...), used by the
+    Outcomes page's "What it saves" section (READMISSION_COST_BY_BODY_SYSTEM).
   - Mean readmission length of stay is approximately 5.2 days.
   - Meta-analyses of transitional-care and post-discharge follow-up programmes
     report a relative reduction in 30-day readmission of roughly 20-30%.
@@ -62,6 +66,7 @@ from the monitoring series is an input here.
 
 from __future__ import annotations
 
+import re
 from typing import Optional
 
 # ---------------------------------------------------------------------------
@@ -152,6 +157,13 @@ BREAK_EVEN_RISK_PCT = round(
 # ---------------------------------------------------------------------------
 # The single source of truth for the Outcomes page's "What it saves" section
 # (api/outcomes.py) and for the demo outcomes (scripts/prepare_demo.py).
+#
+# Each readmission is priced by the diagnosis of the stay it followed (see "What
+# one readmission costs, by diagnosis" below). The page lets the reader move
+# three sliders - the reduction in readmissions, discharges a year and the
+# delivery cost per patient - and does the arithmetic of projected_by_group and
+# break_even_effect in the browser as they move; the bounds are the *_RANGE
+# constants here. projected_savings is kept for the flat $16,300 case.
 HCUP_SB304_URL = "https://hcup-us.ahrq.gov/reports/statbriefs/sb304-readmissions-2016-2020.jsp"
 
 # 30-day all-cause readmissions per index admission, all payers, HCUP SB #304.
@@ -172,6 +184,13 @@ FALLBACK_BASIS = "Preventra internal testing on historical hospital records"
 
 DEFAULT_ANNUAL_DISCHARGES = 10_000
 
+# The bounds of the Outcomes page's three sliders, sent to the page so it holds
+# no magic numbers. `input_max` is how far the typed discharge count may go
+# beyond the slider's own end.
+EFFECT_RANGE = {"min": 0.0, "max": 0.40, "step": 0.01, "default": BASE_EFFECT}
+ANNUAL_RANGE = {"min": 0, "max": 50_000, "step": 500, "input_max": 1_000_000}
+DELIVERY_COST_RANGE_USD = {"min": 0, "max": 1_000, "step": 10}
+
 EFFECT_SCENARIOS = (
     {"key": "cautious", "label": "Cautious", "effect": 0.10,
      "basis": "Near the cautious end of Leppin 2014's 95% interval (RR 0.73-0.91)",
@@ -184,6 +203,104 @@ EFFECT_SCENARIOS = (
      "source": "project_red"},
 )
 
+# ---------------------------------------------------------------------------
+# What one readmission costs, by diagnosis
+# ---------------------------------------------------------------------------
+# AHRQ HCUP Statistical Brief #304, "Characteristics of 30-Day All-Cause
+# Hospital Readmissions, 2016-2020" (Jiang & Hensche, September 2023), Figure 2:
+# the average cost of a 30-day all-cause readmission by the CCSR body system of
+# the INDEX stay's principal diagnosis, all payers, patients aged 1 and over,
+# Nationwide Readmissions Database 2020; cost = charges x HCUP cost-to-charge
+# ratios, to the nearest $100. Its "overall" bar is $16,300, which is
+# READMISSION_COST_TOTAL. Figures are exactly as printed.
+#
+# Statistical Brief #307 (adults, 2020) was also checked and is NOT used: it
+# prints all-payer condition costs only for the 20 dearest conditions (rare ones
+# such as arterial dissection) and the top five per payer, so it cannot price
+# heart failure, sepsis, COPD or diabetes.
+#
+# PRICING RULE: a discharge is priced by the body system of its principal
+# diagnosis code. One with no code, or whose code has no body-system figure
+# (symptoms, health-services and external-cause codes, anything unrecognised),
+# is priced at READMISSION_COST_TOTAL and counted as "national average" - the
+# page says how much of each row was priced that way.
+READMISSION_COST_BY_BODY_SYSTEM = {
+    "MAL": {"label": "Congenital malformations", "cost": 26300.0},
+    "NEO": {"label": "Neoplasms", "cost": 20200.0},
+    "INF": {"label": "Infectious/parasitic diseases", "cost": 18800.0},
+    "INJ": {"label": "Injury, poisoning, external causes", "cost": 18400.0},
+    "CIR": {"label": "Circulatory system diseases", "cost": 17700.0},
+    "MUS": {"label": "Musculoskeletal system diseases", "cost": 17500.0},
+    "NVS": {"label": "Nervous system diseases", "cost": 17100.0},
+    "BLD": {"label": "Blood diseases", "cost": 16900.0},
+    "DIG": {"label": "Digestive system diseases", "cost": 16400.0},
+    "RSP": {"label": "Respiratory system diseases", "cost": 16400.0},
+    "EYE": {"label": "Eye/adnexa diseases", "cost": 15800.0},
+    "EAR": {"label": "Ear/mastoid process diseases", "cost": 15500.0},
+    "END": {"label": "Endocrine/metabolic diseases", "cost": 15200.0},
+    "GEN": {"label": "Genitourinary system diseases", "cost": 15200.0},
+    "SKN": {"label": "Skin diseases", "cost": 15000.0},
+    "PNL": {"label": "Perinatal period conditions", "cost": 12800.0},
+    "MBD": {"label": "Mental/behavioral disorders", "cost": 8800.0},
+    "PRG": {"label": "Pregnancy/childbirth", "cost": 7700.0},
+}
+
+# ICD-10 first letter -> body system. CCSR body systems are built from ICD-10-CM
+# chapters; CCSR moves a few codes between systems, so a handful of discharges
+# may be priced under a neighbouring system's figure. MIMIC's ICD-9 codes are
+# mapped by the equivalent ICD-9 chapters (_ICD9_CHAPTERS).
+_ICD10_LETTER = {"A": "INF", "B": "INF", "C": "NEO", "E": "END", "F": "MBD", "G": "NVS",
+                 "I": "CIR", "J": "RSP", "K": "DIG", "L": "SKN", "M": "MUS", "N": "GEN",
+                 "O": "PRG", "P": "PNL", "Q": "MAL", "S": "INJ", "T": "INJ"}
+# (first three digits up to and including, body system); 780-799 are symptoms.
+_ICD9_CHAPTERS = ((139, "INF"), (239, "NEO"), (279, "END"), (289, "BLD"), (319, "MBD"),
+                  (359, "NVS"), (379, "EYE"), (389, "EAR"), (459, "CIR"), (519, "RSP"),
+                  (579, "DIG"), (629, "GEN"), (679, "PRG"), (709, "SKN"), (739, "MUS"),
+                  (759, "MAL"), (779, "PNL"), (799, None), (999, "INJ"))
+
+
+def body_system_of(code) -> Optional[str]:
+    """
+    The HCUP body-system key of a principal diagnosis code, or None when the code
+    is missing or belongs to no body system (symptoms, health-services and
+    external-cause codes, anything unrecognised). Codes are stored without dots;
+    dots, spaces and case are tolerated.
+    """
+    from models.icd_groups import infer_version
+    c = str(code or "").replace(".", "").strip().upper()
+    if not c:
+        return None
+    if re.match(r"^E8\d", c):
+        return "END"        # ICD-10-CM E80-E89; infer_version reads E8xx as an ICD-9 external cause, never a principal diagnosis
+    if infer_version(c) == 9:
+        if not c[:3].isdigit():
+            return None                      # ICD-9 V and E codes
+        n = int(c[:3])
+        return next((system for upper, system in _ICD9_CHAPTERS if n <= upper), None) if n >= 1 else None
+    n = int(c[1:3]) if c[1:3].isdigit() else None
+    letter = c[0]
+    if letter == "D":
+        return "NEO" if n is None or n <= 49 else "BLD"
+    if letter == "H":
+        return None if n is None else "EYE" if n <= 59 else "EAR"
+    if letter == "U":
+        return "INF" if c.startswith("U071") else None          # COVID-19
+    return _ICD10_LETTER.get(letter)
+
+
+def readmission_cost_for_code(code) -> dict:
+    """
+    What a readmission after a stay with this principal diagnosis costs:
+    {"system": key or None, "cost": USD, "sourced": whether the cost is the
+    body system's own figure}. Falls back to READMISSION_COST_TOTAL.
+    """
+    system = body_system_of(code)
+    entry = READMISSION_COST_BY_BODY_SYSTEM.get(system) if system else None
+    if entry is None:
+        return {"system": None, "cost": READMISSION_COST_TOTAL, "sourced": False}
+    return {"system": system, "cost": entry["cost"], "sourced": True}
+
+
 # Where each figure on the page comes from. `money` marks the entries that quote
 # a dollar amount: the server leaves those out for roles that cannot see costs.
 # `year` is the year of the DATA, where the source has one; a citation that
@@ -191,9 +308,25 @@ EFFECT_SCENARIOS = (
 SAVINGS_SOURCES = (
     {"key": "hcup_cost", "money": True,
      "figure": f"${READMISSION_COST_TOTAL:,.0f}",
-     "what": ("Mean hospital cost of an adult 30-day all-cause readmission, all "
-              "payers, 2020 - 12.4% above the $14,500 index stay"),
+     "what": ("Mean hospital cost of a 30-day all-cause readmission, all payers, "
+              "patients aged 1 and older, 2020 - 12.4% above the $14,500 index stay; used for a "
+              "discharge whose principal diagnosis has no body-system figure (no "
+              "code, or a symptom or health-services code)"),
      "source": "AHRQ HCUP Statistical Brief #304 (2023)",
+     "year": "2020", "url": HCUP_SB304_URL},
+    {"key": "hcup_body_system", "money": True,
+     "figure": (f"${min(v['cost'] for v in READMISSION_COST_BY_BODY_SYSTEM.values()):,.0f}-"
+                f"${max(v['cost'] for v in READMISSION_COST_BY_BODY_SYSTEM.values()):,.0f}"),
+     "what": ("Mean cost of a 30-day all-cause readmission by the body system of "
+              "the index stay's principal diagnosis, all payers - for example "
+              f"circulatory ${READMISSION_COST_BY_BODY_SYSTEM['CIR']['cost']:,.0f}, "
+              f"infectious ${READMISSION_COST_BY_BODY_SYSTEM['INF']['cost']:,.0f}, "
+              f"neoplasms ${READMISSION_COST_BY_BODY_SYSTEM['NEO']['cost']:,.0f}, "
+              f"genitourinary ${READMISSION_COST_BY_BODY_SYSTEM['GEN']['cost']:,.0f}, "
+              f"mental/behavioral ${READMISSION_COST_BY_BODY_SYSTEM['MBD']['cost']:,.0f}. "
+              "Each discharge is priced by the body system of its principal "
+              "diagnosis code"),
+     "source": "AHRQ HCUP Statistical Brief #304 (2023), Figure 2",
      "year": "2020", "url": HCUP_SB304_URL},
     {"key": "hcup_rate", "money": False,
      "figure": "13.9 per 100",
@@ -218,7 +351,8 @@ SAVINGS_SOURCES = (
      "figure": f"${INTERVENTION_COST_TOTAL:,.0f}",
      "what": ("Cost of delivering the follow-up program to one patient for 30 "
               "days: coordinator, pharmacist, monitoring, scheduling and platform "
-              "- to be replaced by the hospital's own figures"),
+              "- to be replaced by the hospital's own figures - change it with the "
+              "Delivery cost slider on the Outcomes page"),
      "source": "Preventra's itemized default", "year": None, "url": None},
     {"key": "high_share", "money": False,
      "figure": "60.1% of readmissions, 34.5% of discharges",
@@ -262,6 +396,47 @@ def projected_savings(annual_discharges, high_share_of_readmissions,
             "delivery_usd": delivery, "net_usd": net,
         })
     return out
+
+
+def projected_by_group(annual_discharges, effect, groups, high_share_of_discharges,
+                       delivery_cost=INTERVENTION_COST_TOTAL) -> dict:
+    """
+    projected_savings with each diagnosis group priced at its own cost per
+    readmission, for one effect and one delivery cost (the Outcomes page's sliders).
+    `groups` items carry `key`, `high_share_of_readmissions` and `cost_usd`. Per group:
+
+        expected  = annual x NATIONAL_READMISSION_RATE x high_share_of_readmissions
+        avoided   = expected x effect
+        gross_usd = avoided x cost_usd
+
+    delivery_usd = annual x high_share_of_discharges x delivery_cost, and
+    net_usd = gross_usd - delivery_usd. Unrounded. The page (Outcomes.jsx, Savings)
+    does this same arithmetic as the sliders move; change them together.
+    """
+    rows = []
+    for g in groups:
+        expected = annual_discharges * NATIONAL_READMISSION_RATE * g["high_share_of_readmissions"]
+        avoided = expected * effect
+        rows.append({"key": g["key"], "expected": expected, "avoided": avoided,
+                     "gross_usd": avoided * g["cost_usd"]})
+    gross = sum(r["gross_usd"] for r in rows)
+    delivery = annual_discharges * high_share_of_discharges * delivery_cost
+    return {"groups": rows, "readmissions_avoided": sum(r["avoided"] for r in rows),
+            "gross_usd": gross, "delivery_usd": delivery, "net_usd": gross - delivery}
+
+
+def break_even_effect(groups, high_share_of_discharges, delivery_cost) -> Optional[float]:
+    """
+    The reduction in readmissions at which net_usd is zero, or None when the
+    groups carry no cost. The annual discharge count cancels:
+
+        effect = high_share_of_discharges x delivery_cost
+                 / (NATIONAL_READMISSION_RATE x sum(share_g x cost_usd_g))
+    """
+    weighted = sum(g["high_share_of_readmissions"] * g["cost_usd"] for g in groups)
+    if weighted <= 0:
+        return None
+    return high_share_of_discharges * delivery_cost / (NATIONAL_READMISSION_RATE * weighted)
 
 
 # Trend statuses from the monitoring series that mean "getting better".

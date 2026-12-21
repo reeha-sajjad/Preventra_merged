@@ -14,7 +14,8 @@ import SourceNote from '../components/shared/SourceNote';
  * observed against what the discharge scores expected, and who came back - by
  * patient, condition and last readings, every group of fewer than 11 withheld
  * by the server. For hospital admins, case managers and the superadmin. Counts
- * over the caller's patients only.
+ * over the caller's patients only. "What it saves" prices each readmission by the
+ * diagnosis (api/roi_model.py) and projects it with three sliders.
  */
 const hours = (h) => (h === null || h === undefined ? '—' : h < 1 ? `${Math.round(h * 60)} min` : h < 48 ? `${h} h` : `${Math.round(h / 24)} days`);
 const pct = (n, d) => (d ? `${Math.round((100 * n) / d)}%` : '—');
@@ -26,6 +27,7 @@ const sim = (n, what) => (n ? ` ${n.toLocaleString()} ${what} simulated by the d
 const usd = (v) => (v === null || v === undefined ? '—' : `${v < 0 ? '−' : ''}$${Math.abs(Math.round(v)).toLocaleString('en-US')}`);
 const usdShort = (v) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 2 }).format(v);
 const sharePct = (x) => `${(100 * x).toFixed(1)}%`;
+const oneDecimal = (v) => `${v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`;
 const HIDDEN = {
   small: 'Fewer than 11 patients - hidden',
   complement: 'Hidden so the smaller group beside it cannot be worked out',
@@ -81,8 +83,13 @@ export default function Outcomes() {
   const [days, setDays] = useState(30);
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
-  // What was typed into "Discharges a year" (null: the default). Kept here so changing the period does not reset it.
+  // The three "What it saves" controls: what was typed into "Discharges a year" (null: the default), the
+  // Readmission reduction in whole percent (null: the server's default) and the Delivery cost per patient in
+  // dollars (null: the server's default). Kept here so changing the period does not reset them.
   const [annual, setAnnual] = useState(null);
+  const [effectPct, setEffectPct] = useState(null);
+  const [deliveryCost, setDeliveryCost] = useState(null);
+  const what = { annual, setAnnual, effectPct, setEffectPct, deliveryCost, setDeliveryCost };
 
   useEffect(() => {
     let live = true;
@@ -121,12 +128,12 @@ export default function Outcomes() {
           {[...Array(8)].map((_, i) => <div key={i} className="h-28 rounded-lg bg-gray-100" />)}
         </div>
       )}
-      {data && <Body data={data} annual={annual} setAnnual={setAnnual} />}
+      {data && <Body data={data} what={what} />}
     </div>
   );
 }
 
-function Body({ data, annual, setAnnual }) {
+function Body({ data, what }) {
   const { alerts: a, followups: f, contact: c, discharge_planning: p, readmissions: r } = data;
   return (
     <>
@@ -204,7 +211,7 @@ function Body({ data, annual, setAnnual }) {
 
       <Readmissions r={r} />
 
-      {data.savings && <Savings s={data.savings} annual={annual} setAnnual={setAnnual} />}
+      {data.savings && <Savings s={data.savings} what={what} />}
 
       {data.readmission_detail && <ReadmissionDetail d={data.readmission_detail} />}
     </>
@@ -212,25 +219,228 @@ function Body({ data, annual, setAnnual }) {
 }
 
 /**
- * What it saves (api/outcomes.py savings): the readmissions avoided and what they
- * are worth. Measured at this hospital, and projected from published evidence.
- * The server leaves every dollar figure out for a role that cannot see costs
- * (`costs_shown`), so this page only formats what arrives.
+ * A labeled slider with its current value shown beside the label. `children` go under it
+ * (the typed-number box of "Discharges a year").
  */
-function Savings({ s, annual, setAnnual }) {
+function RangeField({ id, label, min, max, step, value, onChange, valueText, display, minLabel, maxLabel, list, hint, children }) {
+  return (
+    <div className="space-y-1">
+      <div className="flex items-baseline justify-between gap-3">
+        <label htmlFor={id} className="text-sm font-medium text-gray-700">{label}</label>
+        <output htmlFor={id} className="text-sm font-semibold tabular-nums text-gray-900">{display}</output>
+      </div>
+      <input id={id} type="range" min={min} max={max} step={step} value={value} list={list}
+        aria-valuetext={valueText} onChange={(e) => onChange(Number(e.target.value))}
+        className="w-full rounded accent-ns-navy focus:outline-none focus-visible:ring-2 focus-visible:ring-ns-navy/40" />
+      <div className="flex justify-between text-xs text-gray-500"><span>{minLabel}</span><span>{maxLabel}</span></div>
+      {children}
+      {hint && <p className="text-xs text-gray-600">{hint}</p>}
+    </div>
+  );
+}
+
+// How a row's cost per readmission was found: by the body system of its patients' diagnoses, or the national average.
+function PricedBy({ share }) {
+  const text = share <= 0 ? 'by body system (AHRQ)' : share >= 1 ? 'national average'
+    : `${Math.min(99, Math.max(1, Math.round(share * 100)))}% at national average`;
+  return <div className="text-xs font-normal text-gray-500">{text}</div>;
+}
+
+const TABLE = 'min-w-full text-sm';
+const HEAD = 'bg-gray-50 text-left text-xs font-semibold uppercase tracking-wide text-gray-600';
+const NUM = 'px-4 py-2.5 text-right tabular-nums text-gray-800';
+
+/**
+ * The projection: the three sliders, what they give, and the by-diagnosis table. Needs the by-diagnosis
+ * payload and slider bounds, which an API deployed before them does not send - then it shows nothing.
+ */
+function Projected({ s, what, dc }) {
+  const p = s.projected;
+  const money = s.costs_shown;
+  if (!p.by_group || !p.annual_range || !p.effect_range) return null;
+  const ar = p.annual_range;
+  const er = p.effect_range;
+  const dr = p.delivery_cost_range_usd;                     // undefined without money
+  const typed = what.annual ?? String(p.default_annual_discharges);
+  const n = Math.min(ar.input_max, Math.max(0, Math.floor(Number(typed) || 0)));
+  const effectPct = what.effectPct ?? Math.round(er.default * 100);
+  const effect = effectPct / 100;
+  const groups = p.by_group.map((g) => {
+    const expected = n * p.readmission_rate * g.high_share_of_readmissions;
+    const avoided = expected * effect;
+    return { ...g, expected, avoided, gross: money ? avoided * g.cost_usd : null };
+  });
+  const avoided = groups.reduce((t, g) => t + g.avoided, 0);
+  const expectedTotal = groups.reduce((t, g) => t + g.expected, 0);
+  const gross = money ? groups.reduce((t, g) => t + g.gross, 0) : null;
+  const delivery = money ? n * p.high_share_of_discharges * dc : null;
+  const net = money ? gross - delivery : null;
+  const weighted = groups.reduce((t, g) => t + g.high_share_of_readmissions * (g.cost_usd || 0), 0);
+  const breakEven = money && weighted > 0 ? (p.high_share_of_discharges * dc) / (p.readmission_rate * weighted) : null;
+  const minGroup = s.measured.min_group;
+  const sourceName = (key) => s.sources.find((x) => x.key === key)?.source;
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2 pt-2">
+        <h3 className="text-sm font-semibold text-gray-900">Projected from published evidence</h3>
+        <span className="rounded-full bg-gray-100 px-2 text-xs font-medium text-gray-700">Estimate</span>
+      </div>
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="space-y-3">
+          <RangeField id="effect-slider" label="Readmission reduction"
+            min={Math.round(er.min * 100)} max={Math.round(er.max * 100)} step={Math.round(er.step * 100)}
+            value={effectPct} onChange={what.setEffectPct} list="effect-scenarios"
+            display={`${effectPct}% fewer readmissions`} valueText={`${effectPct}% fewer readmissions`}
+            minLabel={`${Math.round(er.min * 100)}%`} maxLabel={`${Math.round(er.max * 100)}%`} />
+          <datalist id="effect-scenarios">
+            {p.scenarios.map((sc) => <option key={sc.key} value={Math.round(sc.effect * 100)} label={sc.label} />)}
+          </datalist>
+          <div role="group" aria-label="Published scenarios" className="flex flex-wrap gap-2">
+            {p.scenarios.map((sc) => {
+              const scPct = Math.round(sc.effect * 100);
+              const on = effectPct === scPct;
+              return (
+                <button key={sc.key} type="button" aria-pressed={on} onClick={() => what.setEffectPct(scPct)}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-ns-navy/40 ${on ? 'bg-ns-navy text-white' : 'border border-[color:var(--p-line-strong)] text-gray-700 hover:bg-gray-50'}`}>
+                  {sc.label} · {scPct}%
+                </button>
+              );
+            })}
+          </div>
+          <ul className="space-y-0.5 text-xs text-gray-600">
+            {p.scenarios.map((sc) => (
+              <li key={sc.key} className={effectPct === Math.round(sc.effect * 100) ? 'font-semibold' : ''}>
+                {sc.label}, {Math.round(sc.effect * 100)}%: {sc.basis} ({sourceName(sc.source)})
+              </li>
+            ))}
+          </ul>
+        </div>
+        <RangeField id="annual-discharges-slider" label="Discharges a year"
+          min={ar.min} max={ar.max} step={ar.step} value={Math.min(ar.max, n)} onChange={(v) => what.setAnnual(String(v))}
+          display={n.toLocaleString()} valueText={`${n.toLocaleString()} discharges a year`}
+          minLabel={ar.min.toLocaleString()} maxLabel={ar.max.toLocaleString()}
+          hint={n > ar.max ? `The slider stops at ${ar.max.toLocaleString()}; type a larger number in the box.` : null}>
+          <input id="annual-discharges" type="number" inputMode="numeric" min={ar.min} max={ar.input_max} step="100"
+            value={typed} onChange={(e) => what.setAnnual(e.target.value)} aria-label="Discharges a year, typed"
+            className="w-32 rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-ns-navy/40" />
+        </RangeField>
+        {money && dr && (
+          <RangeField id="delivery-cost-slider" label="Delivery cost per patient"
+            min={dr.min} max={dr.max} step={dr.step} value={Math.min(dr.max, dc)} onChange={what.setDeliveryCost}
+            display={usd(dc)} valueText={`${usd(dc)} per patient`}
+            minLabel={usd(dr.min)} maxLabel={usd(dr.max)}
+            hint={`Applies to the projection below and to the measured delivery cost and net above. Default ${usd(p.delivery_cost_usd)}: Preventra’s itemized estimate - use your own.`} />
+        )}
+      </div>
+      <p className="text-sm text-gray-700">
+        National readmission rate {(p.readmission_rate * 100).toFixed(1)} per 100 discharges.{' '}
+        {p.high_share_basis === 'hospital'
+          ? `The High band holds ${sharePct(p.high_share_of_readmissions)} of the readmissions this hospital’s discharge scores expect, and ${sharePct(p.high_share_of_discharges)} of its ${p.scored_discharges.toLocaleString()} scored discharges.`
+          : `This hospital has no scored discharges yet, so the High band’s share comes from Preventra internal testing on historical hospital records (${sharePct(p.high_share_of_readmissions)} of readmissions, ${sharePct(p.high_share_of_discharges)} of discharges). Per-diagnosis figures appear once this hospital has scored discharges.`}
+        {money && p.high_share_basis === 'hospital' && ' Each readmission is priced by the body system of the patient’s diagnosis (table below).'}
+      </p>
+      {/* One short line is announced as a slider moves, not every tile. */}
+      <p className="sr-only" aria-live="polite">
+        {effectPct}% fewer readmissions: {oneDecimal(avoided)} readmissions avoided a year
+        {money ? `, ${usd(gross)} readmission cost avoided, net ${usd(net)}` : ''}.
+      </p>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Tile icon={ShieldCheck} label="Readmissions avoided a year" value={oneDecimal(avoided)}
+          sub={`${oneDecimal(expectedTotal)} expected among High-band patients`} tone="green" />
+        {money && (
+          <>
+            <Tile icon={Wallet} label="Readmission cost avoided" value={usd(gross)} sub={usdShort(gross)} />
+            <Tile icon={Users} label="Delivery cost" value={usd(delivery)}
+              sub={`${sharePct(p.high_share_of_discharges)} of ${n.toLocaleString()} discharges × ${usd(dc)}`} />
+            <Tile icon={Target} label="Net" value={usd(net)} tone={net < 0 ? 'red' : 'green'}
+              sub={net < 0 ? 'costs more than it saves' : 'after delivery cost'} />
+          </>
+        )}
+      </div>
+      {money && breakEven !== null && (
+        <p className="text-sm text-gray-700">
+          {breakEven <= er.max
+            ? `Pays for itself above ${(breakEven * 100).toFixed(1)}% fewer readmissions at ${usd(dc)} per patient - the setting above ${effect >= breakEven ? 'clears' : 'does not clear'} it.`
+            : `Would need more than ${Math.round(er.max * 100)}% fewer readmissions to pay for itself at ${usd(dc)} per patient.`}
+        </p>
+      )}
+      <h4 className="text-sm font-semibold text-gray-900">By diagnosis, projected</h4>
+      {groups.length ? (
+        <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
+          <table className={TABLE}>
+            <thead className={HEAD}>
+              <tr>
+                <th scope="col" className="px-4 py-3">Diagnosis group</th>
+                <th scope="col" className="px-4 py-3 text-right">High-band share of discharges</th>
+                <th scope="col" className="px-4 py-3 text-right">High-band readmissions expected a year</th>
+                <th scope="col" className="px-4 py-3 text-right">Avoided a year</th>
+                {money && <th scope="col" className="px-4 py-3 text-right">Cost per readmission</th>}
+                {money && <th scope="col" className="px-4 py-3 text-right">Cost avoided</th>}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {groups.map((g) => (
+                <tr key={g.key}>
+                  <th scope="row" className="px-4 py-2.5 text-left font-medium text-gray-900">
+                    {g.label}
+                    {g.key === 'other' && (
+                      <div className="text-xs font-normal text-gray-500">
+                        Includes {g.groups.map((x) => x.label).join(', ')}: each fewer than {minGroup} High-band discharges, or hidden with them so they cannot be worked out from the total.
+                      </div>
+                    )}
+                  </th>
+                  <td className={NUM}>{sharePct(g.high_share_of_discharges)}</td>
+                  <td className={NUM}>{oneDecimal(g.expected)}</td>
+                  <td className={NUM}>{oneDecimal(g.avoided)}</td>
+                  {money && <td className={NUM}>{usd(g.cost_usd)}<PricedBy share={g.national_share} /></td>}
+                  {money && <td className={NUM}>{usd(g.gross)}</td>}
+                </tr>
+              ))}
+              {!(groups.length === 1 && groups[0].key === 'all') && (
+                <tr className="font-semibold">
+                  <th scope="row" className="px-4 py-2.5 text-left text-gray-900">All</th>
+                  <td className={NUM}>{sharePct(p.high_share_of_discharges)}</td>
+                  <td className={NUM}>{oneDecimal(expectedTotal)}</td>
+                  <td className={NUM}>{oneDecimal(avoided)}</td>
+                  {money && <td className={NUM}>—</td>}
+                  {money && <td className={NUM}>{usd(gross)}</td>}
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="text-sm text-gray-700">No High-band discharges among this hospital’s scored discharges, so nothing is projected.</p>
+      )}
+      <p className="text-xs text-gray-600">
+        An estimate from published national averages, all payers{money ? `, in ${p.usd_price_year} dollars` : ''} - not this hospital’s own figures.
+      </p>
+    </>
+  );
+}
+
+/**
+ * What it saves (api/outcomes.py savings): the readmissions avoided and what they
+ * are worth, by diagnosis. Measured at this hospital, and projected from published
+ * evidence with three sliders - Readmission reduction, Discharges a year and
+ * Delivery cost per patient - whose arithmetic is roi_model.projected_by_group and
+ * break_even_effect. Each readmission is priced by the body system of the patient's
+ * diagnosis (AHRQ HCUP). The server leaves every dollar figure out for a role that
+ * cannot see costs (`costs_shown`), so this page only formats what arrives.
+ */
+function Savings({ s, what }) {
   const m = s.measured;
   const p = s.projected;
   const money = s.costs_shown;
-  const typed = annual ?? String(p.default_annual_discharges);
-  const n = Math.min(1_000_000, Math.max(0, Math.floor(Number(typed) || 0)));
-  const oneDecimal = (v) => v.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-  const base = p.scenarios.find((sc) => sc.base) || p.scenarios[0];
+  const dc = money ? (what.deliveryCost ?? p.delivery_cost_usd) : null;
+  const sliders = Boolean(p.by_group && p.annual_range && p.effect_range);      // an older API sends neither
+  const mDelivery = money && m.gross_usd !== undefined ? m.known * dc : null;
+  const mNet = mDelivery === null ? null : m.gross_usd - mDelivery;
   const note = 'flex gap-2 rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-700';
-  const deliveryPerYear = n * p.scenarios[0].per_discharge.delivery_usd;
   return (
     <Section title="What it saves"
-      sub="Readmissions avoided, and what they are worth: measured from this hospital’s outcomes, and projected from published evidence."
-      source="Measured: every discharge with a known 30-day outcome here, against what its discharge score expected. Projected: published averages (AHRQ HCUP 2020 costs and 2016-2020 rates; Leppin 2014; Project RED 2009) and this hospital’s discharge scores. Sources are listed at the end of this section.">
+      sub="Readmissions avoided, and what they are worth, by diagnosis: measured from this hospital’s outcomes, and projected from published evidence."
+      source="Measured: every discharge with a known 30-day outcome here, against what its discharge score expected, split by diagnosis group. Projected: published averages (AHRQ HCUP 2016-2020 rates; Leppin 2014; Project RED 2009), this hospital’s discharge scores, and each readmission priced by the body system of the patient’s principal diagnosis (AHRQ HCUP 2020) where the code allows, otherwise the national average. Sources are listed at the end of this section.">
       <h3 className="text-sm font-semibold text-gray-900">Measured at this hospital</h3>
       {m.demo > 0 && (
         <p className={note}>
@@ -259,20 +469,91 @@ function Savings({ s, annual, setAnnual }) {
           </span>
         </p>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Tile icon={ShieldCheck} label="Readmissions avoided" value={m.avoided}
-            sub={`${m.expected} expected · ${m.observed} came back · ${m.known.toLocaleString()} discharges`} tone="green" />
-          {money && (
-            <>
-              <Tile icon={Wallet} label="Readmission cost avoided" value={usd(m.gross_usd)}
-                sub={`${m.avoided} × ${usd(p.readmission_cost_usd)}`} />
-              <Tile icon={Users} label="Delivery cost" value={usd(m.delivery_usd)}
-                sub={`${m.known.toLocaleString()} patients × ${usd(p.delivery_cost_usd)}`} />
-              <Tile icon={Target} label="Net" value={usd(m.net_usd)} tone={m.net_usd < 0 ? 'red' : 'green'}
-                sub={m.net_usd < 0 ? 'cost more than it saved' : 'after delivery cost'} />
-            </>
+        <>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Tile icon={ShieldCheck} label="Readmissions avoided" value={m.avoided}
+              sub={`${m.expected} expected · ${m.observed} came back · ${m.known.toLocaleString()} discharges`} tone="green" />
+            {money && m.gross_usd !== undefined && (
+              <>
+                <Tile icon={Wallet} label="Readmission cost avoided" value={usd(m.gross_usd)}
+                  sub="each readmission priced by its diagnosis" />
+                <Tile icon={Users} label="Delivery cost" value={usd(mDelivery)}
+                  sub={`${m.known.toLocaleString()} patients × ${usd(dc)}${sliders ? ' - set below' : ''}`} />
+                <Tile icon={Target} label="Net" value={usd(mNet)} tone={mNet < 0 ? 'red' : 'green'}
+                  sub={mNet < 0 ? 'cost more than it saved' : 'after delivery cost'} />
+              </>
+            )}
+          </div>
+          {money && m.gross_usd === undefined && (
+            <p className={note}>
+              <Info size={16} className="mt-0.5 shrink-0 text-gray-500" />
+              <span>
+                The readmissions avoided were in diagnosis groups that cost less per readmission than the groups where more
+                came back than expected, so no cost avoided is shown.
+              </span>
+            </p>
           )}
-        </div>
+        </>
+      )}
+      {m.enough && (m.by_group?.length > 0 || m.other) && (
+        <>
+          <div className="flex items-center gap-1.5">
+            <h4 className="text-sm font-semibold text-gray-900">By diagnosis</h4>
+            <SourceNote label="Where the measured by-diagnosis figures come from">
+              Each discharge’s plan group, from its principal diagnosis. Expected is the mean discharge score; came back is the known 30-day outcome. A group of fewer than {m.min_group} known outcomes is shown only together with others, so no single small group can be read off the table.
+            </SourceNote>
+          </div>
+          {!m.by_group?.length && (
+            <p className="text-sm text-gray-700">Too few known outcomes to show any diagnosis group on its own, so they are shown together.</p>
+          )}
+          <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
+            <table className={TABLE}>
+              <thead className={HEAD}>
+                <tr>
+                  <th scope="col" className="px-4 py-3">Diagnosis group</th>
+                  <th scope="col" className="px-4 py-3 text-right">Outcome known</th>
+                  <th scope="col" className="px-4 py-3 text-right">Expected</th>
+                  <th scope="col" className="px-4 py-3 text-right">Came back</th>
+                  <th scope="col" className="px-4 py-3 text-right">Avoided</th>
+                  {money && <th scope="col" className="px-4 py-3 text-right">Cost per readmission</th>}
+                  {money && <th scope="col" className="px-4 py-3 text-right">Cost avoided</th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {[...(m.by_group || []), ...(m.other ? [m.other] : []), { key: 'all', label: 'All', ...m, cost_usd: null }].map((g) => (
+                  <tr key={g.key} className={g.key === 'all' ? 'font-semibold' : ''}>
+                    <th scope="row" className="px-4 py-2.5 text-left font-medium text-gray-900">
+                      {g.label}
+                      {g.key === 'other' && (
+                        <div className="text-xs font-normal text-gray-500">
+                          Includes {g.groups.map((x) => x.label).join(', ')}: each fewer than {m.min_group} known outcomes, or hidden with them so they cannot be worked out from the total.
+                        </div>
+                      )}
+                    </th>
+                    <td className={NUM}>{g.known.toLocaleString()}</td>
+                    <td className={NUM}>{oneDecimal(g.expected)}</td>
+                    <td className={NUM}>{g.observed.toLocaleString()}</td>
+                    <td className={NUM}>{oneDecimal(g.avoided)}</td>
+                    {money && (
+                      <td className={NUM}>
+                        {g.cost_usd === null || g.cost_usd === undefined ? '—' : <>{usd(g.cost_usd)}<PricedBy share={g.national_share} /></>}
+                      </td>
+                    )}
+                    {money && <td className={NUM}>{g.gross_usd !== undefined ? usd(g.gross_usd) : <span className="text-xs font-normal text-gray-500">none avoided</span>}</td>}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {money && (
+            <p className="text-xs text-gray-600">
+              Each discharge is priced by the body system of its principal diagnosis (AHRQ HCUP, 2020 - sources below); a
+              group’s cost per readmission is the average over its patients, weighted by their discharge scores. A discharge
+              with no usable diagnosis code is priced at the national average {usd(p.readmission_cost_usd)}. Groups where more
+              came back than expected count against the total.
+            </p>
+          )}
+        </>
       )}
       {m.enough && (
         <p className={note}>
@@ -281,67 +562,12 @@ function Savings({ s, annual, setAnnual }) {
             A readmission to another hospital only counts when someone records it, so observed can be too low and these
             savings too high. Expected comes from the model’s discharge scores. Read fewer than about 30 known outcomes as a
             direction, not a result.
-            {money && ' Delivery is charged for every discharge counted here; the projection below charges it only for High-band patients.'}
+            {money && ` Delivery is charged for every discharge counted here, at ${sliders ? `the Delivery cost per patient set below (${usd(dc)})` : usd(dc)}; the projection charges it only for High-band patients.`}
           </span>
         </p>
       )}
 
-      <div className="flex flex-wrap items-center gap-2 pt-2">
-        <h3 className="text-sm font-semibold text-gray-900">Projected from published evidence</h3>
-        <span className="rounded-full bg-gray-100 px-2 text-xs font-medium text-gray-700">Estimate</span>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <label htmlFor="annual-discharges" className="text-sm font-medium text-gray-700">Discharges a year</label>
-        <input id="annual-discharges" type="number" inputMode="numeric" min="0" step="100" value={typed}
-          onChange={(e) => setAnnual(e.target.value)}
-          className="w-32 rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-ns-navy/40" />
-      </div>
-      <p className="text-sm text-gray-700">
-        National readmission rate {(p.readmission_rate * 100).toFixed(1)} per 100 discharges.{' '}
-        {p.high_share_basis === 'hospital'
-          ? `The High band holds ${sharePct(p.high_share_of_readmissions)} of the readmissions this hospital’s discharge scores expect, and ${sharePct(p.high_share_of_discharges)} of its ${p.scored_discharges.toLocaleString()} scored discharges.`
-          : `This hospital has no scored discharges yet, so the High band’s share comes from Preventra internal testing on historical hospital records (${sharePct(p.high_share_of_readmissions)} of readmissions, ${sharePct(p.high_share_of_discharges)} of discharges).`}
-        {money && ` ${usd(p.readmission_cost_usd)} per readmission; delivery ${usd(p.delivery_cost_usd)} per High-band patient.`}
-      </p>
-      {/* One short line is announced as the number is typed, not all three cards. */}
-      <p className="sr-only" aria-live="polite">
-        {base.label}: {oneDecimal(n * base.per_discharge.readmissions_avoided)} readmissions avoided a year
-        {money ? `, ${usd(n * base.per_discharge.gross_usd)} readmission cost avoided` : ''}.
-      </p>
-      <div className="space-y-3">
-        <div className="grid gap-4 sm:grid-cols-3">
-          {p.scenarios.map((sc) => {
-            const per = sc.per_discharge;
-            const net = n * per.net_usd;
-            return (
-              <div key={sc.key} className={`rounded-xl border bg-white p-5 shadow-sm ${sc.base ? 'border-ns-navy' : 'border-gray-200'}`}>
-                <div className="text-sm font-semibold text-gray-900">{sc.label}</div>
-                <div className="text-sm text-gray-700">{Math.round(sc.effect * 100)}% fewer readmissions</div>
-                <p className="mt-1 text-xs text-gray-600">{sc.basis}</p>
-                <div className="mt-3 text-xs text-gray-600">Readmissions avoided a year</div>
-                <div className="text-2xl font-bold text-gray-900">{oneDecimal(n * per.readmissions_avoided)}</div>
-                {money && (
-                  <>
-                    <div className="mt-3 text-3xl font-bold text-green-800">{usdShort(n * per.gross_usd)}</div>
-                    <div className="text-xs text-gray-600">{usd(n * per.gross_usd)} readmission cost avoided</div>
-                    <div className="mt-3 text-xs text-gray-600">Net after delivery</div>
-                    <div className={`text-lg font-semibold ${net < 0 ? 'text-red-700' : 'text-gray-900'}`}>{usd(net)}</div>
-                    {net < 0 && <div className="text-xs text-red-700">costs more than it saves</div>}
-                  </>
-                )}
-              </div>
-            );
-          })}
-        </div>
-        {money && (
-          <p className="text-sm text-gray-700">
-            Delivery: {usd(deliveryPerYear)} a year - the {sharePct(p.high_share_of_discharges)} of discharges in the High band × {usd(p.delivery_cost_usd)}.
-          </p>
-        )}
-        <p className="text-xs text-gray-600">
-          An estimate from published national averages, all payers{money ? `, in ${p.usd_price_year} dollars` : ''} - not this hospital’s own figures.
-        </p>
-      </div>
+      <Projected s={s} what={what} dc={dc} />
 
       <h3 className="pt-2 text-sm font-semibold text-gray-900">Where these figures come from</h3>
       <ol className="list-decimal space-y-1 pl-5 text-xs text-gray-600">
@@ -352,6 +578,16 @@ function Savings({ s, annual, setAnnual }) {
           </li>
         ))}
       </ol>
+      {money && p.body_system_costs_usd && (
+        <div>
+          <h4 className="text-xs font-semibold text-gray-700">Readmission cost by body system (AHRQ HCUP Statistical Brief #304, Figure 2, 2020)</h4>
+          <ul className="mt-1 grid gap-x-6 gap-y-0.5 text-xs text-gray-600 sm:grid-cols-2 lg:grid-cols-3">
+            {p.body_system_costs_usd.map((b) => (
+              <li key={b.key} className="flex justify-between gap-3"><span>{b.label}</span><span className="tabular-nums">{usd(b.cost)}</span></li>
+            ))}
+          </ul>
+        </div>
+      )}
     </Section>
   );
 }
@@ -606,7 +842,9 @@ function ReadmissionDetail({ d }) {
                   <tr key={c.key}>
                     <th scope="row" className="px-4 py-2.5 text-left font-medium text-gray-900">{c.label}</th>
                     {c.hidden ? (
-                      <td colSpan={2} className="px-4 py-2.5 text-right text-xs text-gray-500">Fewer than 11 patients with or without it - hidden</td>
+                      <td colSpan={2} className="px-4 py-2.5 text-right text-xs text-gray-500">
+                        {c.hidden === 'complement' ? 'Hidden with a smaller group so neither can be worked out' : 'Fewer than 11 patients with or without it - hidden'}
+                      </td>
                     ) : [c.with, c.without].map((x, i) => (
                       <td key={i} className="px-4 py-2.5 text-right text-gray-800">
                         {rate(x.observed_rate)} <span className="text-xs text-gray-500">· {x.readmitted.toLocaleString()} of {x.known.toLocaleString()}</span>

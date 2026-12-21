@@ -48,16 +48,38 @@ at their last weekly reading before the readmission or day 30. Descriptive: a
 difference says two things went together, never that one caused the other. Any
 group of 1-10 patients is withheld on the server (MIN_GROUP).
 
-WHAT IT SAVES - the readmissions avoided, and what they are worth:
+WHAT IT SAVES - the readmissions avoided, and what they are worth, by diagnosis:
     measured    expected less observed over every known outcome, demo outcomes
-                included and counted (the page says how many)
-    priced      the avoided readmissions x READMISSION_COST_TOTAL, less
-                INTERVENTION_COST_TOTAL per discharge, and only once MIN_GROUP
-                outcomes are known; never shown as savings when it is negative
-    projected   annual discharges x 13.9% x the High band's share of expected
-                readmissions x the effect x $16,300, less the delivery cost of
-                the High band. The formula and every source are in
-                api/roi_model.py (projected_savings, SAVINGS_SOURCES)
+                included and counted (the page says how many), split by each
+                discharge's plan group. A group of 1-10 known outcomes is never
+                shown on its own: the small groups are shown together as "Other
+                diagnoses", with the smallest shown group folded in when they
+                add up to under MIN_GROUP, so every row is 0 or at least
+                MIN_GROUP and the rows add up to the whole (_measured_by_group)
+    priced      sum over groups of (expected - observed) x cost_g, where each
+                discharge is priced by the body system of its principal
+                diagnosis (roi_model.readmission_cost_for_code, AHRQ HCUP
+                Statistical Brief #304 Figure 2) and cost_g is the average of
+                its discharges' prices weighted by their discharge scores.
+                Shown only once MIN_GROUP outcomes are known, and only when
+                something was avoided and that sum is positive. Delivery is
+                INTERVENTION_COST_TOTAL per discharge here; the page redoes
+                delivery and net at its Delivery cost slider
+    projected   per group: annual discharges x 13.9% x the group's share of the
+                High band's expected readmissions x the effect x cost_g, less
+                annual x the High band's share of discharges x the delivery
+                cost. The page computes it from by_group and its three sliders
+                (Readmission reduction, Discharges a year, Delivery cost per
+                patient; bounds sent as effect_range, annual_range and
+                delivery_cost_range_usd) - mirrored in
+                roi_model.projected_by_group and break_even_effect. A plan group
+                is a clinical-layer field some roles cannot see on a patient, so
+                a projected group with 1-10 High-band discharges is folded into
+                "Other diagnoses" for every role (_partition; one "All
+                diagnoses" row when all are folded). With no scored discharges
+                it is one "All diagnoses" row too. Each scenario still carries
+                per_discharge for a frontend deployed before 2026-12-21. The
+                sources are in api/roi_model.py (SAVINGS_SOURCES)
 
 Scoped like everything else: counts over the caller's patients only (the
 ScopedDB view), and only for the roles that run a hospital's care
@@ -587,7 +609,7 @@ def _facts(db, view, rows: list, batch: Optional[str]) -> dict:
     current = {str(w["patient_id"]): w for w in (view["patient_worklist"].find(
         {"batch_date": batch, "patient_id": {"$in": ids}},
         {"_id": 0, "patient_id": 1, "discharge_date": 1, "anchor_age": 1, "gender": 1, "n_prior_adm": 1,
-         "clinical_group": 1, "clinical_groups": 1, "raw_inputs": 1}) if batch else [])}
+         "clinical_group": 1, "clinical_groups": 1, "primary_icd_code": 1, "raw_inputs": 1}) if batch else [])}
     stored = {str(m["patient_id"]): m.get("features") or {} for m in view["model_inputs"].find(
         {"patient_id": {"$in": ids}, "current": True},
         {"_id": 0, "patient_id": 1, "features.insurance": 1, "features.disch_home": 1, "features.disch_snf": 1,
@@ -608,11 +630,13 @@ def _facts(db, view, rows: list, batch: Optional[str]) -> dict:
             code, title, sec_titles, sec_codes, _ = scoring_service._diagnoses(stay)
             groups = [m["group"] for m in classify_all(code, title, sec_titles, sec_codes)]
             plan = classify(code, title, sec_titles, sec_codes)["group"]
+            principal = code
         elif row:
             groups = [g for g in (row.get("clinical_groups") or [row.get("clinical_group")]) if g and g != "general"]
             plan = row.get("clinical_group") or "general"
+            principal = row.get("primary_icd_code")
         else:
-            groups, plan = None, "general"
+            groups, plan, principal = None, "general", None
         # When a patient came back: the care team's date, else the hospital's next admission within 30 days.
         back = _as_date(extra.get("readmit_date")) if readmitted else None
         if readmitted and back is None and stay:
@@ -634,8 +658,8 @@ def _facts(db, view, rows: list, batch: Optional[str]) -> dict:
             "prior": _prior(_first(extra.get("n_prior_adm"), row.get("n_prior_adm"), typed.get("n_prior_adm"),
                                    model.get("n_prior_adm"))),
             "destination": _destination(enc.get("discharge_disposition"), flags),
-            "groups": groups, "plan": plan, "start": start, "until": until, "readmitted": bool(readmitted),
-            "last": None, "signs": None, "simulated": False}
+            "groups": groups, "plan": plan, "code": principal, "start": start, "until": until,
+            "readmitted": bool(readmitted), "last": None, "signs": None, "simulated": False}
         stays[(pid, day)] = stay
 
     # The weeks: an ingested discharge's come from ingest_weeks (scoring a readmission deletes its
@@ -704,13 +728,18 @@ def _who_came_back(rows: list, facts: dict) -> list:
     return out
 
 
-def _disease_mix(rows: list, facts: dict) -> dict:
+def _disease_mix(rows: list, facts: dict, complement: tuple = ()) -> dict:
     """Panel 2: the readmission rate with and without each monitoring group. A
     patient with several conditions counts under each. If either side is 1-10
     patients, both are hidden - the other could be worked out from the total.
     The same goes for the discharges with no diagnoses on record: if they, or
     the ones with, number 1-10, nothing is shown, because either could be
-    worked out from the other and the total."""
+    worked out from the other and the total.
+
+    `complement` are the groups the savings table hides only to protect a smaller
+    one (_complement_groups): showing one here would give that smaller group away
+    by subtraction, so it is hidden here too. Conditions overlap, so hiding one
+    gives no other condition away."""
     from models.icd_groups import GROUP_LABELS
     known = [r for r in rows if facts[(r[0], r[1])]["groups"] is not None]
     conditions = []
@@ -722,7 +751,7 @@ def _disease_mix(rows: list, facts: dict) -> dict:
             continue
         with_ = _cell([r for r, yes in zip(known, has) if yes])
         without = _cell([r for r, yes in zip(known, has) if not yes])
-        hidden = "small" if with_["hidden"] or without["hidden"] else None
+        hidden = "small" if with_["hidden"] or without["hidden"] else "complement" if group in complement else None
         if hidden:
             with_, without = _blank(with_, hidden), _blank(without, hidden)
         conditions.append({"key": group, "label": label, "with": with_, "without": without, "hidden": hidden})
@@ -730,7 +759,7 @@ def _disease_mix(rows: list, facts: dict) -> dict:
         conditions = [{**c, "with": _blank(c["with"], "small"), "without": _blank(c["without"], "small"),
                        "hidden": "small"} for c in conditions]
         return {"known": None, "unknown": None, "conditions": conditions}
-    conditions.sort(key=lambda c: (c["hidden"] is not None, -(c["with"]["known"] or 0)))
+    conditions.sort(key=lambda c: (c["hidden"] is not None, c["hidden"] == "small", -(c["with"]["known"] or 0)))
     return {"known": len(known), "unknown": len(rows) - len(known), "conditions": conditions}
 
 
@@ -794,28 +823,81 @@ def _readings_before(rows: list, facts: dict) -> dict:
             "hidden": hidden, "signs": signs}
 
 
-def _readmission_detail(db, view, rows: list, batch: Optional[str]) -> dict:
+def _readmission_detail(rows: list, facts: dict, complement: tuple = ()) -> dict:
     """The three who-comes-back panels. Below MIN_GROUP known outcomes nothing is
-    compared at all, and nothing more is read."""
+    compared at all (and page() has read no facts)."""
     if len(rows) < MIN_GROUP:
         return {"min_group": MIN_GROUP, "known": len(rows), "enough": False}
-    facts = _facts(db, view, rows, batch)
     return {"min_group": MIN_GROUP, "known": len(rows), "enough": True,
             "overall": _observed_vs_expected(rows)["overall"],
             "demo": sum(1 for r in rows if r[6].get("demo")),
-            "who": _who_came_back(rows, facts), "conditions": _disease_mix(rows, facts),
+            "who": _who_came_back(rows, facts), "conditions": _disease_mix(rows, facts, complement),
             "last_readings": _readings_before(rows, facts)}
 
 
 # ============================================================ what it saves
+def _plan_key(value) -> str:
+    """A plan group as a GROUP_LABELS key; missing or retired keys are "general"."""
+    from models.icd_groups import GROUP_LABELS
+    return value if value in GROUP_LABELS else "general"
+
+
+def _priced(pairs: list) -> tuple:
+    """(cost per readmission, share priced at the national average) for a group of discharges given
+    as (discharge score, principal code). Each discharge is priced by the body system of its code
+    (roi_model.readmission_cost_for_code); the group's cost is the average of those prices weighted
+    by the discharge scores, i.e. by the readmissions each is expected to have. The share is the
+    same weighted share of discharges whose code had no body-system figure. A group whose scores
+    add up to nothing is averaged plainly."""
+    priced = [(max(float(score or 0), 0.0), roi_model.readmission_cost_for_code(code)) for score, code in pairs]
+    weight = sum(w for w, _ in priced)
+    if weight <= 0:
+        priced = [(1.0, p) for _, p in priced]
+        weight = float(len(priced))
+    cost = sum(w * p["cost"] for w, p in priced) / weight
+    national = sum(w for w, p in priced if not p["sourced"]) / weight
+    return cost, national
+
+
+def _partition(counts: dict) -> tuple:
+    """(shown, small, complement) plan groups, in GROUP_LABELS order, for {group: patients}.
+
+    A group of 1-10 patients is `small` and is never shown on its own. If the small groups add up to
+    fewer than MIN_GROUP, the smallest shown group is hidden with them (the `complement`), which
+    lifts what is shown together to MIN_GROUP or more - so no group can be worked out from the
+    total. On a tie the group later in GROUP_LABELS order is the one hidden, so heart failure and
+    the other common groups stay visible and the rarer, later ones are folded first. Every group left in `shown` has MIN_GROUP or more. When nothing is shown, everything
+    was folded together."""
+    from models.icd_groups import GROUP_LABELS
+    order = list(GROUP_LABELS)
+    present = [g for g in order if counts.get(g)]
+    small = [g for g in present if counts[g] < MIN_GROUP]
+    shown = [g for g in present if counts[g] >= MIN_GROUP]
+    complement: list = []
+    if small and shown and sum(counts[g] for g in small) < MIN_GROUP:
+        smallest = min(shown, key=lambda g: (counts[g], -order.index(g)))
+        shown.remove(smallest)
+        complement = [smallest]
+    return shown, small, complement
+
+
 def _high_share(view, batch: Optional[str]) -> dict:
     """The High band's share of the readmissions this hospital's discharge scores expect, and of
-    its discharges. Falls back to Preventra's own testing figures until it has scored discharges."""
+    its discharges, overall and by plan group (`by_group`, each priced). Falls back to Preventra's
+    own testing figures, as one "All diagnoses" row, until it has scored discharges.
+
+    A plan group and a principal diagnosis are clinical-layer fields that some roles cannot see on
+    a patient, so a group with 1-10 High-band discharges is never a row of its own, for any role:
+    those groups are folded into "Other diagnoses" as in _partition, and when every group is folded
+    the one row is "All diagnoses" - the whole High band, which the overall shares already are."""
+    from models.icd_groups import GROUP_LABELS
     n = n_high = 0
     total = high = 0.0
+    groups: dict = {}
     if batch:
         for r in view["patient_worklist"].find({"batch_date": batch},
-                                               {"_id": 0, "risk_score": 1, "risk_band": 1}):
+                                               {"_id": 0, "risk_score": 1, "risk_band": 1,
+                                                "clinical_group": 1, "primary_icd_code": 1}):
             score = _number(r.get("risk_score"))
             if score is None or score < 0:
                 continue
@@ -824,19 +906,109 @@ def _high_share(view, batch: Optional[str]) -> dict:
             if str(r.get("risk_band") or "").title() == "High":
                 n_high += 1
                 high += score
+                g = groups.setdefault(_plan_key(r.get("clinical_group")), {"count": 0, "score": 0.0, "pairs": []})
+                g["count"] += 1
+                g["score"] += score
+                g["pairs"].append((score, r.get("primary_icd_code")))
     if n == 0 or total <= 0:
         return {"high_share_of_readmissions": roi_model.FALLBACK_HIGH_SHARE_OF_READMISSIONS,
                 "high_share_of_discharges": roi_model.FALLBACK_HIGH_SHARE_OF_DISCHARGES,
-                "high_share_basis": "fallback", "scored_discharges": 0}
+                "high_share_basis": "fallback", "scored_discharges": 0,
+                "by_group": [{"key": "all", "label": "All diagnoses",
+                              "high_share_of_readmissions": roi_model.FALLBACK_HIGH_SHARE_OF_READMISSIONS,
+                              "high_share_of_discharges": roi_model.FALLBACK_HIGH_SHARE_OF_DISCHARGES,
+                              "cost_usd": roi_model.READMISSION_COST_TOTAL, "national_share": 1.0}]}
+    order = list(GROUP_LABELS)
+    shown, small, complement = _partition({k: g["count"] for k, g in groups.items()})
+
+    def row(keys: list, key: str, label: str, **extra) -> dict:
+        cost, national = _priced([pair for k in keys for pair in groups[k]["pairs"]])
+        if sum(groups[k]["count"] for k in keys) < MIN_GROUP:
+            # Only the whole High band can be this small. How it is priced would give away the body
+            # system of a few patients' principal diagnoses, so it is the national average, as in the fallback.
+            cost, national = roi_model.READMISSION_COST_TOTAL, 1.0
+        return {"key": key, "label": label,
+                "high_share_of_readmissions": round(sum(groups[k]["score"] for k in keys) / total, 6),
+                "high_share_of_discharges": round(sum(groups[k]["count"] for k in keys) / n, 6),
+                "cost_usd": round(cost, 2), "national_share": round(national, 4), **extra}
+
+    by_group = [row([k], k, GROUP_LABELS[k])
+                for k in sorted(shown, key=lambda k: (-groups[k]["score"], order.index(k)))]
+    hidden = [g for g in order if g in small or g in complement]
+    if hidden and shown:
+        by_group.append(row(hidden, "other", "Other diagnoses",
+                            groups=[{"key": g, "label": GROUP_LABELS[g],
+                                     "hidden": "complement" if g in complement else "small"} for g in hidden]))
+    elif hidden:
+        by_group.append(row(hidden, "all", "All diagnoses"))
     return {"high_share_of_readmissions": round(high / total, 4),
             "high_share_of_discharges": round(n_high / n, 4),
-            "high_share_basis": "hospital", "scored_discharges": n}
+            "high_share_basis": "hospital", "scored_discharges": n, "by_group": by_group}
 
 
-def _measured(rows: list) -> dict:
+def _plan_split(rows: list, facts: dict) -> dict:
+    """The known outcomes by each discharge's plan group."""
+    split: dict = {}
+    for r in rows:
+        split.setdefault(_plan_key((facts.get((r[0], r[1])) or {}).get("plan")), []).append(r)
+    return split
+
+
+def _complement_groups(rows: list, facts: dict) -> list:
+    """The plan groups the measured table hides only to protect a smaller one (see _partition)."""
+    if len(rows) < MIN_GROUP:
+        return []
+    return _partition({g: len(r) for g, r in _plan_split(rows, facts).items()})[2]
+
+
+def _measured_by_group(rows: list, facts: dict) -> tuple:
+    """(by_group, other, unrounded cost avoided): the readmissions avoided and their worth, split by
+    each discharge's plan group.
+
+    A group of 1-10 known outcomes is never shown on its own. The small groups are shown only
+    together, as "Other diagnoses"; if they add up to fewer than MIN_GROUP, the smallest shown group
+    joins them (hidden as the "complement", see _partition), which always lifts Other to MIN_GROUP
+    or more. So every row is 0 or at least MIN_GROUP, and the rows add up to the whole.
+
+    A group's money is its (expected - observed) x its cost per readmission, which is negative when
+    more came back than expected; the total is the sum, so a group that did worse counts against it."""
+    from models.icd_groups import GROUP_LABELS
+    order = list(GROUP_LABELS)
+    split = _plan_split(rows, facts)
+    present = [g for g in order if g in split]
+    shown, small, complement = _partition({g: len(r) for g, r in split.items()})
+    price = {g: _priced([(r[2], (facts.get((r[0], r[1])) or {}).get("code")) for r in split[g]]) for g in present}
+
+    def raw(g):
+        return (sum(r[2] for r in split[g]) / 100 - sum(1 for r in split[g] if r[4])) * price[g][0]
+
+    def block(groups):
+        items = [r for g in groups for r in split[g]]
+        expected = sum(r[2] for r in items) / 100
+        observed = sum(1 for r in items if r[4])
+        out = {"known": len(items), "expected": round(expected, 1), "observed": observed,
+               "avoided": round(expected - observed, 1)}
+        money = sum(raw(g) for g in groups)
+        if out["avoided"] > 0 and money > 0:
+            out["gross_usd"] = round(money)
+        return out
+
+    by_group = [{"key": g, "label": GROUP_LABELS[g], **block([g]),
+                 "cost_usd": round(price[g][0], 2), "national_share": round(price[g][1], 4)}
+                for g in sorted(shown, key=lambda g: (-len(split[g]), order.index(g)))]
+    hidden = [g for g in order if g in small or g in complement]
+    other = ({"key": "other", "label": "Other diagnoses", **block(hidden),
+              "groups": [{"key": g, "label": GROUP_LABELS[g], "hidden": "complement" if g in complement else "small"}
+                         for g in hidden]}
+             if hidden else None)
+    return by_group, other, sum(raw(g) for g in present)
+
+
+def _measured(rows: list, facts: dict) -> dict:
     """Readmissions avoided at this hospital: expected less observed over every known outcome (demo
-    outcomes included, and counted). Priced only when something was avoided - a negative figure is
-    never shown as savings."""
+    outcomes included, and counted), and by plan group. Priced only when something was avoided and
+    the groups' money adds up to a gain - a negative figure is never shown as savings. delivery_usd
+    and net_usd are at the default delivery cost; the page recomputes them at its slider."""
     out = {"min_group": MIN_GROUP, "known": len(rows), "demo": sum(1 for r in rows if r[6].get("demo")),
            "demo_effect": _demo_effect(rows), "enough": len(rows) >= MIN_GROUP}
     if not out["enough"]:
@@ -844,9 +1016,10 @@ def _measured(rows: list) -> dict:
     expected = sum(r[2] for r in rows) / 100
     observed = sum(1 for r in rows if r[4])
     avoided = round(expected - observed, 1)
-    out.update(expected=round(expected, 1), observed=observed, avoided=avoided)
-    if avoided > 0:
-        gross = round(avoided * roi_model.READMISSION_COST_TOTAL)
+    by_group, other, raw = _measured_by_group(rows, facts)
+    out.update(expected=round(expected, 1), observed=observed, avoided=avoided, by_group=by_group, other=other)
+    if avoided > 0 and raw > 0:
+        gross = round(raw)
         delivery = round(roi_model.INTERVENTION_COST_TOTAL * len(rows))
         out.update(gross_usd=gross, delivery_usd=delivery, net_usd=gross - delivery)
     return out
@@ -861,24 +1034,30 @@ def _without_money(value):
     return value
 
 
-def savings(view, user: dict, rows: list, batch: Optional[str]) -> dict:
+def savings(view, user: dict, rows: list, batch: Optional[str], facts: dict) -> dict:
     """The What it saves section. The dollar figures are taken out HERE for roles that cannot see
     costs; the page does not decide that."""
     costs = access.sees_costs(user)
     share = _high_share(view, batch)
+    # per_discharge is kept for a frontend deployed before 2026-12-21; remove once both are live.
     per = roi_model.projected_savings(1, share["high_share_of_readmissions"],
                                       share["high_share_of_discharges"], rounded=False)
     scenarios = [{**{k: s[k] for k in ("key", "label", "effect", "base", "basis", "source")},
                   "per_discharge": {k: s[k] for k in ("readmissions_avoided", "gross_usd",
                                                       "delivery_usd", "net_usd")}} for s in per]
     projected = {"default_annual_discharges": roi_model.DEFAULT_ANNUAL_DISCHARGES,
+                 "annual_range": dict(roi_model.ANNUAL_RANGE),
                  "readmission_rate": roi_model.NATIONAL_READMISSION_RATE, **share,
                  "readmission_cost_usd": roi_model.READMISSION_COST_TOTAL,
                  "delivery_cost_usd": roi_model.INTERVENTION_COST_TOTAL,
+                 "delivery_cost_range_usd": dict(roi_model.DELIVERY_COST_RANGE_USD),
+                 "effect_range": dict(roi_model.EFFECT_RANGE),
+                 "body_system_costs_usd": [{"key": k, "label": v["label"], "cost": v["cost"]}
+                                           for k, v in roi_model.READMISSION_COST_BY_BODY_SYSTEM.items()],
                  "usd_price_year": roi_model.PRICE_YEAR, "scenarios": scenarios}
     sources = [{k: v for k, v in s.items() if k != "money"}
                for s in roi_model.SAVINGS_SOURCES if costs or not s["money"]]
-    out = {"costs_shown": costs, "measured": _measured(rows), "projected": projected, "sources": sources}
+    out = {"costs_shown": costs, "measured": _measured(rows, facts), "projected": projected, "sources": sources}
     return out if costs else _without_money(out)
 
 
@@ -892,6 +1071,8 @@ def page(db, view, user: dict, days: int = 30, today=None) -> dict:
 
     discharged = _discharges(view, (today - timedelta(days=days)).isoformat(), batch)
     rows, closed = _known_outcomes(db, view, batch, today)
+    # Read once: Who comes back and the savings by diagnosis both need each discharge's facts.
+    facts = _facts(db, view, rows, batch) if len(rows) >= MIN_GROUP else {}
     plans = discharge_plan.complete_for(db, [(r[0], r[1]) for r in rows])
     with_plan = [r for r in rows if (r[0], r[1]) in plans]
     by_checklist = {
@@ -906,7 +1087,7 @@ def page(db, view, user: dict, days: int = 30, today=None) -> dict:
         "contact": _contact(db, view, since, today),
         "discharge_planning": discharge_plan.summary(db, discharged),
         "mental_health": _mental_health(view, since, rows),
-        "readmission_detail": _readmission_detail(db, view, rows, batch),
+        "readmission_detail": _readmission_detail(rows, facts, tuple(_complement_groups(rows, facts))),
         "readmissions": {
             **_observed_vs_expected(rows),
             "past_30_days": closed,
@@ -916,5 +1097,5 @@ def page(db, view, user: dict, days: int = 30, today=None) -> dict:
             "demo": sum(1 for r in rows if r[6].get("demo")),
             "demo_effect": _demo_effect(rows),
         },
-        "savings": savings(view, user, rows, batch),
+        "savings": savings(view, user, rows, batch, facts),
     }
