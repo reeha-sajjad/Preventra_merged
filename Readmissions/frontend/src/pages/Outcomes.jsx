@@ -179,14 +179,12 @@ function Body({ data, what }) {
       <Section title="Staying in touch" sub={`Patients inside their 30 days now, and the check-ins sent from home in the last ${data.days} days.`}
         source={`In their 30 days now and Readings overdue after warning signs: the weekly readings Preventra holds for each patient, checked against the calendar. Check-ins sent from home and Check-ins flagged urgent: sent by patients and caretakers from the Preventra app.${c.monitored_simulated ? ` ${c.monitored_simulated.toLocaleString()} of the patients being monitored have readings from Preventra’s weekly monitoring simulator, not from the patient.` : ''}${c.checkins_simulated ? ` ${c.checkins_simulated.toLocaleString()} check-ins simulated by the demo setup script are not counted.` : ''}`}>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Tile icon={Users} label="In their 30 days now" value={c.monitored_now.toLocaleString()}
-            sub={showSources ? 'inside the 30-day window today' : null} />
+          <Tile icon={Users} label="In their 30 days now" value={c.monitored_now.toLocaleString()} />
           <Tile icon={PhoneOff} label="Readings overdue after warning signs" value={c.overdue_now.toLocaleString()} tone={c.overdue_now ? 'red' : 'green'}
-            sub={showSources ? 'no readings for over 9 days after warning signs' : null} to="/patients?trend=NeedsAttention" />
-          <Tile icon={MessageSquareText} label="Check-ins sent from home" value={c.checkins.toLocaleString()}
-            sub={showSources ? `from ${plural(c.checkin_patients, 'patient')} · ${c.by_caretaker ? `${c.by_caretaker.toLocaleString()} sent by a caretaker` : 'none sent by a caretaker'}${showSources && c.checkins_simulated ? ` · ${c.checkins_simulated.toLocaleString()} simulated for the demo, not counted` : ''}` : null} />
+            to="/patients?trend=NeedsAttention" />
+          <Tile icon={MessageSquareText} label="Check-ins sent from home" value={c.checkins.toLocaleString()} />
           <Tile icon={Flag} label="Check-ins flagged urgent" value={c.with_red_flags.toLocaleString()}
-            tone={c.with_red_flags ? 'amber' : 'gray'} sub={showSources ? 'each raised an alert at once' : null} />
+            tone={c.with_red_flags ? 'amber' : 'gray'} />
         </div>
       </Section>
 
@@ -366,8 +364,8 @@ function Projected({ s, what, dc }) {
             display={usd(dc)} valueText={`${usd(dc)} per patient`}
             minLabel={usd(dr.min)} maxLabel={usd(dr.max)}
             hint={showSources
-              ? `Applies to the projection below and to the measured delivery cost and net above. Default ${usd(p.delivery_cost_usd)}: Preventra’s itemized estimate - use your own.`
-              : `Applies to the projection below and to the measured delivery cost and net above. Default ${usd(p.delivery_cost_usd)}.`} />
+              ? `Applies to the projection below. Default ${usd(p.delivery_cost_usd)}: Preventra’s itemized estimate - use your own.`
+              : `Applies to the projection below. Default ${usd(p.delivery_cost_usd)}.`} />
         )}
       </div>
       {showSources ? (
@@ -418,12 +416,14 @@ function Projected({ s, what, dc }) {
               {groups.map((g) => (
                 <tr key={g.key}>
                   <th scope="row" className="px-4 py-2.5 text-left font-medium text-gray-900">
-                    {g.label}
-                    {g.key === 'other' && (
-                      <div className="text-xs font-normal text-gray-500">
-                        Includes {g.groups.map((x) => x.label).join(', ')}: each fewer than {minGroup} High-band discharges, or hidden with them so they cannot be worked out from the total.
-                      </div>
-                    )}
+                    <span className="inline-flex items-center gap-1">
+                      {g.label}
+                      {g.key === 'other' && (
+                        <SourceNote label={`What “${g.label}” includes`} fixed>
+                          Includes {g.groups.map((x) => x.label).join(', ')}: each fewer than {minGroup} High-band discharges, or hidden with them so they cannot be worked out from the total.
+                        </SourceNote>
+                      )}
+                    </span>
                   </th>
                   <td className={NUM}>{sharePct(g.high_share_of_discharges)}</td>
                   <td className={NUM}>{oneDecimal(g.expected)}</td>
@@ -458,9 +458,10 @@ function Projected({ s, what, dc }) {
 }
 
 /**
- * What it saves (api/outcomes.py savings): the readmissions avoided and what they
- * are worth, by diagnosis. Measured at this hospital, and projected from published
- * evidence with three sliders - Readmission reduction, Discharges a year and
+ * What it saves (api/outcomes.py savings): the readmissions avoided, by diagnosis -
+ * measured at this hospital (counts only: the API still sends measured dollars, but
+ * the page shows one cost figure, the projection's) - and projected from published
+ * evidence, with what they are worth, from three sliders - Readmission reduction, Discharges a year and
  * Delivery cost per patient - whose arithmetic is roi_model.projected_by_group and
  * break_even_effect. Each readmission is priced by the body system of the patient's
  * diagnosis (AHRQ HCUP). The server leaves every dollar figure out for a role that
@@ -472,14 +473,11 @@ function Savings({ s, what }) {
   const money = s.costs_shown;
   const showSources = can(SOURCE_ROLES);
   const dc = money ? (what.deliveryCost ?? p.delivery_cost_usd) : null;
-  const sliders = Boolean(p.by_group && p.annual_range && p.effect_range);      // an older API sends neither
-  const mDelivery = money && m.gross_usd !== undefined ? m.known * dc : null;
-  const mNet = mDelivery === null ? null : m.gross_usd - mDelivery;
   const note = 'flex gap-2 rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-700';
   return (
     <Section title="What it saves"
       sub={showSources
-        ? 'Readmissions avoided, and what they are worth, by diagnosis: measured from this hospital’s outcomes, and projected from published evidence.'
+        ? 'Readmissions avoided by diagnosis, measured from this hospital’s outcomes; and what they would be worth, projected from published evidence.'
         : 'Readmissions avoided, and what they are worth, by diagnosis.'}
       source="Measured: every discharge with a known 30-day outcome here, against what its discharge score expected, split by diagnosis group. Projected: published averages (AHRQ HCUP 2016-2020 rates; Leppin 2014; Project RED 2009), this hospital’s discharge scores, and each readmission priced by the body system of the patient’s principal diagnosis (AHRQ HCUP 2020) where the code allows, otherwise the national average. Sources are listed at the end of this section.">
       <h3 className="text-sm font-semibold text-gray-900">Measured at this hospital</h3>
@@ -510,31 +508,10 @@ function Savings({ s, what }) {
           </span>
         </p>
       ) : (
-        <>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Tile icon={ShieldCheck} label="Readmissions avoided" value={m.avoided}
-              sub={showSources ? `${m.expected} expected · ${m.observed} came back · ${m.known.toLocaleString()} discharges` : null} tone="green" />
-            {money && m.gross_usd !== undefined && (
-              <>
-                <Tile icon={Wallet} label="Readmission cost avoided" value={usd(m.gross_usd)}
-                  sub={showSources ? 'each readmission priced by its diagnosis' : null} />
-                <Tile icon={Users} label="Delivery cost" value={usd(mDelivery)}
-                  sub={showSources ? `${m.known.toLocaleString()} patients × ${usd(dc)}${sliders ? ' - set below' : ''}` : null} />
-                <Tile icon={Target} label="Net" value={usd(mNet)} tone={mNet < 0 ? 'red' : 'green'}
-                  sub={showSources ? (mNet < 0 ? 'cost more than it saved' : 'after delivery cost') : null} />
-              </>
-            )}
-          </div>
-          {money && m.gross_usd === undefined && (
-            <p className={note}>
-              <Info size={16} className="mt-0.5 shrink-0 text-gray-500" />
-              <span>
-                The readmissions avoided were in diagnosis groups that cost less per readmission than the groups where more
-                came back than expected, so no cost avoided is shown.
-              </span>
-            </p>
-          )}
-        </>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Tile icon={ShieldCheck} label="Readmissions avoided" value={m.avoided}
+            sub={showSources ? `${m.expected} expected · ${m.observed} came back · ${m.known.toLocaleString()} discharges` : null} tone="green" />
+        </div>
       )}
       {m.enough && (m.by_group?.length > 0 || m.other) && (
         <>
@@ -558,44 +535,30 @@ function Savings({ s, what }) {
                   <th scope="col" className="px-4 py-3 text-right">Expected</th>
                   <th scope="col" className="px-4 py-3 text-right">Came back</th>
                   <th scope="col" className="px-4 py-3 text-right">Avoided</th>
-                  {money && <th scope="col" className="px-4 py-3 text-right">Cost per readmission</th>}
-                  {money && <th scope="col" className="px-4 py-3 text-right">Cost avoided</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {[...(m.by_group || []), ...(m.other ? [m.other] : []), { key: 'all', label: 'All', ...m, cost_usd: null }].map((g) => (
+                {[...(m.by_group || []), ...(m.other ? [m.other] : []), { key: 'all', label: 'All', ...m }].map((g) => (
                   <tr key={g.key} className={g.key === 'all' ? 'font-semibold' : ''}>
                     <th scope="row" className="px-4 py-2.5 text-left font-medium text-gray-900">
-                      {g.label}
-                      {g.key === 'other' && (
-                        <div className="text-xs font-normal text-gray-500">
-                          Includes {g.groups.map((x) => x.label).join(', ')}: each fewer than {m.min_group} known outcomes, or hidden with them so they cannot be worked out from the total.
-                        </div>
-                      )}
+                      <span className="inline-flex items-center gap-1">
+                        {g.label}
+                        {g.key === 'other' && (
+                          <SourceNote label={`What “${g.label}” includes`} fixed>
+                            Includes {g.groups.map((x) => x.label).join(', ')}: each fewer than {m.min_group} known outcomes, or hidden with them so they cannot be worked out from the total.
+                          </SourceNote>
+                        )}
+                      </span>
                     </th>
                     <td className={NUM}>{g.known.toLocaleString()}</td>
                     <td className={NUM}>{oneDecimal(g.expected)}</td>
                     <td className={NUM}>{g.observed.toLocaleString()}</td>
                     <td className={NUM}>{oneDecimal(g.avoided)}</td>
-                    {money && (
-                      <td className={NUM}>
-                        {g.cost_usd === null || g.cost_usd === undefined ? '—' : <>{usd(g.cost_usd)}<PricedBy share={g.national_share} /></>}
-                      </td>
-                    )}
-                    {money && <td className={NUM}>{g.gross_usd !== undefined ? usd(g.gross_usd) : <span className="text-xs font-normal text-gray-500">none avoided</span>}</td>}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          {money && showSources && (
-            <p className="text-xs text-gray-600">
-              Each discharge is priced by the body system of its principal diagnosis (AHRQ HCUP, 2020 - sources below); a
-              group’s cost per readmission is the average over its patients, weighted by their discharge scores. A discharge
-              with no usable diagnosis code is priced at the national average {usd(p.readmission_cost_usd)}. Groups where more
-              came back than expected count against the total.
-            </p>
-          )}
         </>
       )}
       {showSources && m.enough && (
@@ -605,7 +568,6 @@ function Savings({ s, what }) {
             A readmission to another hospital only counts when someone records it, so observed can be too low and these
             savings too high. Expected comes from the model’s discharge scores. Read fewer than about 30 known outcomes as a
             direction, not a result.
-            {money && ` Delivery is charged for every discharge counted here, at ${sliders ? `the Delivery cost per patient set below (${usd(dc)})` : usd(dc)}; the projection charges it only for High-band patients.`}
           </span>
         </p>
       )}
@@ -756,21 +718,6 @@ function Readmissions({ r }) {
           </tbody>
         </table>
       </div>
-
-      {(r.by_checklist.complete.known > 0 || r.by_checklist.incomplete.known > 0) && (
-        <div className="grid gap-4 sm:grid-cols-2">
-          {[['complete', 'With a complete discharge plan'], ['incomplete', 'With an incomplete plan']].map(([k, label]) => {
-            const b = r.by_checklist[k];
-            return (
-              <div key={k} className="rounded-lg border border-gray-100 bg-gray-50 p-4">
-                <div className="text-sm font-medium text-gray-700">{label}</div>
-                <div className="mt-1 text-2xl font-bold text-gray-900">{rate(b.observed_rate)}</div>
-                <div className="text-xs text-gray-600">readmitted · {b.known} with a known outcome · expected {rate(b.expected_rate)}</div>
-              </div>
-            );
-          })}
-        </div>
-      )}
 
       {showSources && (
         <p className="flex gap-2 rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-700">

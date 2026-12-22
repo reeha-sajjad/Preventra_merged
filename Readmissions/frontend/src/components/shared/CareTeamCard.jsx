@@ -6,8 +6,9 @@ import CareTeamDialog from './CareTeamDialog';
  * Who looks after a patient, and who pays. The overview layer, so it shows for
  * everyone who can see the patient; the change button only for the roles that
  * assign (the server refuses anyone else).
+ * compact: two columns at most, for the narrow patient side panel.
  */
-export default function CareTeamCard({ summary, onChanged }) {
+export default function CareTeamCard({ summary, onChanged, compact = false }) {
   const [editing, setEditing] = useState(false);
   if (!summary) return null;
   // An insurer: the hospital and who to contact there (api/hospital.for_insurer).
@@ -27,7 +28,7 @@ export default function CareTeamCard({ summary, onChanged }) {
           </button>
         )}
       </div>
-      <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+      <dl className={`grid gap-3 text-sm ${compact ? 'sm:grid-cols-2' : 'sm:grid-cols-2 lg:grid-cols-4'}`}>
         <div>
           <dt className="flex items-center gap-1.5 text-gray-500"><Stethoscope size={14} /> Doctor</dt>
           <dd className="mt-0.5 font-medium text-gray-800">

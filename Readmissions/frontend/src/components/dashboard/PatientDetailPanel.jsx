@@ -111,7 +111,7 @@ export default function PatientDetailPanel({ patientId, onClose, onChanged }) {
       />
 
       <div
-        className={`fixed inset-y-0 right-0 z-50 w-full max-w-md bg-gray-50 shadow-2xl flex flex-col border-l border-gray-200 overflow-hidden transition-transform duration-300 ease-out will-change-transform ${
+        className={`fixed inset-y-0 right-0 z-50 w-full max-w-2xl bg-gray-50 shadow-2xl flex flex-col border-l border-gray-200 overflow-hidden transition-transform duration-300 ease-out will-change-transform ${
           visible ? 'translate-x-0' : 'translate-x-full'
         }`}
       >
@@ -156,7 +156,7 @@ export default function PatientDetailPanel({ patientId, onClose, onChanged }) {
                   <span>Last Discharge: <strong>{summary.discharge_date}</strong></span>
                 </div>
               </div>
-              <CareTeamCard summary={summary} onChanged={() => { reload(); onChanged?.(); }} />
+              <CareTeamCard summary={summary} onChanged={() => { reload(); onChanged?.(); }} compact />
               <ClinicalGate patientId={summary.id} reasons={summary.reasons} onOpened={reload} compact
                 overviewOnly={summary.detail_access === 'overview_only'} insurer={summary.viewer === 'insurer'} />
             </div>
@@ -186,7 +186,7 @@ export default function PatientDetailPanel({ patientId, onClose, onChanged }) {
                 </div>
               </div>
 
-              <CareTeamCard summary={summary} onChanged={() => { reload(); onChanged?.(); }} />
+              <CareTeamCard summary={summary} onChanged={() => { reload(); onChanged?.(); }} compact />
 
               {/* What the patient was treated for. Above the drivers on
                   purpose: a risk score and its reasons only mean something
