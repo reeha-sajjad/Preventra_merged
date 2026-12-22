@@ -27,7 +27,9 @@ def test_a_case_managers_follow_up_work_is_recorded(world):
     f = ask(world, "nurse@a.test", idx=2).json()
     cm = client(world, "cm@a.test")
     assert cm.post(f"/api/followups/{f['id']}/take").status_code == 200
-    (e,) = _trail(world, category="followups")
+    # The nurse's request is recorded too; this test is about the case manager's part.
+    assert [e["label"] for e in _trail(world, category="followups", email="nurse@a.test")] == ["Requested a follow-up"]
+    (e,) = _trail(world, category="followups", email="cm@a.test")
     assert (e["app"], e["label"], e["email"], e["hospital_id"]) == ("glp1", "Took a follow-up", "cm@a.test", "hosp-a")
 
 

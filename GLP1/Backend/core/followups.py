@@ -211,6 +211,40 @@ def _without_mood(item: dict) -> dict:
     return {**item, "reason": None, "reason_label": None}
 
 
+
+async def _current_names(docs: list) -> None:
+    """Show people by the name their account has now. A request keeps the name
+    each person had when they acted, so a renamed account would otherwise show
+    its old name. Changes the docs in place; ids are left as they are."""
+    people = []
+
+    def collect(p):
+        if isinstance(p, dict) and p.get("id"):
+            people.append(p)
+    for d in docs:
+        for key in ("done_by", "taken_by", "requested_by"):
+            collect(d.get(key))
+        for h in d.get("history", []):
+            for key in ("by", "from", "to"):
+                collect(h.get(key))
+        for n in d.get("notes", []):
+            collect(n.get("by"))
+        for t in d.get("tries", []):
+            collect(t.get("by"))
+    ids = set()
+    for p in people:
+        try:
+            ids.add(ObjectId(p["id"]))
+        except (InvalidId, TypeError):
+            pass
+    if not ids:
+        return
+    names = {str(u["_id"]): u["name"] for u in await get_shared_identity_db().users.find(
+        {"_id": {"$in": list(ids)}}, {"name": 1}).to_list(length=None) if u.get("name")}
+    for p in people:
+        if p["id"] in names:
+            p["name"] = names[p["id"]]
+
 def public(doc: dict, risk: Optional[float] = None, *, viewer: dict) -> dict:
     """A request as the screens show it to `viewer`. `viewer` is required, so a
     caller that forgets who is looking fails loudly instead of leaking mood."""
@@ -843,6 +877,7 @@ async def listing(user: dict, status: str = "active") -> dict:
         docs.sort(key=lambda d: (not (d.get("next_try_at") and _aware(d["next_try_at"]) <= now),
                                  d["urgency"] != "urgent", _aware(d["requested_at"])))
     docs = await visible(user, docs)
+    await _current_names(docs)
     from core.hospital import care_teams                         # avoid an import cycle
     idxs = [d["patient_idx"] for d in docs]
 
