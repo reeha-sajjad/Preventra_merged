@@ -4,7 +4,7 @@ import {
   MANUAL_ENTRY_ENABLED, getManualEntrySchema, getManualTemplate, scoreManualRecords, parseManualFile,
   addManualRecords, lookupManualPatient, getPatientSummary, isReasonRequired,
 } from '../api';
-import { can, ADD_PATIENT_ROLES } from '../roles';
+import { can, ADD_PATIENT_ROLES, SOURCE_ROLES } from '../roles';
 import RiskBadge from '../components/shared/RiskBadge';
 import InsurerPicker from '../components/insurance/InsurerPicker';
 import PharmacySelect from '../components/pharmacy/PharmacySelect';
@@ -301,7 +301,7 @@ function TypedPatient({ categoricals, canAdd }) {
       <>
         Filled from {lookup.id} on your patient list.
         {linked.reason ? ` ${linked.reason}` : ''}
-        {linked.vitals === 'simulated' ? ' The discharge vitals are simulated demo values.' : ''}
+        {(can(SOURCE_ROLES) && linked.vitals === 'simulated') ? ' The discharge vitals are simulated demo values.' : ''}
         {' '}
         <button type="button" onClick={reset} className="underline text-ns-navy hover:text-blue-900">Clear form</button>
       </>
