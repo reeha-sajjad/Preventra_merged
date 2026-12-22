@@ -46,7 +46,8 @@ export default function FollowUps() {
   const [tryFor, setTryFor] = useState(null);
   const [callFor, setCallFor] = useState(null);             // row whose "Record a call" choice is open
   const [moving, setMoving] = useState(false);
-  // Completed: tick "Only mine" to see just the requests you closed yourself.
+  // Completed: tick "Only mine" to see just the requests you closed yourself
+  // (including ones you closed for a colleague's patient while covering).
   const [onlyMine, setOnlyMine] = useState(false);
   const [shown, setShown] = useState(() => new Set());       // rows with their details open
   const toggle = (id) => setShown((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
@@ -235,7 +236,9 @@ export default function FollowUps() {
                         {/* Whose patient: a case manager's list has their own and those with nobody yet. */}
                         <div className="text-[10px] font-semibold mt-0.5 max-w-[200px] truncate"
                              style={{ color: !f.case_manager ? '#B45309' : f.my_patient ? '#2E7D32' : '#1B4F8A' }}>
-                          {!f.case_manager ? 'No case manager yet' : f.my_patient ? 'Your patient' : `${f.case_manager.name}'s patient`}
+                          {!f.case_manager ? 'No case manager yet' : f.my_patient ? 'Your patient'
+                            : tab === 'done' && f.closed_by_me ? `${f.case_manager.name}'s patient · closed by you`
+                            : `${f.case_manager.name}'s patient`}
                         </div>
                       </td>
                       <td className="max-w-[320px]">
@@ -256,7 +259,7 @@ export default function FollowUps() {
                       <td>
                         <OpenPill f={f} isCaseManager={isCaseManager} />
                         <TriesProgress f={f} />
-                        {tab === 'done' && <div className="text-[11px] text-gray-500 mt-0.5">{f.done_by?.name} · {ago(f.done_at)}</div>}
+                        {tab === 'done' && <div className="text-[11px] text-gray-500 mt-0.5">{f.closed_by_me ? 'Closed by you' : `Closed by ${f.done_by?.name ?? 'someone'}`} · {ago(f.done_at)}</div>}
                       </td>
                       <td className="text-right whitespace-nowrap">{actions(f)}</td>
                     </tr>
