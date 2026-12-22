@@ -223,7 +223,11 @@ export default function PatientRiskPanel() {
   const filtered = useMemo(() => {
     let d = [...patients];
     // driver_1 is absent from an overview-layer row, so search is by number there.
-    if (search)            d = d.filter(p => String(p.patient_idx).includes(search) || (p.driver_1 || '').toLowerCase().includes(search.toLowerCase()));
+    // Numbers show padded to three digits (#007), so match what is shown as well as the plain number; a leading # is ignored.
+    const q = search.trim().replace(/^#/, '');
+    const shownId = (idx) => String(idx).padStart(3, '0');
+    if (q)                 d = d.filter(p => String(p.patient_idx).includes(q) || shownId(p.patient_idx).includes(q)
+                                          || (p.driver_1 || '').toLowerCase().includes(q.toLowerCase()));
     if (segFilter !== 'All') d = d.filter(p => SEGMENT_SHORT[p.cluster] === segFilter);
     if (molFilter !== 'All') d = d.filter(p => p.assigned_molecule === molFilter);
     if (predFilter !== 'All') d = d.filter(p => p.prediction === predFilter);
@@ -240,7 +244,7 @@ export default function PatientRiskPanel() {
       return sortDir === 'asc' ? (av > bv ? 1 : -1) : (av < bv ? 1 : -1);
     });
     // Searching a number: that exact patient first (exact number first).
-    const exact = /^\d+$/.test(search.trim()) ? Number(search.trim()) : null;
+    const exact = /^\d+$/.test(q) ? Number(q) : null;
     if (exact !== null) d.sort((a, b) => (b.patient_idx === exact) - (a.patient_idx === exact));
     return d;
   }, [patients, search, segFilter, molFilter, predFilter, financialOnly, minRisk, sortKey, sortDir,
