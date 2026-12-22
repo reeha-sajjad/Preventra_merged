@@ -10,6 +10,8 @@ WHAT IT DOES
        endocrinology@your-hospital-name.test       -> endocrinology@demo-hospital.test
        casemanager.refills1@your-hospital-name.test -> casemanager1@demo-hospital.test
        casemanager.cost@your-hospital-name.test     -> casemanager2@demo-hospital.test
+       nurse1@your-hospital-name.test              -> nurse1@demo-hospital.test
+       patient1@your-hospital-name.test            -> glp1.patient1@demo-hospital.test
 
    A change is skipped (and said so) if the old email isn't there or the new
    one already belongs to another account.
@@ -50,6 +52,8 @@ EMAIL_CHANGES = [
     ("endocrinology@your-hospital-name.test", "endocrinology@demo-hospital.test"),
     ("casemanager.refills1@your-hospital-name.test", "casemanager1@demo-hospital.test"),
     ("casemanager.cost@your-hospital-name.test", "casemanager2@demo-hospital.test"),
+    ("nurse1@your-hospital-name.test", "nurse1@demo-hospital.test"),
+    ("patient1@your-hospital-name.test", "glp1.patient1@demo-hospital.test"),
 ]
 CARETAKER_EMAIL = "caretaker@demo.test"
 DOCTOR_NAME = r"james\s+wilson"
@@ -60,20 +64,42 @@ def by_name(users, pattern: str, role: str) -> list:
     return list(users.find({"role": role, "name": {"$regex": pattern, "$options": "i"}}))
 
 
-def change_emails(users, dry: bool) -> None:
-    print("\n1. Login emails")
+def change_emails(users, dry: bool, password_hash, move_clashes: bool) -> None:
+    print("\n1. Login emails" + (" and passwords" if password_hash or dry else ""))
     for old, new in EMAIL_CHANGES:
         account = users.find_one({"email": old})
-        if not account:
+        clash = users.find_one({"email": new, **({"_id": {"$ne": account["_id"]}} if account else {})})
+        if not account and clash:
+            # Already renamed by an earlier run: just make sure the password is right.
+            account, clash, renamed = clash, None, False
+        elif not account:
             print(f"   skipped  {old}: no such login")
             continue
-        clash = users.find_one({"email": new, "_id": {"$ne": account["_id"]}})
+        else:
+            renamed = True
         if clash:
-            print(f"   skipped  {old}: {new} already belongs to another {clash.get('role')} login")
-            continue
+            if not move_clashes:
+                print(f"   skipped  {old}: {new} already belongs to another {clash.get('role')} login "
+                      f"({clash.get('name')}). Re-run with --move-clashes to rename that one out of the way.")
+                continue
+            local, domain = new.split("@", 1)
+            n = 1
+            while users.find_one({"email": f"{local}.old{n}@{domain}"}):
+                n += 1
+            spare = f"{local}.old{n}@{domain}"
+            if not dry:
+                users.update_one({"_id": clash["_id"]}, {"$set": {"email": spare, "updated_at": now()}})
+            print(f"   {'would move' if dry else 'moved'}    {new} ({clash.get('name')}) -> {spare}")
+        fields = {"updated_at": now()}
+        if renamed:
+            fields["email"] = new
+        if password_hash:
+            fields.update({"password_hash": password_hash, "status": "active", "must_change_password": False})
         if not dry:
-            users.update_one({"_id": account["_id"]}, {"$set": {"email": new, "updated_at": now()}})
-        print(f"   {'would change' if dry else 'changed'}  {old} -> {new}  ({account.get('name')}, {account.get('role')})")
+            users.update_one({"_id": account["_id"]}, {"$set": fields})
+        what = f"{old} -> {new}" if renamed else f"{new} (already renamed)"
+        pw = ", password set" if password_hash else ""
+        print(f"   {'would change' if dry else 'changed'}  {what}  ({account.get('name')}, {account.get('role')}{pw})")
 
 
 def link_caretaker(client: MongoClient, dry: bool) -> None:
@@ -169,13 +195,25 @@ def link_caretaker(client: MongoClient, dry: bool) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.strip().split("\n\n")[0])
     parser.add_argument("--dry-run", action="store_true", help="report without writing anything")
+    parser.add_argument("--set-password", action="store_true",
+                        help="also set one password (typed) on every login in the list")
+    parser.add_argument("--move-clashes", action="store_true",
+                        help="if a new email is already taken, rename that other login to <name>.oldN@...")
+    parser.add_argument("--skip-caretaker", action="store_true", help="only do the emails and passwords")
     args = parser.parse_args()
     client = MongoClient(settings.mongodb_uri)
     users = client[settings.shared_identity_db_name]["users"]
     if args.dry_run:
         print("[dry run] nothing will be written")
-    change_emails(users, args.dry_run)
-    link_caretaker(client, args.dry_run)
+    password_hash = None
+    if args.set_password and not args.dry_run:
+        pw = getpass.getpass("Password for these demo logins (min 8): ")
+        if len(pw) < MIN_PASSWORD_LENGTH:
+            sys.exit("Password too short; nothing changed.")
+        password_hash = hash_password(pw)
+    change_emails(users, args.dry_run, password_hash, args.move_clashes)
+    if not args.skip_caretaker:
+        link_caretaker(client, args.dry_run)
 
 
 if __name__ == "__main__":
