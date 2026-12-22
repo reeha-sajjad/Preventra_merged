@@ -22,7 +22,6 @@ lookup is by (user, session, app, patient), and the session is the sign-in
 """
 from __future__ import annotations
 
-import hashlib
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -43,10 +42,10 @@ def session_of(token: str) -> str:
     hash so the token itself is never stored. Called only on a token that has
     already been verified."""
     try:
-        sid = auth.decode_token(token).get("sid")
+        claims = auth.decode_token(token)
     except Exception:                                     # noqa: BLE001
-        sid = None
-    return sid or hashlib.sha256((token or "").encode()).hexdigest()[:32]
+        claims = None
+    return auth.session_id(token, claims)
 
 
 def ensure_indexes(db) -> None:

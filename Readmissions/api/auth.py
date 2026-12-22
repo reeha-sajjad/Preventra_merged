@@ -23,7 +23,13 @@ Token claims, frozen by agreement between both products:
 `sid` is random per sign-in and kept when the token is refreshed, so it names
 one sign-in session - the access log's "not asked again until you sign in
 again" is keyed on it. Tokens issued before it existed have none; see
-api/access_log.session_of for the fallback.
+`session_id` for the fallback.
+
+Signing out (`logout`) ends one sign-in for both products: its session id goes
+on the account in `ended_sessions` (each entry dropped once the token it names
+would have expired anyway). Both backends re-read the account on every request,
+so both refuse that sign-in with a 401 from then on, at no extra cost - a token
+copied out of a browser dies with it.
 
 The claims are for display only. Both backends re-read the account on every
 request (see `authenticate`), so an approval, a role change or a removal takes
@@ -31,6 +37,7 @@ effect on the next request, not when the token runs out.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import secrets
@@ -44,6 +51,7 @@ from bson import ObjectId
 from bson.errors import InvalidId
 from dotenv import load_dotenv
 from fastapi import Header, HTTPException, Request
+from pymongo import ReturnDocument
 
 # Loaded here rather than left to the importer: api.main calls load_dotenv()
 # after importing this module, so without this the secret below reads as empty
@@ -61,6 +69,13 @@ ALGORITHM = "HS256"
 # a token copied out of a URL or a chat log stops working the same day. There is
 # no refresh flow yet, so this is also the hard session length.
 TOKEN_TTL_SECONDS = int(os.environ.get("SHARED_AUTH_TOKEN_TTL", str(12 * 60 * 60)))
+
+# Sign-ins that were ended on purpose, kept on the account as
+# [{"sid", "until": <token exp>}]. GLP-1 reads the same field
+# (GLP1/Backend/core/security.py) - twin constants, edit together.
+ENDED_SESSIONS = "ended_sessions"
+MAX_ENDED_SESSIONS = 200  # safety bound; pruning normally keeps it tiny
+SESSION_ENDED = "This sign-in has ended; sign in again"
 
 # Which applications a new account may use. Both, by default: the demo has no
 # per-product entitlement model, and a user who cannot open either app is
@@ -254,6 +269,22 @@ def decode_token(token: str) -> dict:
         raise HTTPException(status_code=401, detail="Invalid token") from exc
 
 
+def session_id(token: str, claims: Optional[dict] = None) -> str:
+    """One sign-in: the `sid` claim, or for a token from before `sid` existed,
+    sha256 of the token (first 32 hex). Same rule as GLP1/Backend/core/security.py
+    current_user - twin logic, edit together."""
+    sid = (claims or {}).get("sid")
+    return sid or hashlib.sha256((token or "").encode()).hexdigest()[:32]
+
+
+def session_ended(account: dict, session: str) -> bool:
+    """Whether this sign-in was ended by `logout`. GLP-1 has a twin of this in
+    core/security.py - edit together."""
+    ended = account.get(ENDED_SESSIONS)
+    return isinstance(ended, list) and any(
+        isinstance(e, dict) and e.get("sid") == session for e in ended)
+
+
 def _validate_credentials(email: str, password: str) -> str:
     email = normalise_email(email)
     if not _EMAIL_RE.match(email):
@@ -405,7 +436,12 @@ def authenticate(db, token: str, allow_pending: bool = False,
     calls needed to replace it: a password an admin has seen, and may have sent
     in a message, should not unlock patient data.
     """
-    account = effective(get_account(db, decode_token(token).get("sub")))
+    claims = decode_token(token)
+    raw = get_account(db, claims.get("sub"))
+    # Before every other refusal: a sign-in that was ended is 401, never 403.
+    if session_ended(raw, session_id(token, claims)):
+        raise HTTPException(status_code=401, detail=SESSION_ENDED)
+    account = effective(raw)
     if account["status"] != "active" and not allow_pending:
         raise HTTPException(status_code=403,
                             detail="This account is waiting for approval by an administrator")
@@ -443,6 +479,32 @@ def refresh(db, token: str) -> dict:
     claims = decode_token(token)
     account = authenticate(db, token, allow_pending=True, allow_password_change=True)
     return issue_token(account, exp=claims["exp"], sid=claims.get("sid"))
+
+
+def logout(db, token: str) -> dict:
+    """End one sign-in for both products. The session id goes on the account,
+    which both backends already re-read on every request, so the check costs no
+    extra round trip. Needs only a valid, unexpired token - deliberately not
+    authenticate(): a pending account, one on a temporary password, or one whose
+    session already ended may all sign out (idempotent). It can only end the
+    session named in a token this service signed."""
+    claims = decode_token(token)  # forged, expired or garbage: 401, nothing written
+    try:
+        account_id = ObjectId(claims.get("sub"))
+    except (InvalidId, TypeError):
+        raise HTTPException(status_code=401, detail="Invalid token subject")
+    session, now = session_id(token, claims), int(time.time())
+    after = users(db).find_one_and_update(
+        {"_id": account_id, f"{ENDED_SESSIONS}.sid": {"$ne": session}},
+        {"$push": {ENDED_SESSIONS: {"$each": [{"sid": session, "until": int(claims["exp"])}],
+                                    "$slice": -MAX_ENDED_SESSIONS}}},
+        projection={ENDED_SESSIONS: 1}, return_document=ReturnDocument.AFTER)
+    # `after` is None when this sign-in was already ended (or the account is gone).
+    if after and any(isinstance(e, dict) and isinstance(e.get("until"), (int, float))
+                     and e["until"] < now for e in after.get(ENDED_SESSIONS) or []):
+        users(db).update_one({"_id": account_id},
+                             {"$pull": {ENDED_SESSIONS: {"until": {"$lt": now}}}})
+    return {"signed_out": True}
 
 
 def public_view(account: dict) -> dict:

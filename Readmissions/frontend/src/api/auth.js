@@ -9,6 +9,8 @@
 // logs and Referer headers. It is stripped from the address bar immediately, so
 // it cannot be copied off a shared screen or saved into a bookmark.
 
+import { startLeaving, showSigningOut, pause, endOnServer, SIGN_OUT_MIN_MS } from './signingOut';
+
 const STORAGE_KEY = 'shared_auth_token';
 // When this tab got its token (ms). Compared with SIGNED_OUT_KEY below.
 const RECEIVED_AT_KEY = 'shared_auth_token_at';
@@ -33,12 +35,31 @@ let seenToken = false;     // this tab has held a token, so losing it means a si
 // bare dashboard) the app behaves as it always did.
 const PORTAL_URL = (import.meta.env.VITE_PORTAL_URL || '').replace(/\/$/, '');
 const GLP1_URL = (import.meta.env.VITE_GLP1_URL || '').replace(/\/$/, '');
+// The auth service is this same API (api/index.js API_BASE_URL) - re-derived here,
+// not imported, because index.js imports this file.
+const AUTH_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/$/, '');
+
+// Where a signed-out tab goes: the portal's front page, which drops its own copy
+// of the session (`#signout=1`, no chain). Local development without a portal
+// keeps the old reload, so a signed-out dashboard does not stay on screen.
+//
+// `viaRelay` is the fallback for a sign-out the auth service did not confirm: the
+// portal's relay, which visits GLP-1 so it clears its own stored copy of the token
+// (`#signout=1&chain=glp1`; GLP-1 then returns to the portal's front page).
+function leaveSignedOut(viaRelay = false) {
+  const hash = viaRelay ? '#signout=1&chain=glp1' : '#signout=1';
+  window.location.replace(PORTAL_URL ? `${PORTAL_URL}/${hash}` : window.location.pathname);
+}
+
 /**
- * Called once before the app renders, before requireSession(). Checks for an
- * incoming `#signout=1&chain=...` handoff from another app in the shared
- * logout relay. Clears this app's own token, then either forwards the
+ * Called once before the app renders, before requireSession(). Receives a
+ * `#signout=1&chain=...` hop of the relay - what the Portal's own Sign out sends
+ * through both apps so their open tabs sign out too (and what an older cached
+ * bundle of the other app still sends). An app's own Sign out is signOut() below
+ * and does not relay. Clears this app's own token, then either forwards the
  * remaining chain to the next app, or returns to the portal if the chain is
- * empty. Returns true when it has taken over navigation, so main.jsx can skip
+ * empty. Shows the "Signing out" screen meanwhile rather than a blank page.
+ * Returns true when it has taken over navigation, so main.jsx can skip
  * rendering (and skip requireSession(), which would otherwise redirect too).
  */
 export function receiveSignout() {
@@ -59,12 +80,14 @@ export function receiveSignout() {
     const [nextKey, ...rest] = chain;
     const nextUrl = nextKey === 'glp1' ? GLP1_URL : null;
     if (nextUrl) {
+      showSigningOut();
       window.location.replace(
         `${nextUrl}/#signout=1${rest.length ? `&chain=${rest.join(',')}` : ''}`
       );
       return true;
     }
   }
+  showSigningOut();
   window.location.replace(PORTAL_URL || window.location.pathname);
   return true;
 }
@@ -141,8 +164,13 @@ function isExpired(claims) {
 }
 
 /**
- * Sign out: drop the token and go back to the portal.
- * Every other open tab of this app signs out too.
+ * Sign out: "Signing out..." for at least a second, while the auth service ends
+ * this sign-in for both products (POST /auth/logout, never waited on past a few
+ * seconds), then the portal's front page. No relay through the other app when
+ * that worked: its stored copy of the token is refused by its backend from then
+ * on. If the call failed or timed out (or there was no token to end), fall back
+ * to the relay (`#signout=1&chain=glp1`) so GLP-1 still clears its own copy.
+ * Every other open tab of this app signs out with this one.
  *
  * Deliberately NOT the app-switcher hand-off - no `#token=` on the URL. The
  * point of signing out is to arrive at the portal without a session.
@@ -158,19 +186,37 @@ function isExpired(claims) {
  * dashboard entry instead, so Back skips past it.
  */
 export function signOut() {
+  if (!startLeaving()) return;      // the screen is up; a second click or an in-flight 401 is ignored
+  const token = getToken();         // read before clearing: the auth service needs it
   // Every other open tab of this app signs out with this one, and none of them
   // may hand the token to a tab opened afterwards. Only a tab that still holds a
   // live token announces. One whose token is already gone (a sign-out was
   // announced, or it never had one) must not announce again: that would stamp a
   // newer time and end a sign-in made since in another tab.
   if (signingOut) { /* already leaving: a sign-out was announced, do not announce a newer one */ }
-  else if (getToken()) announceSignOut();
+  else if (token) announceSignOut();
   else signingOut = true;   // never held a live token: no session to end for the other tabs
   clearToken();
-  // `#signout` tells the portal to drop its own copy of the session. It keeps a
-  // separate one per tab, so without this you land on the tile screen still
-  // signed in - which reads as the sign-out having done nothing.
-  window.location.replace(PORTAL_URL ? `${PORTAL_URL}/#signout=1&chain=glp1` : window.location.pathname);
+  Promise.all([pause(SIGN_OUT_MIN_MS),
+               token ? endOnServer(`${AUTH_BASE_URL}/auth/logout`, token) : false])
+    .then(([, ended]) => leaveSignedOut(!ended), () => leaveSignedOut(true));
+}
+
+/**
+ * The API said 401: this sign-in is over (expired, ended in another browser or
+ * app, or the account was removed). The token is already refused, so there is
+ * nothing to end on the server and no reason to hold the person at a "Signing
+ * out" screen - straight to the portal.
+ *
+ * Deliberately does NOT announce to other tabs: an old tab whose sign-in ended
+ * elsewhere must not sign out a newer sign-in held by another tab of this app.
+ * A tab holding the same dead token gets its own 401.
+ */
+export function sessionRefused() {
+  if (!startLeaving()) return;
+  signingOut = true;          // never hand this dead token to a new tab
+  clearToken();
+  leaveSignedOut();
 }
 
 /**
@@ -303,11 +349,12 @@ export function isSigningOut() { return signingOut; }
 /** Another tab signed out: leave too. Does not announce - that tab already did. */
 function followSignOut() {
   if (signingOut) return;
+  startLeaving();             // the screen is up; later 401s and clicks are ignored
   signingOut = true;
   clearToken();
   // `#signout` so the portal drops the copy it may keep for this tab. No chain:
-  // the tab that signed out already relayed to GLP-1.
-  window.location.replace(PORTAL_URL ? `${PORTAL_URL}/#signout=1` : window.location.pathname);
+  // the tab that signed out already ended the sign-in on the server.
+  leaveSignedOut();
 }
 
 /**

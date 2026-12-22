@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useCallback } from 'react';
-import { api } from '../data/api';
+import { api, AUTH_BASE } from '../data/api';
+import { startLeaving, showSigningOut, pause, endOnServer, SIGN_OUT_MIN_MS } from './signingOut';
 
 const AuthContext = createContext(null);
 
@@ -16,9 +17,12 @@ const READMISSIONS_URL =
 
 /**
  * Called from main.jsx before anything renders. Handles an incoming
- * `#signout=1&chain=...` hop in the shared logout relay: clears this app's
- * token, then forwards the rest of the chain to the next app, or returns to the
- * portal when the chain is empty.
+ * `#signout=1&chain=...` hop in the shared logout relay - what the Portal's own
+ * Sign out sends through both apps so their open tabs sign out too, and what an
+ * older cached bundle of the other app still sends. (This app's own Log out is
+ * endSession() below and does not relay.) Clears this app's token, then forwards
+ * the rest of the chain to the next app, or returns to the portal when the
+ * chain is empty. Shows the "Signing out" screen meanwhile rather than a blank page.
  *
  * Returns true when it has taken over navigation, so main.jsx skips rendering.
  * That matters: `location.replace()` does not stop this document, and rendering
@@ -39,6 +43,7 @@ export function receiveSignout() {
   const nextUrl = nextKey === 'readmissions' ? READMISSIONS_URL : null;
   // An unknown next hop ends the relay at the portal rather than stranding the
   // user here with no navigation at all.
+  showSigningOut();
   window.location.replace(nextUrl
     ? `${nextUrl}/#signout=1${rest.length ? `&chain=${rest.join(',')}` : ''}`
     : PORTAL_URL);
@@ -46,14 +51,30 @@ export function receiveSignout() {
 }
 
 /**
- * Clear this app's session and hand over to the portal's sign-out relay, which
- * also clears the portal's and Readmissions' copies. Used by Log out, and by
- * the API client when the backend says the session is no longer valid.
+ * Log out (refused = false): "Signing out..." for at least SIGN_OUT_MIN_MS while
+ * the auth service ends this sign-in for both apps (never waited on past a few
+ * seconds), then the portal's front page. No relay through the other app when
+ * that worked: its stored copy of the token is refused by its backend from then
+ * on. If the call failed or timed out (or there was no token to end), fall back
+ * to the relay (`#signout=1&chain=readmissions`) so Readmissions still clears
+ * its own copy.
+ * The API client's 401 (refused = true): the token is already dead - skip the
+ * call and the wait.
+ *
+ * The screen is plain DOM and no React state is touched, for the same reason as
+ * `logout` below.
  */
-export function endSession() {
+export function endSession({ refused = false } = {}) {
+  if (!startLeaving()) return;
+  const token = localStorage.getItem(TOKEN_KEY);
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
-  window.location.replace(`${PORTAL_URL}/#signout=1&chain=readmissions`);
+  const leave = (viaRelay = false) => window.location.replace(
+    `${String(PORTAL_URL).replace(/\/$/, '')}/#signout=1${viaRelay ? '&chain=readmissions' : ''}`);
+  if (refused) { leave(); return; }
+  Promise.all([pause(SIGN_OUT_MIN_MS),
+               token ? endOnServer(`${String(AUTH_BASE).replace(/\/$/, '')}/auth/logout`, token) : false])
+    .then(([, ended]) => leave(!ended), () => leave(true));
 }
 
 function readIncomingToken() {

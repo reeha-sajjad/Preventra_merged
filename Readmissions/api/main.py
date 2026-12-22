@@ -238,6 +238,14 @@ def auth_refresh(authorization: Optional[str] = Header(default=None)):
     return shared_auth.refresh(db, shared_auth.bearer_token(authorization))
 
 
+@app.post("/auth/logout")
+def auth_logout(authorization: Optional[str] = Header(default=None)):
+    """End this sign-in for both products; see api/auth.py:logout. Exempt from
+    X-API-Key like the rest of /auth/ (GLP-1 and the portal call it), and allowed
+    for an account on a temporary password."""
+    return shared_auth.logout(db, shared_auth.bearer_token(authorization))
+
+
 class ChangePasswordRequest(BaseModel):
     current_password: str
     new_password: str
@@ -247,7 +255,7 @@ class ChangePasswordRequest(BaseModel):
 def auth_change_password(body: ChangePasswordRequest,
                          authorization: Optional[str] = Header(default=None)):
     """Replace your own password. The only data-free call an account on a
-    temporary password may make besides /auth/me and /auth/refresh."""
+    temporary password may make besides /auth/me, /auth/refresh and /auth/logout."""
     return user_admin.change_password(db, shared_auth.bearer_token(authorization),
                                       body.current_password, body.new_password)
 

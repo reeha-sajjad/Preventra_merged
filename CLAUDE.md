@@ -50,6 +50,7 @@ the `cross-app-parity` skill.
 
 - `sid` names one sign-in and is kept across refresh. The access log's "don't ask again this
   session" is keyed on it. Older tokens have none — fallback is `api/access_log.session_of`.
+  It is also what `/auth/logout` ends.
 - `app_access` strings must match the Portal tile `key` values (`glp1`, `readmissions`) exactly,
   or the tile never appears.
 - TTL 12h (`SHARED_AUTH_TOKEN_TTL`). `/auth/refresh` re-issues with the SAME `exp` and `sid`, so
@@ -61,10 +62,21 @@ The token always travels on the URL **fragment** (`#token=...`) — a fragment i
 server, so it stays out of access logs, proxy logs and `Referer` headers. Each receiving app
 reads it before render and `history.replaceState`s it out of the address bar.
 
-Sign-out is a **relay chain**: each app clears its own copy and forwards to the next.
-`#signout=1&chain=glp1` → portal clears → hops to GLP-1 → GLP-1 clears → ends at portal.
-Each app's `receiveSignout()` runs in `main.jsx` BEFORE render and returns `true` to skip
-mounting — rendering mid-hop flashes a dashboard at someone who just signed out.
+An app's Sign out ends the sign-in on the server and lands on the Portal's front page.
+A plain-DOM "Signing out…" overlay (`signingOut.js`, twin) shows for ≥1 s, the app clears
+its own copy, POSTs `/auth/logout` (capped at 3 s) and `location.replace`s to
+`PORTAL_URL/#signout=1` (if the call fails or times out it falls back to the relay
+`#signout=1&chain=<other app>`, so the other app's copy is still cleared).
+`/auth/logout` records the session id in `ended_sessions` on the account
+(`shared_identity.users`, pruned after `exp`); both backends 401 that session on the
+next request at no extra DB cost, so the other app's copy dies on its next call. A 401 skips the call and the wait. `Portal/index.html` handles `#signout=1` in its
+head script (drops `portal_token`, stays on the front page).
+The Portal's own Sign out (`signOutEverywhere`) ends the sign-in on the server, then still
+relays `#signout=1&chain=…` through both apps so their open tabs sign out, and ends on the
+sign-in form (one-shot `portal_signout_relay` marker); old cached bundles use the same
+relay. Each app's `receiveSignout()` runs in `main.jsx` BEFORE render, shows the overlay and
+returns `true` to skip mounting — rendering mid-hop flashes a dashboard at someone who just
+signed out.
 
 Token storage differs per surface, on purpose:
 
@@ -98,11 +110,12 @@ Accounts are deliberately held apart from either product's data. `user_admin.py`
 | Reason list for clinical layer | `api/access.py` `REASONS` | `Backend/core/access.py` `REASONS` |
 | Access log | `api/access_log.py` | `Backend/core/access_log.py` |
 | Hospital pages (overview/staff/care-team) | `api/hospital.py` | `Backend/routers/hospital.py` + `core/hospital.py` |
-| Session id derivation | `access_log.session_of` | `security.current_user` (`sid`, else sha256 of token) |
+| Session id derivation | `auth.session_id` (used by `access_log.session_of`) | `security.current_user` (`sid`, else sha256 of token) |
+| Ended-session check | `api/auth.py` `session_ended` (in `authenticate`) | `Backend/core/security.py` `session_ended` (in `current_user`) |
 | Which menu items a role gets | `frontend/src/roles.js` | `Frontend/src/context/RoleContext.jsx` |
 | User Management screen | `frontend/src/components/shared/UserManagement.jsx` | `Frontend/src/components/shared/UserManagement.jsx` |
 | Loading sequence | `frontend/src/hooks/useAppLoader.js` + `components/LoadingScreen.jsx` | `Frontend/src/hooks/useAppLoader.js` + `components/shared/LoadingScreen.jsx` |
-| Sign-out relay | `frontend/src/api/auth.js` | `Frontend/src/context/AuthContext.jsx` |
+| Sign-out (overlay, `/auth/logout`, relay receiver) | `frontend/src/api/auth.js` + `api/signingOut.js` + `styles/preventra-tokens.css` | `Frontend/src/context/AuthContext.jsx` + `context/signingOut.js` + `styles/preventra-tokens.css` |
 | Role labels / hints | `roles.js`, `AppSwitcher.jsx` | `RoleContext.jsx` — **and `Portal/index.html`** |
 
 The Portal is the third copy of `ROLE_LABELS`, `ROLE_HINTS` and `HOSPITAL_ROLES`.
@@ -153,7 +166,7 @@ Health: `:8000/health` (singular), `:8001/healthz`, `:8001/auth/config`
 - Login returns the same message and the same amount of work for an unknown email as for a wrong
   password (`_DUMMY_HASH`). Do not add a distinguishing error.
 - An account on a temporary password (`must_change_password`) is refused everything except
-  `/auth/me`, `/auth/refresh` and `/auth/change-password`.
+  `/auth/me`, `/auth/refresh`, `/auth/change-password` and `/auth/logout`.
 - Hiding a tile, a menu item or a button is a courtesy. The backend is the control — add the
   server-side refusal first, then hide the UI to match.
 

@@ -50,11 +50,12 @@ export class ApiError extends Error {
   }
 }
 
-/** 401 means the session is over: the token expired or the account was
- *  removed. End it here rather than let the caller fall back to mock data,
- *  which would show a signed-out user a dashboard of made-up numbers. */
+/** 401 means the session is over: the token expired, the sign-in was ended
+ *  elsewhere or the account was removed. End it here rather than let the caller
+ *  fall back to mock data, which would show a signed-out user a dashboard of
+ *  made-up numbers. The token is already refused, so no server call or wait. */
 async function check(res, path) {
-  if (res.status === 401) endSession();
+  if (res.status === 401) endSession({ refused: true });
   if (!res.ok) {
     const detail = (await res.json().catch(() => ({})))?.detail;
     const message = typeof detail === "string" ? detail

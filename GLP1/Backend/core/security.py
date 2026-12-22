@@ -5,7 +5,8 @@ This service never issues tokens - the Readmissions API does, for both
 products. Here the token only proves identity. The account is then read from
 `shared_identity.users` on every request, so an approval, a role change or a
 removal made by an admin applies to the very next request, not when the token
-expires.
+expires. The same goes for signing out: Readmissions' /auth/logout records the
+sign-in's id on the account, and a token for it is refused from then on.
 """
 
 import hashlib
@@ -29,6 +30,18 @@ ROLES = ("superadmin", "hospital_admin", "doctor", "nurse", "case_manager",
          "insurer", "pharmacy", "caretaker", "patient")
 STATUSES = ("pending", "active")
 DEFAULT_ROLE = "case_manager"
+
+# Twins of ENDED_SESSIONS, SESSION_ENDED and session_ended in
+# Readmissions/api/auth.py, which writes the list on /auth/logout. Edit together.
+ENDED_SESSIONS = "ended_sessions"
+SESSION_ENDED = "This sign-in has ended; sign in again"
+
+
+def session_ended(account: dict, session: str) -> bool:
+    """Whether this sign-in was ended by /auth/logout."""
+    ended = account.get(ENDED_SESSIONS)
+    return isinstance(ended, list) and any(
+        isinstance(e, dict) and e.get("sid") == session for e in ended)
 
 
 def effective(account: dict) -> dict:
@@ -66,6 +79,14 @@ async def current_user(
     if account is None:
         raise HTTPException(status_code=401, detail="Account no longer exists")
 
+    # Which sign-in this is: the token's `sid`, or for an older token without one,
+    # a hash of it. The same rule as Readmissions/api/auth.session_id.
+    session = (claims.get("sid")
+               or hashlib.sha256(credentials.credentials.encode()).hexdigest()[:32])
+    # Before every other refusal: a sign-in that was ended is 401, never 403.
+    if session_ended(account, session):
+        raise HTTPException(status_code=401, detail=SESSION_ENDED)
+
     user = effective(account)
     if user["status"] != "active":
         raise HTTPException(status_code=403,
@@ -76,11 +97,8 @@ async def current_user(
         raise HTTPException(status_code=403, detail="Set a new password before continuing")
     if "glp1" not in user["app_access"]:
         raise HTTPException(status_code=403, detail="This account doesn't have access to GLP-1")
-    # Which sign-in this is, for the access log (core/access_log.py): the
-    # token's `sid`, or for an older token without one, a hash of it. The same
-    # rule as Readmissions/api/access_log.session_of.
-    user["session"] = (claims.get("sid")
-                       or hashlib.sha256(credentials.credentials.encode()).hexdigest()[:32])
+    # For the access log (core/access_log.py): see `session` above.
+    user["session"] = session
     if request is not None:
         # Who this is, as checked against the database - what the audit trail
         # records (main.record_activity), never the token's own say-so.
