@@ -5,6 +5,7 @@ import { getMyPeople } from '../api';
 import RiskBadge from '../components/shared/RiskBadge';
 import { ago } from '../components/followups/format';
 
+import Tile from '../components/shared/KpiTile';
 const ALERT = {
   refill_problem: { icon: PackageX, pill: 'bg-red-50 text-red-700' },
   dose_due:       { icon: Pill, pill: 'bg-amber-50 text-amber-800' },
@@ -143,14 +144,4 @@ export default function MyPeople() {
   );
 }
 
-function Tile({ icon, label, value, sub, tone, active, onClick }) {
-  const Icon = icon;
-  return (
-    <button type="button" onClick={onClick} aria-pressed={active}
-      className={`rounded-lg border bg-white p-3 text-left transition-colors hover:bg-gray-50 sm:p-4 ${active ? 'border-ns-navy ring-1 ring-ns-navy' : 'border-gray-200'}`}>
-      <div className={`flex items-center gap-1.5 text-xs font-medium sm:text-sm ${tone}`}><Icon size={15} /> {label}</div>
-      <div className="mt-1.5 text-2xl font-bold text-gray-900 sm:text-3xl">{value.toLocaleString()}</div>
-      <div className="mt-1 text-xs text-gray-500">{sub}</div>
-    </button>
-  );
-}
+// Summary tiles: the shared KpiTile, drawn as GLP-1's KPICard.

@@ -15,7 +15,7 @@ export default function Layout() {
   const ai = useAiStatus();
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-gray-50">
+    <div className="flex h-dvh overflow-hidden" style={{ background: 'var(--p-canvas)' }}>
       <Sidebar open={navOpen} onClose={closeNav} />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopNav onMenuClick={() => setNavOpen(true)} />

@@ -7,6 +7,7 @@ import {
 import { getOverview } from '../api';
 import { can, STAFF_ROLES } from '../roles';
 
+import Tile from '../components/shared/KpiTile';
 /**
  * How is my hospital doing? For hospital admins, case managers and the
  * superadmin; an insurer gets the same page over its own members. Doctors and
@@ -15,29 +16,7 @@ import { can, STAFF_ROLES } from '../roles';
  * Counts only (api/hospital.py). Every tile that can be acted on links to the
  * patient list already filtered to the patients it counts.
  */
-function Tile({ icon, label, value, sub, tone = 'gray', to }) {
-  const Icon = icon;
-  const tones = {
-    gray: 'bg-gray-50 border-gray-100 text-gray-500',
-    red: 'bg-red-50/50 border-red-100 text-risk-high',
-    amber: 'bg-yellow-50/40 border-yellow-100 text-risk-medium',
-    green: 'bg-green-50/40 border-green-100 text-risk-low',
-  };
-  const body = (
-    <>
-      <div className="flex items-center gap-2 text-sm font-medium">
-        <Icon size={17} /> <span>{label}</span>
-      </div>
-      <div className="mt-2 text-3xl font-bold text-gray-900">{value}</div>
-      {sub && <div className="mt-1 text-xs text-gray-500">{sub}</div>}
-    </>
-  );
-  const cls = `block rounded-lg border p-4 ${tones[tone]}`;
-  return to ? (
-    <Link to={to} className={`${cls} transition-shadow hover:shadow-sm hover:border-gray-300`}>{body}</Link>
-  ) : <div className={cls}>{body}</div>;
-}
-
+// Summary tiles: the shared KpiTile, drawn as GLP-1's KPICard.
 function Skeleton() {
   return (
     <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6 animate-pulse">

@@ -4,30 +4,129 @@
    (tabular figures come from styles/preventra-tokens.css). */
 
 @theme {
-  --color-risk-high: #C0392B;
-  --color-risk-medium: #F0A500;
-  --color-risk-low: #1E7D44;
+  /* Same risk colours as GLP-1 (GLP1/Frontend/src/index.css): red, orange, green. */
+  --color-risk-high: #C62828;
+  --color-risk-medium: #EF6C00;
+  --color-risk-low: #2E7D32;
   --font-sans: 'IBM Plex Sans', Arial, Helvetica, sans-serif;
   --font-mono: 'IBM Plex Sans', Arial, Helvetica, sans-serif;
   --font-display: 'Sora', Arial, Helvetica, sans-serif;
-  --color-trend-improving: #2563EB;
+  --color-trend-improving: #1B4F8A;
+  /* Cards look as GLP-1's .card: the shared soft shadow instead of Tailwind's grey one. */
+  --shadow-sm: var(--p-shadow-card);
+  --shadow: var(--p-shadow-card);
+  --shadow-md: var(--p-shadow-raised);
+  /* Same greys as GLP-1 (Tailwind v3's gray scale), so text and lines match exactly. */
+  --color-gray-50: #f9fafb;
+  --color-gray-100: #f3f4f6;
+  --color-gray-200: #e5e7eb;
+  --color-gray-300: #d1d5db;
+  --color-gray-400: #9ca3af;
+  --color-gray-500: #6b7280;
+  --color-gray-600: #4b5563;
+  --color-gray-700: #374151;
+  --color-gray-800: #1f2937;
+  --color-gray-900: #111827;
+  /* GLP-1's tints and status inks (the Material shades it uses inline), so a red, amber,
+     green or blue panel here is the exact colour it is in GLP-1. */
+  --color-red-50: #FFEBEE;  --color-red-100: #FFCDD2;  --color-red-600: #C62828;  --color-red-700: #C62828;  --color-red-800: #B71C1C;
+  --color-orange-50: #FFF3E0; --color-orange-100: #FFE0B2; --color-orange-600: #EF6C00; --color-orange-700: #E65100;
+  --color-amber-50: #FFF3E0; --color-amber-100: #FFE0B2; --color-amber-600: #EF6C00; --color-amber-700: #B45309; --color-amber-800: #92400E;
+  --color-yellow-50: #FFFDE7; --color-yellow-100: #FEF3C7;
+  --color-green-50: #E8F5E9; --color-green-100: #C8E6C9; --color-green-600: #2E7D32; --color-green-700: #2E7D32; --color-green-800: #1B5E20;
+  --color-blue-50: #EBF4FF; --color-blue-100: #D6E6F7; --color-blue-600: #1B4F8A; --color-blue-700: #1B4F8A;
 }
 
-/* Brand navy mapped onto the shared token (#0F2A4A -> #0e1b2a). `inline` because it points at another variable. */
+/* Buttons, links and accents use GLP-1's primary blue (--p-info), so both apps share one accent colour.
+   The sidebar keeps the dark ink field through .p-sidebar. `inline` because it points at another variable. */
 @theme inline {
-  --color-ns-navy: var(--p-ink);
+  --color-ns-navy: var(--p-info);
 }
 
 /* Plain custom properties are always emitted; theme variables only when used.
    The chart's Medium dot and line label need the darker amber (DESIGN.md): the
    theme's #F0A500 is under 3:1 on white. */
 :root {
-  --risk-medium-fill: #c58700;
-  --risk-medium-ink: #92400e;
+  --risk-medium-fill: #EF6C00;
+  --risk-medium-ink: #B45309;
 }
 
 @layer base {
   body {
-    @apply bg-gray-50 text-gray-900 m-0 p-0 font-sans;
+    @apply m-0 p-0 font-sans;
+    background: var(--p-canvas);
+    color: var(--p-ink);
+    -webkit-font-smoothing: antialiased;
   }
 }
+
+/* ---- Same surfaces as GLP-1 (GLP1/Frontend/src/index.css) ---------------------------------- */
+/* White cards and panels: the shared border colour, so they sit on the canvas the same way. */
+.bg-white.border-gray-200, .bg-white.border-gray-100 { border-color: var(--p-line); }
+
+.card { background: var(--p-surface); border-radius: 12px; box-shadow: var(--p-shadow-card); border: 1px solid var(--p-line); transition: box-shadow .2s ease; }
+.card-hover:hover { box-shadow: var(--p-shadow-raised); }
+
+.risk-critical { background:#FFEBEE; color:#C62828; border:1px solid #FFCDD2; }
+.risk-high { background:#FFF3E0; color:#EF6C00; border:1px solid #FFE0B2; }
+.risk-medium { background:#FFFDE7; color:#92400E; border:1px solid #FEF3C7; }
+.risk-low { background:#E8F5E9; color:#2E7D32; border:1px solid #C8E6C9; }
+
+.data-table { width:100%; border-collapse:collapse; font-size:13px; }
+.data-table th { padding:10px 14px; text-align:left; font-weight:600; font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--p-muted); background:#F7FAFC; border-bottom:1px solid var(--p-line); white-space:nowrap; }
+.data-table td { padding:11px 14px; border-bottom:1px solid #F0F4F8; }
+.data-table tbody tr:hover td { background:#F7FAFC; }
+
+/* Tables across the app: header row and row lines as in GLP-1. */
+thead.bg-gray-50, thead .bg-gray-50, tr.bg-gray-50 { background: #F7FAFC; }
+table th { letter-spacing: .04em; }
+
+.recharts-cartesian-grid-horizontal line, .recharts-cartesian-grid-vertical line { stroke:#EDF2F7; }
+.recharts-tooltip-wrapper { outline:none !important; }
+
+::-webkit-scrollbar { width:6px; height:6px; }
+::-webkit-scrollbar-track { background:transparent; }
+::-webkit-scrollbar-thumb { background:#CBD5E0; border-radius:3px; }
+
+@keyframes fadeUp { from { opacity:0; transform:translateY(14px); } to { opacity:1; transform:translateY(0); } }
+.animate-fade-up { animation: fadeUp .4s ease both; }
+
+input[type=range] { accent-color: var(--p-info); }
+
+
+/* ---- GLP-1 look across every page ------------------------------------------------------------ */
+/* Panels and cards: GLP-1's .card - 12px corners, the soft shared shadow, the shared line colour.
+   Only boxes (div/section/article/aside), never inputs or buttons. */
+:is(div, section, article, aside).bg-white:is(.rounded-lg, .rounded-xl, .rounded-2xl):is(.border, .shadow, .shadow-sm) {
+  border-radius: 12px;
+  border-color: var(--p-line);
+  box-shadow: var(--p-shadow-card);
+}
+/* Quiet grey panels inside cards: GLP-1's soft blue-grey instead of flat grey. */
+:is(div, section).bg-gray-50:is(.rounded, .rounded-md, .rounded-lg, .rounded-xl) { background: #F7FAFC; }
+
+/* Headings and big numbers in the display face, at GLP-1's weight. */
+.text-xl, .text-2xl, .text-3xl, .text-4xl { font-family: var(--p-font-display); }
+:is(.text-xl, .text-2xl, .text-3xl, .text-4xl).font-bold { font-weight: 600; }
+:is(h1, h2, h3).font-bold { font-weight: 600; }
+.font-display { font-family: var(--p-font-display); }
+
+/* Page entrance and keyboard focus as in GLP-1. */
+main > * { animation: fadeIn .3s ease both; }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+:is(input, select, textarea):focus-visible { outline: 2px solid var(--p-focus); outline-offset: 1px; }
+.card-hover { transition: box-shadow .2s ease, transform .2s ease; }
+.card-hover:hover { box-shadow: var(--p-shadow-raised); }
+
+/* Section titles: the icon sits in a tinted chip in GLP-1's primary blue (as GLP-1's KPI and
+   section icons do), instead of a small grey glyph. Covers every page's panel headings. */
+:is(h1, h2, h3) > svg:first-child {
+  box-sizing: content-box;
+  padding: 6px;
+  border-radius: 8px;
+  background: #EBF4FF;
+  color: var(--p-info);
+  flex-shrink: 0;
+}
+/* Headings themselves: GLP-1's dark ink rather than navy-on-white everywhere. */
+h2.text-ns-navy, h3.text-ns-navy { color: var(--p-ink); }

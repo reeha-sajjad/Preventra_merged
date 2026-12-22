@@ -7,6 +7,7 @@ import ReportDialog, { ReportStatus } from '../components/pharmacy/ReportDialog'
 import { REFILL } from '../components/pharmacy/refill';
 import { ago } from '../components/followups/format';
 
+import Tile from '../components/shared/KpiTile';
 const PAGE = 25;
 
 /**
@@ -196,17 +197,4 @@ export default function PharmacyHome() {
   );
 }
 
-function Tile({ icon, label, value, sub, tone, active, onClick }) {
-  const Icon = icon;
-  const body = (
-    <>
-      <div className={`flex items-center gap-1.5 text-xs font-medium sm:text-sm ${tone}`}><Icon size={15} /> {label}</div>
-      <div className="mt-1.5 text-2xl font-bold text-gray-900 sm:text-3xl">{value.toLocaleString()}</div>
-      <div className="mt-1 text-xs text-gray-500">{sub}</div>
-    </>
-  );
-  return onClick
-    ? <button type="button" onClick={onClick} aria-pressed={active}
-        className={`rounded-lg border bg-white p-3 text-left transition-colors hover:bg-gray-50 sm:p-4 ${active ? 'border-ns-navy ring-1 ring-ns-navy' : 'border-gray-200'}`}>{body}</button>
-    : <div className="rounded-lg border border-gray-200 bg-white p-3 sm:p-4">{body}</div>;
-}
+// Summary tiles: the shared KpiTile, drawn as GLP-1's KPICard.

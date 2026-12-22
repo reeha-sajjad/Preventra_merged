@@ -6,6 +6,7 @@ import MemberLookup from '../components/insurance/MemberLookup';
 import { InsurerInbox } from '../components/insurance/InsurerFlags';
 import { CostSourceNote } from '../components/DemoBanner';
 
+import Tile from '../components/shared/KpiTile';
 const usd = (n) => `$${Math.round(n || 0).toLocaleString()}`;
 
 /**
@@ -149,12 +150,4 @@ export default function InsurerHome() {
   );
 }
 
-function Tile({ icon: Icon, label, value, sub, tone = 'text-gray-900' }) {
-  return (
-    <div className="min-w-0 rounded-xl border border-gray-100 p-3">
-      <div className="flex items-center gap-1.5 text-xs font-medium text-gray-500"><Icon size={13} /> {label}</div>
-      <div className={`mt-1 text-2xl font-bold leading-none ${tone}`}>{value}</div>
-      {sub && <div className="mt-1 text-[11px] text-gray-500">{sub}</div>}
-    </div>
-  );
-}
+// Summary tiles: the shared KpiTile, drawn as GLP-1's KPICard.

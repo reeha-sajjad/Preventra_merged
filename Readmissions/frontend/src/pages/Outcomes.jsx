@@ -8,6 +8,7 @@ import { getOutcomes } from '../api';
 import SourceNote from '../components/shared/SourceNote';
 import { can, SOURCE_ROLES } from '../roles';
 
+import Tile from '../components/shared/KpiTile';
 /**
  * Outcomes (api/outcomes.py): did the care team act on what Preventra told
  * them, and did fewer patients come back? Acting on it - alerts, follow-ups,
@@ -36,26 +37,7 @@ const HIDDEN = {
   complement: 'Hidden so the smaller group beside it cannot be worked out',
 };
 
-function Tile({ icon, label, value, sub, tone = 'gray', to }) {
-  const Icon = icon;
-  const tones = {
-    gray: 'bg-gray-50 border-gray-100 text-gray-600',
-    red: 'bg-red-50/50 border-red-100 text-red-700',
-    amber: 'bg-amber-50/50 border-amber-100 text-amber-800',
-    green: 'bg-green-50/40 border-green-100 text-green-800',
-  };
-  const body = (
-    <>
-      <div className="flex items-center gap-2 text-sm font-medium"><Icon size={17} /> <span>{label}</span></div>
-      <div className="mt-2 text-3xl font-bold text-gray-900">{value}</div>
-      {sub && <div className="mt-1 text-xs text-gray-600">{sub}</div>}
-    </>
-  );
-  const cls = `block rounded-lg border p-4 ${tones[tone]}`;
-  return to ? <Link to={to} className={`${cls} transition-shadow hover:border-gray-300 hover:shadow-sm`}>{body}</Link>
-    : <div className={cls}>{body}</div>;
-}
-
+// Summary tiles: the shared KpiTile, drawn as GLP-1's KPICard.
 function Section({ title, sub, source, children }) {
   const showSources = can(SOURCE_ROLES);
   return (
