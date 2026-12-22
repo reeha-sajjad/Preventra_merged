@@ -11,6 +11,7 @@ Staff page offers to add it). Nurses are assigned by account id.
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -409,21 +410,52 @@ def my_patients(db, view, user: dict, batch_dates: list, driver_of) -> dict:
 
 
 def overview(db, view, user: dict, batch_dates: list) -> dict:
-    """How is my hospital doing - or, for an insurer, how are my members."""
+    """How is my hospital doing - or, for an insurer, how are my members.
+
+    Each database question is a round trip to Atlas (about a second from the
+    office), so the ones that do not depend on each other are asked at the same
+    time on a few threads rather than one after another (pymongo's client is
+    thread-safe). Same answers as before; roughly a third of the wait."""
     if not batch_dates:
         return {"batch_date": None, "total_patients": 0}
     latest = batch_dates[-1]
-    rows = _latest_rows(view, latest)
-    pids = [str(r["patient_id"]) for r in rows]
 
+    # An alert raised by the patient's mood screen alone is the care team's
+    # (api/access.py view_mood): the insurer's count leaves it out. Old alerts
+    # without the field still count.
+    alert_q = {"status": {"$in": OPEN_ALERT_STATUSES}}
+    if not access.sees_mood(user):
+        alert_q["forecast.severity_without_mood"] = {"$nin": ["none", "moderate"]}
+    hospital = access.hospital_of(user)
+
+    jobs = {
+        "rows": lambda: _latest_rows(view, latest),
+        "registry": lambda: view["risk_registry"].count_documents({}),
+        "alerts": lambda: view["alerts"].count_documents({"acknowledged": False}),
+        "clinical": lambda: view["clinical_alerts"].count_documents(alert_q),
+        "hospital": lambda: _hospital_name(db, hospital),
+    }
+    if len(batch_dates) > 1:
+        jobs["before"] = lambda: _latest_rows(view, batch_dates[-2])
+    if user["role"] != "insurer":
+        doctor_q = access.doctor_query(user)
+        people = {"role": "nurse", "status": "active"}
+        if hospital:
+            people["hospital_id"] = hospital
+        jobs["doctors"] = lambda: db["doctors"].count_documents({**doctor_q, "active": True})
+        jobs["nurses"] = lambda: auth.users(db).count_documents(people)
+    with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+        futures = {k: pool.submit(f) for k, f in jobs.items()}
+        got = {k: f.result() for k, f in futures.items()}
+
+    rows = got["rows"]
+    pids = [str(r["patient_id"]) for r in rows]
     bands = {"High": 0, "Medium": 0, "Low": 0}
     for r in rows:
         b = _band(r)
         if b in bands:
             bands[b] += 1
-    high_before = None
-    if len(batch_dates) > 1:
-        high_before = sum(1 for r in _latest_rows(view, batch_dates[-2]) if _band(r) == HIGH)
+    high_before = (sum(1 for r in got["before"] if _band(r) == HIGH) if "before" in got else None)
 
     try:
         cutoff = (datetime.strptime(latest, "%Y-%m-%d") - timedelta(days=30)).strftime("%Y-%m-%d")
@@ -442,35 +474,18 @@ def overview(db, view, user: dict, batch_dates: list) -> dict:
     insurer_mix = sorted(({"id": k, "name": names.get(k, k) if k else "No insurer on file",
                            "count": n} for k, n in mix.items()), key=lambda x: -x["count"])
 
-    # An alert raised by the patient's mood screen alone is the care team's
-    # (api/access.py view_mood): the insurer's count leaves it out. Old alerts
-    # without the field still count.
-    alert_q = {"status": {"$in": OPEN_ALERT_STATUSES}}
-    if not access.sees_mood(user):
-        alert_q["forecast.severity_without_mood"] = {"$nin": ["none", "moderate"]}
-
-    hospital = access.hospital_of(user)
-    staff = None
-    if user["role"] != "insurer":
-        doctor_q = access.doctor_query(user)
-        people = {"role": "nurse", "status": "active"}
-        if hospital:
-            people["hospital_id"] = hospital
-        staff = {"doctors": db["doctors"].count_documents({**doctor_q, "active": True}),
-                 "nurses": auth.users(db).count_documents(people)}
-
+    staff = ({"doctors": got["doctors"], "nurses": got["nurses"]} if "doctors" in got else None)
     return {
         "batch_date": latest,
-        "hospital": _hospital_name(db, hospital),
+        "hospital": got["hospital"],
         "total_patients": len(rows),
         "bands": bands,
         "high_delta": (bands["High"] - high_before) if high_before is not None else 0,
         "needs_attention": sum(1 for r in rows if r.get("monitoring_status")
                                in ("action_required", "deteriorating")),
         "discharged_30d": sum(1 for r in rows if cutoff and str(r.get("discharge_date") or "") >= cutoff),
-        "admissions_on_record": view["risk_registry"].count_documents({}),
-        "open_alerts": (view["alerts"].count_documents({"acknowledged": False})
-                        + view["clinical_alerts"].count_documents(alert_q)),
+        "admissions_on_record": got["registry"],
+        "open_alerts": got["alerts"] + got["clinical"],
         "no_doctor": no_doctor,
         "no_nurse": no_nurse,
         "insurer_mix": insurer_mix,
