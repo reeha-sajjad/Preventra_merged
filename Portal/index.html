@@ -9,7 +9,7 @@
 
   <!--
     The public front door of Preventra. The sign-in page itself is signin.html
-    and is unchanged; this page only sends three kinds of visitor straight on
+    and is unchanged; this page only sends four kinds of visitor straight on
     to it, before anything is drawn:
 
       #signout=1&chain=...   an app's Sign out relay - both apps send people
@@ -17,6 +17,10 @@
       #token=...             a token handed over for testing
       a live portal session  someone already signed in in this tab: their
                              app tiles, not the front page
+      portal's own Sign out  signin.html's Sign out relays through both
+      relay, last hop        apps and the last one returns here with no
+                             hash; a one-shot sessionStorage marker
+                             ('portal_signout_relay') says to carry on
 
     The hash is passed on untouched, so signin.html does exactly what it did
     when it lived at this address.
@@ -25,6 +29,17 @@
     (function () {
       var hash = window.location.hash || '';
       var forward = /(^|[#&])(signout|token)=/.test(hash);
+      // The end of the portal's own Sign out relay (signin.html): the last app
+      // returns to this plain address. One-shot, and only while fresh, so a relay
+      // abandoned midway cannot take over a later visit to this page.
+      try {
+        var relay = Number(sessionStorage.getItem('portal_signout_relay'));
+        if (relay) {
+          sessionStorage.removeItem('portal_signout_relay');
+          var age = Date.now() - relay;
+          if (age >= 0 && age < 120000) forward = true;
+        }
+      } catch (e) { /* storage blocked: show the page */ }
       if (!forward) {
         try {
           var t = sessionStorage.getItem('portal_token');

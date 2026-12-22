@@ -10,6 +10,22 @@
 // it cannot be copied off a shared screen or saved into a bookmark.
 
 const STORAGE_KEY = 'shared_auth_token';
+// When this tab got its token (ms). Compared with SIGNED_OUT_KEY below.
+const RECEIVED_AT_KEY = 'shared_auth_token_at';
+// localStorage, shared by every tab of this origin: when someone last signed
+// out here. A time, never a credential.
+const SIGNED_OUT_KEY = 'preventra.readmissions.signedOutAt';
+const CHANNEL_NAME = 'preventra-readmissions-session';
+const HANDOFF_WAIT_MS = 400;     // how long a new tab waits for an open tab to answer
+// After the first valid answer, how much longer to listen for answers from other tabs.
+const HANDOFF_SETTLE_MS = 120;
+// The superadmin's hospital picker choice (api/index.js). Per tab, like the token;
+// a new tab opened from a signed-in one starts on the same hospital.
+export const ACTING_HOSPITAL_KEY = 'preventra.actingHospital';
+
+let channel = null;        // this tab's BroadcastChannel, opened on first use
+let signingOut = false;    // this tab is leaving signed out: never answer after that
+let seenToken = false;     // this tab has held a token, so losing it means a sign-out
 
 // The portal is the sign-in surface for both products. When it is configured,
 // this app has somewhere to send people who are not signed in - and somewhere
@@ -33,6 +49,9 @@ export function receiveSignout() {
   if (!params.get('signout')) return false;
 
   window.history.replaceState(null, '', window.location.pathname);
+  // A relay hop is a sign-out too: every open tab of this app follows it, even
+  // when this tab (a fresh one in the chain) never held the token itself.
+  announceSignOut();
   clearToken();
 
   const chain = (params.get('chain') || '').split(',').filter(Boolean);
@@ -49,9 +68,10 @@ export function receiveSignout() {
   window.location.replace(PORTAL_URL || window.location.pathname);
   return true;
 }
-// sessionStorage, not localStorage: the token dies with the tab. A demo laptop
-// left open does not stay signed in, and there is no sign-out flow yet to undo
-// it if it did.
+// sessionStorage, not localStorage: the session ends when the last tab of this
+// app closes, so a shared workstation does not stay signed in. A new tab is not
+// sent back to sign in, though - it asks an open tab for the token (see "Tabs of
+// this origin share one sign-in" at the end of this file).
 const store = () => {
   try {
     return window.sessionStorage;
@@ -78,7 +98,9 @@ export function captureTokenFromUrl() {
   const token = tokenFromFragment();
   if (!token) return false;
 
-  store()?.setItem(STORAGE_KEY, token);
+  // A token handed over just now is newer than any sign-out recorded so far,
+  // even if the clock has been set back since.
+  storeToken(token, Math.max(Date.now(), signedOutAt() + 1));
 
   // Drop the fragment without adding a history entry, so Back does not walk the
   // user onto a URL that still carries their credential.
@@ -87,9 +109,15 @@ export function captureTokenFromUrl() {
   return true;
 }
 
-/** The token for this session, or null when nobody arrived through the portal. */
+/** The token for this session, or null when nobody arrived through the portal
+ *  - or when someone signed out in another tab since this tab got it. */
 export function getToken() {
-  return store()?.getItem(STORAGE_KEY) || null;
+  const token = store()?.getItem(STORAGE_KEY) || null;
+  if (!token) return null;
+  const out = signedOutAt();
+  if (out && out >= receivedAt()) { clearToken(); return null; }
+  seenToken = true;
+  return token;
 }
 
 /** Swap in a fresh token for this session - after a password change, the
@@ -101,6 +129,7 @@ export function replaceToken(token) {
 
 export function clearToken() {
   store()?.removeItem(STORAGE_KEY);
+  store()?.removeItem(RECEIVED_AT_KEY);
 }
 
 /** Has this token passed its expiry? A token the backend will refuse is not a
@@ -113,6 +142,7 @@ function isExpired(claims) {
 
 /**
  * Sign out: drop the token and go back to the portal.
+ * Every other open tab of this app signs out too.
  *
  * Deliberately NOT the app-switcher hand-off - no `#token=` on the URL. The
  * point of signing out is to arrive at the portal without a session.
@@ -128,6 +158,14 @@ function isExpired(claims) {
  * dashboard entry instead, so Back skips past it.
  */
 export function signOut() {
+  // Every other open tab of this app signs out with this one, and none of them
+  // may hand the token to a tab opened afterwards. Only a tab that still holds a
+  // live token announces. One whose token is already gone (a sign-out was
+  // announced, or it never had one) must not announce again: that would stamp a
+  // newer time and end a sign-in made since in another tab.
+  if (signingOut) { /* already leaving: a sign-out was announced, do not announce a newer one */ }
+  else if (getToken()) announceSignOut();
+  else signingOut = true;   // never held a live token: no session to end for the other tabs
   clearToken();
   // `#signout` tells the portal to drop its own copy of the session. It keeps a
   // separate one per tab, so without this you land on the tile screen still
@@ -168,7 +206,10 @@ export function requireSession() {
  * the backend, which checks the signature. Never gate anything real on this.
  */
 export function readClaims() {
-  const token = getToken();
+  return decodeClaims(getToken());
+}
+
+function decodeClaims(token) {
   if (!token) return null;
   try {
     const payload = token.split('.')[1];
@@ -176,4 +217,175 @@ export function readClaims() {
   } catch {
     return null;
   }
+}
+
+// ─── Tabs of this origin share one sign-in ─────────────────────────────────
+//
+// The token lives in sessionStorage, which is per tab. A link opened with
+// middle-click, Ctrl-click or "Open in new tab" starts with an empty one, so on
+// its own it would land on the portal's sign-in. Instead a tab with no token
+// asks the other open tabs of this same origin over a BroadcastChannel and waits
+// briefly for answers. It takes the token only when every tab that answered
+// holds the same person's; if two people are signed in in this browser, there is
+// no telling whose tab opened this one, so it takes none and the portal asks.
+//
+// A BroadcastChannel reaches only pages of this exact origin and never leaves
+// the browser. The token is never put in a URL, a log, or a message to another
+// origin. Claims read from it stay display-only; the backend re-reads the
+// account on every request.
+//
+// Signing out in any tab signs out every tab: it writes a time to localStorage
+// (which fires a `storage` event in the others) and says so on the channel.
+// getToken() drops a token received at or before that time, so a tab restored
+// from the back/forward cache, which heard neither, cannot answer with it.
+
+const shared = () => {
+  try {
+    return window.localStorage;
+  } catch {
+    return null; // blocked: the channel message still carries a sign-out
+  }
+};
+
+function signedOutAt() {
+  try { return Number(shared()?.getItem(SIGNED_OUT_KEY)) || 0; } catch { return 0; }
+}
+
+function receivedAt() {
+  try { return Number(store()?.getItem(RECEIVED_AT_KEY)) || 0; } catch { return 0; }
+}
+
+function actingHospital() {
+  try { return store()?.getItem(ACTING_HOSPITAL_KEY) || ''; } catch { return ''; }
+}
+
+function storeToken(token, at) {
+  try {
+    store()?.setItem(STORAGE_KEY, token);
+    store()?.setItem(RECEIVED_AT_KEY, String(at));
+  } catch { /* storage full or blocked: this tab simply has no session */ }
+}
+
+function openChannel() {
+  if (channel) return channel;
+  if (typeof BroadcastChannel === 'undefined') return null;
+  try {
+    channel = new BroadcastChannel(CHANNEL_NAME);
+  } catch {
+    return null; // unsupported here: the tab behaves as it did before
+  }
+  channel.onmessage = (event) => onTabMessage(event.data);
+  return channel;
+}
+
+function onTabMessage(msg) {
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.type === 'signout') { followSignOut(); return; }
+  if (msg.type !== 'token-request' || typeof msg.id !== 'string' || signingOut) return;
+  const token = getToken();                 // null once signed out elsewhere
+  const claims = decodeClaims(token);
+  if (!token || !claims || isExpired(claims)) return;   // never hand over a dead token
+  channel?.postMessage({
+    type: 'token-reply', id: msg.id, token, at: receivedAt(), hospital: actingHospital(),
+  });
+}
+
+/** This tab is signing out: tell every other tab, before navigating away. */
+function announceSignOut() {
+  signingOut = true;
+  try { shared()?.setItem(SIGNED_OUT_KEY, String(Date.now())); } catch { /* blocked: the channel message still goes */ }
+  try { openChannel()?.postMessage({ type: 'signout' }); } catch { /* no channel: the stored time still applies */ }
+}
+
+/** True once this tab is leaving signed out (it signed out, or followed another tab). */
+export function isSigningOut() { return signingOut; }
+
+/** Another tab signed out: leave too. Does not announce - that tab already did. */
+function followSignOut() {
+  if (signingOut) return;
+  signingOut = true;
+  clearToken();
+  // `#signout` so the portal drops the copy it may keep for this tab. No chain:
+  // the tab that signed out already relayed to GLP-1.
+  window.location.replace(PORTAL_URL ? `${PORTAL_URL}/#signout=1` : window.location.pathname);
+}
+
+/**
+ * Called once before render (not on a sign-out hop). From then on this tab
+ * answers a new tab that asks for the token, and follows a sign-out made in any
+ * other tab of this app.
+ */
+export function initTabSession() {
+  openChannel();
+  window.addEventListener('storage', (event) => {
+    if (event.key === SIGNED_OUT_KEY && event.newValue) followSignOut();
+  });
+  // Back/forward cache, or a tab the browser froze: neither hears anything while
+  // asleep. On waking, a token signed out meanwhile is already gone (getToken
+  // checks the sign-out time) - make that visible instead of a live-looking page.
+  const recheck = () => { if (seenToken && !signingOut && !getToken()) followSignOut(); };
+  window.addEventListener('pageshow', (event) => { if (event.persisted) recheck(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') recheck();
+  });
+}
+
+/**
+ * A tab with no token asks the other open tabs of this app for theirs. After the
+ * first usable answer it listens a moment longer (HANDOFF_SETTLE_MS, never past
+ * HANDOFF_WAIT_MS in all), then resolves true once a valid, unexpired token has
+ * been stored for this tab. It resolves false with no usable answer, with
+ * answers from more than one person, after a sign-out, or straight away when the
+ * browser has no BroadcastChannel. The caller then decides as before.
+ */
+export function requestTokenFromOtherTabs() {
+  return new Promise((resolve) => {
+    const ch = openChannel();
+    if (!ch || signingOut) { resolve(false); return; }
+    const id = Array.from(crypto.getRandomValues(new Uint32Array(2)), (n) => n.toString(36)).join('-');
+    const replies = [];                     // usable answers, first to arrive first
+    let done = false;
+    let timer;
+    let settleTimer;
+    const finish = (got) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      clearTimeout(settleTimer);
+      ch.removeEventListener('message', onReply);
+      resolve(got);
+    };
+    const settle = () => {
+      if (done) return;
+      if (signingOut || replies.length === 0) { finish(false); return; }
+      // More than one person signed in in this browser: we cannot tell whose tab
+      // opened this one, so take no token. The tab goes to the portal to sign in.
+      const sub = replies[0].claims.sub;
+      if (replies.some((r) => r.claims.sub !== sub)) { finish(false); return; }
+      const first = replies[0];
+      storeToken(first.token, first.at);    // that tab's time, so a later sign-out still applies
+      if (first.hospital && !actingHospital()) {
+        try { store()?.setItem(ACTING_HOSPITAL_KEY, first.hospital); } catch { /* the picker starts on All hospitals */ }
+      }
+      finish(true);
+    };
+    const onReply = (event) => {
+      const msg = event.data;
+      if (!msg || msg.type !== 'token-reply' || msg.id !== id || typeof msg.token !== 'string') return;
+      if (signingOut) { finish(false); return; }
+      const claims = decodeClaims(msg.token);
+      const at = Number(msg.at) || 0;
+      const out = signedOutAt();
+      // Unusable - expired, or signed out since that tab got it: ignore it.
+      if (!claims || isExpired(claims) || (out && out >= at)) return;
+      replies.push({
+        token: msg.token, claims, at,
+        hospital: typeof msg.hospital === 'string' ? msg.hospital : '',
+      });
+      if (replies.length === 1) settleTimer = setTimeout(settle, HANDOFF_SETTLE_MS);
+    };
+    ch.addEventListener('message', onReply);
+    timer = setTimeout(settle, HANDOFF_WAIT_MS);
+    ch.postMessage({ type: 'token-request', id });
+  });
 }

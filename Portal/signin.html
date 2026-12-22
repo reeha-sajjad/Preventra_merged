@@ -467,6 +467,9 @@
 
   <script>
     const TOKEN_KEY = 'portal_token';
+    // One-shot marker for the portal's own Sign out relay (signOutEverywhere).
+    // index.html reads the same name. Holds a time, never a credential.
+    const RELAY_KEY = 'portal_signout_relay';
     const $ = (id) => document.getElementById(id);
 
     /** sessionStorage, but never fatal. It is blocked on file:// and data: origins
@@ -718,6 +721,34 @@
       setMode('login');             // back to "Sign in", not the sign-up form
     }
 
+    /** The Sign out buttons: sign out of both apps too, not just this portal.
+     *  Uses the relay the apps already use (#signout=1&chain=...). This tab
+     *  visits each configured app, which drops its own copy (Readmissions also
+     *  signs out its other open tabs), and the last app returns to this portal's
+     *  plain address. RELAY_KEY tells index.html to carry on to this page, so the
+     *  person ends on the sign-in form rather than the front page.
+     *
+     *  Readmissions goes first. It hands on to GLP-1 only when its VITE_GLP1_URL
+     *  is set, and otherwise comes straight back here. GLP-1 with no
+     *  VITE_READMISSIONS_URL would hand on to a hard-coded production address.
+     *  Every configured app is visited, not only those in this token's
+     *  app_access: a session left over from an earlier sign-in is cleared too.
+     *
+     *  signOut() stays the local "show the login form" reset used everywhere else. */
+    function signOutEverywhere() {
+      signOut();
+      const hops = ['readmissions', 'glp1']
+        .map((key) => CONFIG.APPS.find((a) => a.key === key))
+        .filter((app) => app && (app.url || '').trim());
+      if (!hops.length) return;          // no app configured: the portal held the only session
+      const [first, ...rest] = hops;
+      store.set(RELAY_KEY, String(Date.now()));
+      const base = first.url.trim().replace(/\/$/, '');
+      // replace: Back must not return to a tile screen that is no longer signed in.
+      window.location.replace(
+        `${base}/#signout=1${rest.length ? `&chain=${rest.map((a) => a.key).join(',')}` : ''}`);
+    }
+
     // ── login ────────────────────────────────────────────────────────────────────
     $('login-form').addEventListener('submit', async (event) => {
       event.preventDefault();
@@ -794,9 +825,9 @@
 
     $('signup-role').addEventListener('change', updateSignupFields);
 
-    $('sign-out').addEventListener('click', signOut);
-    $('pending-sign-out').addEventListener('click', signOut);
-    $('password-sign-out').addEventListener('click', signOut);
+    $('sign-out').addEventListener('click', signOutEverywhere);
+    $('pending-sign-out').addEventListener('click', signOutEverywhere);
+    $('password-sign-out').addEventListener('click', signOutEverywhere);
 
     $('password-form').addEventListener('submit', async (event) => {
       event.preventDefault();
@@ -837,6 +868,10 @@
     // ── on load ──────────────────────────────────────────────────────────────────
     (function start() {
       const fragment = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
+
+      // A Sign out relay started here is over once this page loads. index.html
+      // normally takes the marker first. Never let it outlive the relay.
+      store.del(RELAY_KEY);
 
       // Arrived here from an app's Sign out. The app has dropped its own token,
       // but this portal keeps a separate one per tab - and landing on a tile

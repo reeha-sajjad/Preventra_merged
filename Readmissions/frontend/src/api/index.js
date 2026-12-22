@@ -1,5 +1,5 @@
 import * as MockAPI from './mock';
-import { getToken, signOut } from './auth';
+import { ACTING_HOSPITAL_KEY, getToken, signOut } from './auth';
 
 // ─── Environment switch ────────────────────────────────────────────────────
 // Set VITE_USE_MOCK=true in .env to fall back to in-memory mock data.
@@ -19,9 +19,10 @@ export const MANUAL_ENTRY_ENABLED =
 
 // ─── Hospital picker ───────────────────────────────────────────────────────
 // The superadmin can look at one hospital at a time. The choice rides on every
-// request as a header, and the backend ignores it for everyone else. Kept for
-// the tab only, like the token.
-const HOSPITAL_KEY = 'preventra.actingHospital';
+// request as a header, and the backend ignores it for everyone else. Kept per
+// tab, like the token; a new tab opened from a signed-in one starts on the same
+// hospital (api/auth.js hands it over with the token).
+const HOSPITAL_KEY = ACTING_HOSPITAL_KEY;
 
 export function getActingHospital() {
   try { return window.sessionStorage.getItem(HOSPITAL_KEY) || ''; } catch { return ''; }
