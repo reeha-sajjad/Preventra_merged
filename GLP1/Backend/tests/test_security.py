@@ -4,6 +4,7 @@ account from the database on each request.
 The identity store is a small in-memory fake: GLP-1 talks to Mongo through
 motor (async), which mongomock cannot stand in for.
 """
+import hashlib
 import re
 import time
 
@@ -173,3 +174,69 @@ def test_health_stays_open():
 ])
 def test_the_chatbot_audience_comes_from_the_account(role, audience):
     assert _audience({"role": role}) == audience
+
+# ------------------------------------------------------- ended sign-ins
+def token_with_sid(doc, sid):
+    return jwt.encode({"sub": str(doc["_id"]), "sid": sid, "exp": int(time.time()) + 3600},
+                      settings.shared_secret_key, algorithm="HS256")
+
+
+def hash_of(token):
+    return hashlib.sha256(token.encode()).hexdigest()[:32]
+
+
+def ended(sid):
+    return [{"sid": sid, "until": int(time.time()) + 3600}]
+
+
+async def test_a_sign_in_ended_by_logout_is_refused_with_401(identity):
+    doc = add_user(identity, ended_sessions=ended("s1"))
+    with pytest.raises(HTTPException) as e:
+        await call(token_with_sid(doc, "s1"))
+    assert e.value.status_code == 401 and e.value.detail == security.SESSION_ENDED
+
+
+async def test_another_sign_in_of_the_same_account_is_admitted(identity):
+    doc = add_user(identity, ended_sessions=ended("s1"))
+    user = await call(token_with_sid(doc, "s2"))
+    assert user["session"] == "s2"
+
+
+async def test_a_token_without_sid_is_ended_by_its_hash(identity):
+    doc = add_user(identity)
+    old = jwt.encode({"sub": str(doc["_id"]), "exp": int(time.time()) + 3600},
+                     settings.shared_secret_key, algorithm="HS256")
+    other = jwt.encode({"sub": str(doc["_id"]), "exp": int(time.time()) + 3601},
+                       settings.shared_secret_key, algorithm="HS256")
+    doc["ended_sessions"] = ended(hash_of(old))
+    with pytest.raises(HTTPException) as e:
+        await call(old)
+    assert e.value.status_code == 401
+    assert (await call(other))["session"] == hash_of(other)
+
+
+async def test_an_ended_sign_in_is_401_not_403_for_a_pending_account(identity):
+    doc = add_user(identity, status="pending", hospital_id=None, ended_sessions=ended("s1"))
+    with pytest.raises(HTTPException) as e:
+        await call(token_with_sid(doc, "s1"))
+    assert e.value.status_code == 401
+
+
+async def test_an_ended_sign_in_is_401_not_403_on_a_temporary_password(identity):
+    doc = add_user(identity, must_change_password=True, ended_sessions=ended("s1"))
+    with pytest.raises(HTTPException) as e:
+        await call(token_with_sid(doc, "s1"))
+    assert e.value.status_code == 401
+
+
+@pytest.mark.parametrize("junk", [None, "x", [1, "a"], {"sid": "s1"}])
+async def test_a_malformed_ended_list_is_ignored(identity, junk):
+    doc = add_user(identity, ended_sessions=junk)
+    assert (await call(token_with_sid(doc, "s1")))["session"] == "s1"
+
+
+def test_the_whole_service_refuses_an_ended_sign_in(identity):
+    doc = add_user(identity, ended_sessions=ended("s1"))
+    r = TestClient(main.app).get("/api/summary",
+                                 headers={"Authorization": f"Bearer {token_with_sid(doc, 's1')}"})
+    assert r.status_code == 401 and r.json()["detail"] == security.SESSION_ENDED

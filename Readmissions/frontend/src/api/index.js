@@ -1,5 +1,5 @@
 import * as MockAPI from './mock';
-import { ACTING_HOSPITAL_KEY, getToken, signOut } from './auth';
+import { ACTING_HOSPITAL_KEY, getToken, sessionRefused } from './auth';
 
 // ─── Environment switch ────────────────────────────────────────────────────
 // Set VITE_USE_MOCK=true in .env to fall back to in-memory mock data.
@@ -62,9 +62,10 @@ async function apiFetch(path, options = {}) {
   if (hospital) headers['X-Hospital-Id'] = hospital;
 
   const res = await fetch(`${BASE_URL}${path}`, { ...options, headers });
-  // The session is over - the token expired or the account was removed. Send
-  // them to sign in again rather than leave a dashboard of failed requests.
-  if (res.status === 401) signOut();
+  // The session is over - the token expired, the sign-in was ended elsewhere or
+  // the account was removed. Send them to sign in again rather than leave a
+  // dashboard of failed requests.
+  if (res.status === 401) sessionRefused();
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     const detail = body?.detail;

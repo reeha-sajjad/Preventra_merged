@@ -49,6 +49,16 @@
     };
 
     const CONFIG = Object.assign({}, FALLBACK_CONFIG, window.__PORTAL_CONFIG__ || {});
+
+    // Arriving mid-relay (#signout=1&chain=...): this page only passes the hop on,
+    // so do not paint the sign-in card at someone who is signing out. signOut()
+    // lifts this if the relay has nowhere to go and the page has to be shown.
+    (function () {
+      try {
+        const relay = new URLSearchParams((location.hash || '').replace(/^#/, ''));
+        if (relay.get('signout') && relay.get('chain')) document.documentElement.classList.add('relaying');
+      } catch (e) { /* no hash to read: show the page */ }
+    })();
   </script>
 
   <style>
@@ -330,6 +340,8 @@
     .site-footer a:hover {
       color: var(--text);
     }
+    /* A relay hop passing through (see the head script): nothing to look at. */
+    html.relaying main.card, html.relaying .site-footer { visibility: hidden; }
   </style>
 </head>
 
@@ -710,6 +722,7 @@
     }
 
     function signOut() {
+      document.documentElement.classList.remove('relaying');
       store.del(TOKEN_KEY);
       lastPassword = '';
       $('apps-view').classList.add('hidden');
@@ -720,6 +733,8 @@
       $('role-hint').textContent = '';
       setMode('login');             // back to "Sign in", not the sign-up form
     }
+
+    let signingOutEverywhere = false;
 
     /** The Sign out buttons: sign out of both apps too, not just this portal.
      *  Uses the relay the apps already use (#signout=1&chain=...). This tab
@@ -734,8 +749,35 @@
      *  Every configured app is visited, not only those in this token's
      *  app_access: a session left over from an earlier sign-in is cleared too.
      *
+     *  Before the relay, the sign-in is ended on the auth service (POST
+     *  /auth/logout, given up on after a few seconds), so a copy of this token
+     *  taken elsewhere dies with it, whatever the relay then manages to reach.
+     *
      *  signOut() stays the local "show the login form" reset used everywhere else. */
-    function signOutEverywhere() {
+    async function signOutEverywhere() {
+      if (signingOutEverywhere) return;
+      const token = store.get(TOKEN_KEY);
+      if (token) {
+        signingOutEverywhere = true;
+        ['sign-out', 'pending-sign-out', 'password-sign-out'].forEach((id) => {
+          $(id).disabled = true;
+          $(id).textContent = 'Signing out…';
+        });
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 3000);
+        try {
+          await fetch(`${CONFIG.AUTH_BASE_URL.replace(/\/$/, '')}/auth/logout`, {
+            method: 'POST', headers: { Authorization: `Bearer ${token}` }, signal: controller.signal,
+          });
+        } catch { /* unreachable or slow: sign out here and in the apps regardless */ }
+        clearTimeout(timer);
+        // Put the buttons back: with no app to relay through, this page stays.
+        ['sign-out', 'pending-sign-out', 'password-sign-out'].forEach((id) => {
+          $(id).disabled = false;
+          $(id).textContent = 'Sign out';
+        });
+        signingOutEverywhere = false;
+      }
       signOut();
       const hops = ['readmissions', 'glp1']
         .map((key) => CONFIG.APPS.find((a) => a.key === key))
@@ -887,7 +929,8 @@
           const nextApp = CONFIG.APPS.find((a) => a.key === nextKey);
           if (nextApp && nextApp.url) {
             const base = nextApp.url.replace(/\/$/, '');
-            window.location.href = `${base}/#signout=1${rest.length ? `&chain=${rest.join(',')}` : ''}`;
+            // replace: this page must not stay in history as a stop on the way.
+            window.location.replace(`${base}/#signout=1${rest.length ? `&chain=${rest.join(',')}` : ''}`);
             return;
           }
         }
@@ -932,7 +975,7 @@
       const nextApp = CONFIG.APPS.find((a) => a.key === nextKey);
       if (nextApp && nextApp.url) {
         const base = nextApp.url.replace(/\/$/, '');
-        window.location.href = `${base}/#signout=1${rest.length ? `&chain=${rest.join(',')}` : ''}`;
+        window.location.replace(`${base}/#signout=1${rest.length ? `&chain=${rest.join(',')}` : ''}`);
         return;
       }
     }
@@ -944,6 +987,7 @@
   const claims = readClaims(stored);
   if (!claims || isExpired(claims)) { store.del(TOKEN_KEY); return signOut(); }
   show(stored, claims);
+  refreshToken(stored).then((fresh) => (fresh ? signIn(fresh) : signOut()));
 });
   </script>
 </body>

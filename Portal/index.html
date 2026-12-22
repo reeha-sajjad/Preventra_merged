@@ -10,10 +10,14 @@
   <!--
     The public front door of Preventra. The sign-in page itself is signin.html
     and is unchanged; this page only sends four kinds of visitor straight on
-    to it, before anything is drawn:
+    to it, before anything is drawn, and keeps one kind here:
 
-      #signout=1&chain=...   an app's Sign out relay - both apps send people
-                             to this address, so the relay must keep working
+      #signout=1             an app's Sign out: the app has already ended the
+                             sign-in on the auth service. This page drops its
+                             own copy of the session and STAYS - the front
+                             page, never signin.html
+      #signout=1&chain=...   the Portal's own Sign out relay (or an older
+                             cached app bundle's), forwarded so it keeps working
       #token=...             a token handed over for testing
       a live portal session  someone already signed in in this tab: their
                              app tiles, not the front page
@@ -28,6 +32,15 @@
   <script>
     (function () {
       var hash = window.location.hash || '';
+      var params = new URLSearchParams(hash.replace(/^#/, ''));
+      // An app's Sign out (#signout=1, no chain): the app already ended the sign-in
+      // on the auth service. Drop this tab's portal copy and stay on this page -
+      // never via signin.html.
+      if (params.get('signout') && !params.get('chain')) {
+        try { sessionStorage.removeItem('portal_token'); sessionStorage.removeItem('portal_signout_relay'); } catch (e) { /* storage blocked: nothing kept */ }
+        try { history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) { /* harmless */ }
+        return;
+      }
       var forward = /(^|[#&])(signout|token)=/.test(hash);
       // The end of the portal's own Sign out relay (signin.html): the last app
       // returns to this plain address. One-shot, and only while fresh, so a relay

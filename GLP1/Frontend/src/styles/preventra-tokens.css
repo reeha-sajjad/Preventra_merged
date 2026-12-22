@@ -204,3 +204,46 @@ h1, h2, h3, h4, h5, h6 {
 }
 .p-signout:hover { background: rgba(255, 255, 255, .10); color: #fff; }
 .p-signout:focus-visible { outline: 2px solid var(--p-brand); outline-offset: 1px; }
+
+/* ---------------------------------------------------------------- Signing out (api/signingOut.js | context/signingOut.js)
+   Full screen on the same white the portal's front page opens on, so the hand-over is calm. */
+.p-signing-out {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  background: var(--p-surface);
+  color: var(--p-ink);
+  font-family: var(--p-font-body);
+  animation: p-signing-out-in .15s ease-out both;
+}
+.p-signing-out-mark {
+  width: 40px;
+  height: auto;
+}
+.p-signing-out-ring {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--p-radius-pill);
+  border: 3px solid var(--p-line);
+  border-top-color: var(--p-brand-icon);
+  animation: p-signing-out-spin .8s linear infinite;
+}
+.p-signing-out-text {
+  margin: 0;
+  font-family: var(--p-font-display);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--p-ink);
+}
+@keyframes p-signing-out-spin { to { transform: rotate(360deg); } }
+@keyframes p-signing-out-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .p-signing-out { animation: none; }
+  .p-signing-out-ring { display: none; }
+}
