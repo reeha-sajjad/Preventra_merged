@@ -176,16 +176,17 @@ function Body({ data, what }) {
         </div>
       </Section>
 
-      <Section title="Staying in touch" sub="Patients inside their 30 days now, and the weekly check-ins sent from home."
-        source={`Being monitored and Gone quiet: the weekly readings Preventra holds for each patient, checked against the calendar. Check-ins: sent by patients and caretakers from the Preventra app.${c.monitored_simulated ? ` ${c.monitored_simulated.toLocaleString()} of the patients being monitored have readings from Preventra’s weekly monitoring simulator, not from the patient.` : ''}${c.checkins_simulated ? ` ${c.checkins_simulated.toLocaleString()} check-ins simulated by the demo setup script are not counted.` : ''}`}>
+      <Section title="Staying in touch" sub={`Patients inside their 30 days now, and the check-ins sent from home in the last ${data.days} days.`}
+        source={`In their 30 days now and Readings overdue after warning signs: the weekly readings Preventra holds for each patient, checked against the calendar. Check-ins sent from home and Check-ins flagged urgent: sent by patients and caretakers from the Preventra app.${c.monitored_simulated ? ` ${c.monitored_simulated.toLocaleString()} of the patients being monitored have readings from Preventra’s weekly monitoring simulator, not from the patient.` : ''}${c.checkins_simulated ? ` ${c.checkins_simulated.toLocaleString()} check-ins simulated by the demo setup script are not counted.` : ''}`}>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Tile icon={Users} label="Being monitored" value={c.monitored_now.toLocaleString()} sub="inside the 30-day window today" />
-          <Tile icon={PhoneOff} label="Gone quiet" value={c.overdue_now.toLocaleString()} tone={c.overdue_now ? 'red' : 'green'}
-            sub="no readings for over 9 days after warning signs" to="/patients?trend=NeedsAttention" />
-          <Tile icon={MessageSquareText} label="Check-ins sent" value={c.checkins.toLocaleString()}
-            sub={`from ${plural(c.checkin_patients, 'patient')} · ${c.by_caretaker ? `${c.by_caretaker.toLocaleString()} sent by a caretaker` : 'none sent by a caretaker'}${showSources && c.checkins_simulated ? ` · ${c.checkins_simulated.toLocaleString()} simulated for the demo, not counted` : ''}`} />
-          <Tile icon={Flag} label="Check-ins with a red flag" value={c.with_red_flags.toLocaleString()}
-            tone={c.with_red_flags ? 'amber' : 'gray'} sub="each raised an alert at once" />
+          <Tile icon={Users} label="In their 30 days now" value={c.monitored_now.toLocaleString()}
+            sub={showSources ? 'inside the 30-day window today' : null} />
+          <Tile icon={PhoneOff} label="Readings overdue after warning signs" value={c.overdue_now.toLocaleString()} tone={c.overdue_now ? 'red' : 'green'}
+            sub={showSources ? 'no readings for over 9 days after warning signs' : null} to="/patients?trend=NeedsAttention" />
+          <Tile icon={MessageSquareText} label="Check-ins sent from home" value={c.checkins.toLocaleString()}
+            sub={showSources ? `from ${plural(c.checkin_patients, 'patient')} · ${c.by_caretaker ? `${c.by_caretaker.toLocaleString()} sent by a caretaker` : 'none sent by a caretaker'}${showSources && c.checkins_simulated ? ` · ${c.checkins_simulated.toLocaleString()} simulated for the demo, not counted` : ''}` : null} />
+          <Tile icon={Flag} label="Check-ins flagged urgent" value={c.with_red_flags.toLocaleString()}
+            tone={c.with_red_flags ? 'amber' : 'gray'} sub={showSources ? 'each raised an alert at once' : null} />
         </div>
       </Section>
 
@@ -256,6 +257,31 @@ const TABLE = 'min-w-full text-sm';
 const HEAD = 'bg-gray-50 text-left text-xs font-semibold uppercase tracking-wide text-gray-600';
 const NUM = 'px-4 py-2.5 text-right tabular-nums text-gray-800';
 
+const fixed = (v, d) => v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+// A count of readmissions for the break-even line: whole, but one decimal when it would round to 0
+// while above it, so it never reads "0 of 3"; "under 0.1" below that.
+const readmissionsShown = (v, d = 0) => (v > 0 && v < 0.05 ? 'under 0.1' : fixed(v, v > 0 && v < 0.5 ? Math.max(d, 1) : d));
+
+/**
+ * The break-even line under the projected tiles, in readmissions a year. Pays / doesn't follows the
+ * Net tile's own sign (net >= 0), so the line and the tile never disagree. Null when there is nothing
+ * to break even: no cost model, or no discharges.
+ */
+function breakEvenLine({ breakEven, expectedTotal, avoided, effectPct, net, maxEffect }) {
+  if (breakEven === null || !(expectedTotal > 0)) return null;
+  if (breakEven === 0) return 'Costs nothing to deliver, so it pays for itself at any reduction.';
+  const pays = net >= 0;
+  if (!pays && breakEven > maxEffect) return `Doesn’t pay for itself even at ${Math.round(maxEffect * 100)}% fewer readmissions.`;
+  const needed = breakEven * expectedTotal;
+  // Falling short but the two counts print alike: add decimals until they differ.
+  let d = 0;
+  while (!pays && d < 2 && readmissionsShown(needed, d) === readmissionsShown(avoided, d)) d += 1;
+  const first = `Breaks even at ${readmissionsShown(needed, d)} of ${readmissionsShown(expectedTotal)} readmissions prevented (${(breakEven * 100).toFixed(1)}%). `;
+  // Still alike at 2 decimals: a hair short, so say that instead of printing the same number twice.
+  if (!pays && readmissionsShown(needed, d) === readmissionsShown(avoided, d)) return `${first}At ${effectPct}% it falls just short, so it costs more than it saves.`;
+  return `${first}At ${effectPct}% it prevents ${readmissionsShown(avoided, d)}, so it ${pays ? 'pays for itself' : 'costs more than it saves'}.`;
+}
+
 /**
  * The projection: the three sliders, what they give, and the by-diagnosis table. Needs the by-diagnosis
  * payload and slider bounds, which an API deployed before them does not send - then it shows nothing.
@@ -284,6 +310,7 @@ function Projected({ s, what, dc }) {
   const net = money ? gross - delivery : null;
   const weighted = groups.reduce((t, g) => t + g.high_share_of_readmissions * (g.cost_usd || 0), 0);
   const breakEven = money && weighted > 0 ? (p.high_share_of_discharges * dc) / (p.readmission_rate * weighted) : null;
+  const breakEvenText = money ? breakEvenLine({ breakEven, expectedTotal, avoided, effectPct, net, maxEffect: er.max }) : null;
   const minGroup = s.measured.min_group;
   const sourceName = (key) => s.sources.find((x) => x.key === key)?.source;
   return (
@@ -372,13 +399,7 @@ function Projected({ s, what, dc }) {
           </>
         )}
       </div>
-      {money && breakEven !== null && (
-        <p className="text-sm text-gray-700">
-          {breakEven <= er.max
-            ? `Pays for itself above ${(breakEven * 100).toFixed(1)}% fewer readmissions at ${usd(dc)} per patient - the setting above ${effect >= breakEven ? 'clears' : 'does not clear'} it.`
-            : `Would need more than ${Math.round(er.max * 100)}% fewer readmissions to pay for itself at ${usd(dc)} per patient.`}
-        </p>
-      )}
+      {breakEvenText && <p className="text-sm text-gray-700">{breakEvenText}</p>}
       <h4 className="text-sm font-semibold text-gray-900">By diagnosis, projected</h4>
       {groups.length ? (
         <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
