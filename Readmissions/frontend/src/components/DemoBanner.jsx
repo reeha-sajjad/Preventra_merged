@@ -1,5 +1,6 @@
 import React from 'react';
 import { Info } from 'lucide-react';
+import { can, SOURCE_ROLES } from '../roles';
 
 /**
  * Says plainly that what is on screen is demonstration data, so nobody reads a
@@ -7,12 +8,13 @@ import { Info } from 'lucide-react';
  *
  * On unless the build sets VITE_DEMO_DATA=false - the deployment that loads a
  * real hospital's records turns it off; forgetting to set it errs on the side
- * of saying "demo". Read at build time, like every VITE_ setting.
+ * of saying "demo". Read at build time, like every VITE_ setting. Shown to the
+ * superadmin only (SOURCE_ROLES in roles.js).
  */
 export const DEMO_DATA = import.meta.env.VITE_DEMO_DATA !== 'false';
 
 export default function DemoBanner() {
-  if (!DEMO_DATA) return null;
+  if (!DEMO_DATA || !can(SOURCE_ROLES)) return null;
   return (
     <div role="note"
       className="flex items-start gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900 sm:px-6">

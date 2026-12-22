@@ -55,6 +55,11 @@ export const COST_ROLES = ['superadmin', 'hospital_admin', 'doctor', 'nurse', 'i
 // it saves. The dollar figures are for COST_ROLES only - the server leaves them
 // out for a case manager, who sees the readmissions avoided as counts.
 export const OUTCOME_ROLES = ['superadmin', 'hospital_admin', 'case_manager'];
+// Where a figure comes from, how it was worked out, its caveats, and any
+// mention of simulated or demo data (the Outcomes page, the demo banner, the
+// patient trend panel, the Score a patient lookup).
+// A display courtesy, not access control: the API still sends every field.
+export const SOURCE_ROLES = ['superadmin'];
 // Adding or removing a patient's own checklist items and check-in questions
 // (api/access.py ACTIONS customise_plan). Nurses and hospital admins tick but
 // do not author.

@@ -5,6 +5,7 @@ import { aiOn, useAiStatus } from '../../hooks/useAiStatus';
 import TrendStatusBadge, { trendStatusConfig } from '../shared/TrendStatusBadge';
 import RiskBadge from '../shared/RiskBadge';
 import BulletList from '../shared/BulletList';
+import { can, SOURCE_ROLES } from '../../roles';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine,
 } from 'recharts';
@@ -167,12 +168,14 @@ function monitoringCaption(liveInfo, live) {
  * Flag only: it never moves the risk score, and it is not sent to the narrative.
  * A positive line is bold and a flag is boxed, so it never rests on colour alone.
  * PHQ-9 item 9 is the one critical flag: red, worded "Same day", with its answer.
+ * The "(simulated)" mark shows for SOURCE_ROLES only (roles.js).
  */
 function MoodLines({ mood }) {
+  const showSources = can(SOURCE_ROLES);
   return (
     <div className="mt-3 pt-2 border-t border-gray-100">
       <div className="text-[11px] uppercase tracking-wide text-gray-500 font-semibold mb-1">
-        Mood and anxiety · the patient’s own answers{mood.simulated ? ' (simulated)' : ''}
+        Mood and anxiety · the patient’s own answers{(showSources && mood.simulated) ? ' (simulated)' : ''}
       </div>
       <dl className="space-y-1 text-xs">
         {mood.lines.map((l) => (
@@ -513,6 +516,9 @@ export default function WeeklyTrendPanel({ patientId, compact = false, onLoaded 
   const weekly = trend.series_kind === 'weekly';
   const weeksToShow = compact ? trend.weeks.slice(-3) : trend.weeks;
   const live = Boolean(weekly && trend.live?.active);
+  // Saying a figure is simulated is for SOURCE_ROLES only (roles.js); a display
+  // courtesy - the API still sends discharge_baseline.source.
+  const showSources = can(SOURCE_ROLES);
   const prefersReducedMotion = typeof window !== 'undefined'
     && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   // Two series over the same weeks: the past in grey, and the last step plus
@@ -613,7 +619,7 @@ export default function WeeklyTrendPanel({ patientId, compact = false, onLoaded 
                       </div>
                     ))}
                   </div>
-                  {trend.discharge_baseline?.source === 'simulated' && (
+                  {showSources && trend.discharge_baseline?.source === 'simulated' && (
                     <div className="text-xs text-gray-500 mt-1.5 italic">
                       Simulated. In a live programme this is recorded by whoever discharges
                       the patient.
