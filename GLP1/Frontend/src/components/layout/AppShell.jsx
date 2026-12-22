@@ -5,12 +5,23 @@ import { useAuth } from '../../context/AuthContext';
 import {
   LayoutDashboard, Users, UserCircle, PieChart, TrendingDown, UsersRound,
   Calculator, Settings, ChevronLeft, ChevronRight,
-  Building2, Stethoscope, AlertTriangle, LogOut, Menu, X, ExternalLink, CalendarClock, ListChecks, Pill, List,
+  Building2, Stethoscope, AlertTriangle, LogOut, Menu, X, ExternalLink, CalendarClock, ListChecks, Pill, List, HeartPulse, ArrowUpRight,
 } from 'lucide-react';
 import { api } from '../../data/api';
 import HospitalPicker from '../hospital/HospitalPicker';
 import NotificationBell from './NotificationBell';
 import { PageBoundary } from '../shared/PageBoundary';
+
+// Sidebar footer (shared with Readmissions' AppSwitcher).
+const READMISSIONS_URL = (import.meta.env.VITE_READMISSIONS_URL ?? 'https://readmission-frontend-production.up.railway.app').replace(/\/$/, '');
+const ROLE_NAMES = {
+  superadmin: 'Superadmin', hospital_admin: 'Hospital admin', doctor: 'Doctor', nurse: 'Hospital nurse',
+  case_manager: 'Case manager', insurer: 'Insurer', pharmacy: 'Pharmacy', caretaker: 'Caretaker', patient: 'Patient',
+};
+const initialsOf = (text = '') => {
+  const parts = text.split('@')[0].replace(/[._-]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+  return ((parts[0]?.[0] || '') + (parts[1]?.[0] || parts[0]?.[1] || '')).toUpperCase() || '?';
+};
 
 // `section` is the menu heading an item sits under. `only` names the RoleContext flag a page needs; pages for other roles are
 // hidden, not dimmed (the backend refuses them anyway).
@@ -220,38 +231,40 @@ export default function AppShell({ children }) {
           </NavLink>
           </>)}
         </nav>
-        {/* Switch App */}
-      {!collapsed && user?.app_access?.includes('readmissions') && (
-        <div className="mx-3 mb-2 pt-2 border-t border-white/10">
-          <div className="p-nav-section px-1 pb-1">
-            Switch App
-          </div>
-          <a
-            href={`${import.meta.env.VITE_READMISSIONS_URL ?? 'https://readmission-frontend-production.up.railway.app'}/#token=${encodeURIComponent(token)}`}
-            className="flex items-center justify-between px-3 py-2 rounded-lg text-xs text-white/70 hover:bg-white/08 hover:text-white transition-colors"
-          >
-            <span className="flex items-center gap-2">
-              <ExternalLink size={13} />
-              Readmissions
-            </span>
-          </a>
-          {user?.email && (
-            <div className="px-1 pt-1 text-[10px] text-white/30 truncate">
-              {user.email}
-            </div>
+        {/* Switch app, account and sign out: the shared footer (styles/preventra-tokens.css),
+            the same markup as Readmissions' AppSwitcher. */}
+        <div className={`p-footer ${isCollapsed ? 'compact' : ''}`}>
+          {user?.app_access?.includes('readmissions') && (
+            <>
+              {!isCollapsed && <div className="p-nav-section px-1">Switch app</div>}
+              <a href={`${READMISSIONS_URL}/#token=${encodeURIComponent(token)}`}
+                 title="Open Readmissions"
+                 className={`p-switch-card ${isCollapsed ? 'compact' : ''}`}>
+                <span className="p-switch-mark"><HeartPulse size={16} /></span>
+                {!isCollapsed && (
+                  <>
+                    <span className="p-switch-text">
+                      <span className="p-switch-name">Readmissions</span>
+                      <span className="p-switch-sub">30-day readmission risk</span>
+                    </span>
+                    <ArrowUpRight size={15} className="p-switch-go" />
+                  </>
+                )}
+              </a>
+            </>
           )}
-        </div>
-      )}
-        {/* Logout button */}
-        <div className="px-2 pb-1">
-          <button
-            onClick={logout}
-            className="w-full flex items-center justify-center gap-1.5 h-9 rounded-lg text-xs font-medium transition-all hover:opacity-90"
-            style={{ background: 'var(--color-primary-light)', color: '#fff' }}
-          >
-            <LogOut size={14} />
-            {!isCollapsed && <span className="animate-fade-in">Log out</span>}
-          </button>
+          <div className="p-account" style={isCollapsed ? { justifyContent: 'center', flexDirection: 'column', gap: 6 } : undefined}>
+            <span className="p-avatar" title={user?.email}>{initialsOf(user?.name || user?.email)}</span>
+            {!isCollapsed && (
+              <span className="p-account-text">
+                <span className="p-account-email" title={user?.email}>{user?.email}</span>
+                <span className="p-account-role">{ROLE_NAMES[user?.role] || 'Signed in'}</span>
+              </span>
+            )}
+            <button type="button" onClick={logout} className="p-signout" title="Sign out" aria-label="Sign out">
+              <LogOut size={16} />
+            </button>
+          </div>
         </div>
         {/* Collapse toggle — desktop only */}
         <div className="hidden lg:block border-t border-white/10 p-2">

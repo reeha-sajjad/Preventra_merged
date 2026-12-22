@@ -148,9 +148,11 @@ export default function Sidebar({ open = false, onClose = () => {} }) {
 
         {/* Renders nothing unless the portal handed over a token, so a direct
             visit still just sees the Care team footer. */}
-        {!isCollapsed && <AppSwitcher onNavigate={onClose} />}
+        {/* Switch app, account and sign out: the shared footer, same as GLP-1's. */}
+        <AppSwitcher onNavigate={onClose} collapsed={isCollapsed} />
 
-        {!isCollapsed && (
+        {/* Opened directly (no portal token): the footer above draws nothing, so name the role here. */}
+        {!isCollapsed && !readClaims() && (
           <div className="border-t border-white/10 px-4 py-3">
             <div className="p-nav-section">Role</div>
             <div className="mt-0.5 text-sm font-medium text-white/85">{ROLE_LABELS[role] || 'Care team'}</div>

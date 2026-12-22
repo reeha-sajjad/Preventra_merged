@@ -877,7 +877,6 @@ async def listing(user: dict, status: str = "active") -> dict:
         docs.sort(key=lambda d: (not (d.get("next_try_at") and _aware(d["next_try_at"]) <= now),
                                  d["urgency"] != "urgent", _aware(d["requested_at"])))
     docs = await visible(user, docs)
-    await _current_names(docs)
     from core.hospital import care_teams                         # avoid an import cycle
     idxs = [d["patient_idx"] for d in docs]
 
@@ -887,7 +886,9 @@ async def listing(user: dict, status: str = "active") -> dict:
         finished = await _collection().find({**base, "status": "done"}).limit(500).to_list(length=500)
         return len(await visible(user, finished))
     # Each is a separate trip to the database; made at the same time, not one after another.
-    risk, teams, done_count = await asyncio.gather(_risk(idxs), care_teams(idxs), finished_count())
+    # The current names are looked up in the same go, not as an extra trip after.
+    risk, teams, done_count, _ = await asyncio.gather(_risk(idxs), care_teams(idxs), finished_count(),
+                                                      _current_names(docs))
     items = []
     for d in docs:
         item = public(d, risk.get(d["patient_idx"]), viewer=user)
