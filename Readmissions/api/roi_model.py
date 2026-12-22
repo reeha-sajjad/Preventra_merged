@@ -29,9 +29,10 @@ Public anchors used for the defaults:
   - AHRQ HCUP Statistical Brief #304, Figure 2: the mean cost of a readmission
     by the body system of the index stay's principal diagnosis (circulatory
     17,700, neoplasms 20,200, mental/behavioral 8,800 ...), used by the
-    Outcomes page's "What it saves" section (READMISSION_COST_BY_BODY_SYSTEM).
+    Outcomes page's "What it saves" section and to price the DOLLARS on each
+    patient's ROI panel (READMISSION_COST_BY_BODY_SYSTEM).
   - Mean readmission length of stay is approximately 5.2 days.
-  - Meta-analyses of transitional-care and post-discharge follow-up programmes
+  - Meta-analyses of transitional-care and post-discharge follow-up programs
     report a relative reduction in 30-day readmission of roughly 20-30%.
 
 THE EFFECTIVENESS TERM
@@ -50,7 +51,10 @@ NOT EVERY PATIENT HAS AN ROI CASE
 The arithmetic runs for any score, but below a certain risk it returns a
 NEGATIVE net benefit: the coordinator hours cost more than the readmission they
 are expected to avert. That break-even point falls straight out of the line
-items above and is computed as BREAK_EVEN_RISK_PCT, currently about 8.6%.
+items above and is computed as BREAK_EVEN_RISK_PCT, currently about 8.6%. That
+national figure drives every verdict (roi_case, suggested_actions); the break-even
+at one diagnosis's cost (5.3% for congenital malformations to 18.2% for pregnancy
+and childbirth) is shown on the ROI panel for information only.
 
 Presenting "expected savings" for a low-risk, improving patient is worse than
 useless - it implies enrolling them is free money when the model's own numbers
@@ -119,7 +123,7 @@ INTERVENTION_COST_ITEMS = [
     },
     {
         "item": "Remote monitoring device and data plan",
-        "basis": "30 days amortised",
+        "basis": "30 days amortized",
         "amount": 65.0,
     },
     {
@@ -128,7 +132,7 @@ INTERVENTION_COST_ITEMS = [
         "amount": 40.0,
     },
     {
-        "item": "Platform licence per monitored patient",
+        "item": "Platform license per monitored patient",
         "basis": "per enrolled patient per month",
         "amount": 20.0,
     },
@@ -136,7 +140,7 @@ INTERVENTION_COST_ITEMS = [
 
 # Relative reduction in 30-day readmission attributable to the intervention.
 # Deliberately conservative within the 20-30% range reported for transitional
-# care programmes; the whole ROI scales linearly with it.
+# care programs; the whole ROI scales linearly with it.
 INTERVENTION_EFFECTIVENESS = 0.25
 
 READMISSION_COST_TOTAL = sum(i["amount"] for i in READMISSION_COST_ITEMS)
@@ -148,12 +152,48 @@ INTERVENTION_COST_TOTAL = sum(i["amount"] for i in INTERVENTION_COST_ITEMS)
 #
 # Everything below this line is money lost, however well-intentioned. It is
 # derived, not chosen, so editing any line item above moves it automatically.
-BREAK_EVEN_RISK_PCT = round(
-    INTERVENTION_COST_TOTAL / (READMISSION_COST_TOTAL * INTERVENTION_EFFECTIVENESS) * 100, 1)
+def break_even_risk_pct(readmission_cost=None, effectiveness=None, intervention_cost=None):
+    """The risk (%) at which p x readmission_cost x effectiveness = intervention_cost,
+    to 0.1. Defaults are the national figures; None when no risk breaks even."""
+    rc = READMISSION_COST_TOTAL if readmission_cost is None else float(readmission_cost)
+    eff = INTERVENTION_EFFECTIVENESS if effectiveness is None else float(effectiveness)
+    ic = INTERVENTION_COST_TOTAL if intervention_cost is None else float(intervention_cost)
+    if rc * eff <= 0:
+        return None
+    return round(ic / (rc * eff) * 100, 1)
+
+
+# The NATIONAL break-even, 8.6. Every verdict (roi_case, suggested_actions) uses
+# it, so care advice never depends on what a diagnosis costs. break_even_risk_pct()
+# at a diagnosis's cost is informational only.
+BREAK_EVEN_RISK_PCT = break_even_risk_pct()
+
+
+def scaled_readmission_cost_items(cost) -> list:
+    """
+    READMISSION_COST_ITEMS scaled to an episode cost, as fresh copies. At the
+    national cost they are the originals; otherwise each amount keeps its share of
+    the national split, the rounding remainder goes on the bed-days line so the
+    lines sum to the cost exactly, and the basis says the figure is scaled.
+    """
+    cost = float(cost)
+    if cost == READMISSION_COST_TOTAL:
+        return [dict(i) for i in READMISSION_COST_ITEMS]
+    out = []
+    for i in READMISSION_COST_ITEMS:
+        share = i["amount"] / READMISSION_COST_TOTAL
+        out.append({
+            "item": i["item"],
+            "basis": (f"{share * 100:.1f}% of the episode, scaled from the national "
+                      f"${READMISSION_COST_TOTAL:,.0f} split"),
+            "amount": float(round(i["amount"] * cost / READMISSION_COST_TOTAL)),
+        })
+    out[1]["amount"] += cost - sum(o["amount"] for o in out)
+    return out
 
 
 # ---------------------------------------------------------------------------
-# What a programme saves across a hospital
+# What a program saves across a hospital
 # ---------------------------------------------------------------------------
 # The single source of truth for the Outcomes page's "What it saves" section
 # (api/outcomes.py) and for the demo outcomes (scripts/prepare_demo.py).
@@ -362,10 +402,38 @@ SAVINGS_SOURCES = (
 )
 
 
+def readmission_cost_source(priced=None) -> dict:
+    """
+    Where a patient's episode cost comes from, for the ROI panel. `priced` is the
+    output of readmission_cost_for_code; None means the national figure.
+    """
+    by = {s["key"]: s for s in SAVINGS_SOURCES}
+    priced = priced or {}
+    entry = READMISSION_COST_BY_BODY_SYSTEM.get(priced.get("system")) if priced.get("sourced") else None
+    if entry is not None:
+        src = by["hcup_body_system"]
+        return {"key": "hcup_body_system", "national": False, "system": priced["system"],
+                "label": entry["label"], "cost_usd": entry["cost"],
+                "figure": f"${entry['cost']:,.0f}",
+                "what": (f"Mean cost of a 30-day all-cause readmission after a stay in the "
+                         f"\"{entry['label']}\" body system, all payers, {src['year']}"),
+                "source": src["source"], "year": src["year"], "url": src["url"],
+                "scaled": abs(entry["cost"] - READMISSION_COST_TOTAL) >= 0.5,
+                "national_cost_usd": READMISSION_COST_TOTAL}
+    src = by["hcup_cost"]
+    return {"key": "hcup_cost", "national": True, "system": None, "label": "National average",
+            "cost_usd": READMISSION_COST_TOTAL, "figure": src["figure"],
+            "what": ("Mean hospital cost of a 30-day all-cause readmission, all payers, "
+                     "patients aged 1 and older, 2020 - the national average, used when a "
+                     "principal diagnosis has no body-system figure"),
+            "source": src["source"], "year": src["year"], "url": src["url"],
+            "scaled": False, "national_cost_usd": READMISSION_COST_TOTAL}
+
+
 def projected_savings(annual_discharges, high_share_of_readmissions,
                       high_share_of_discharges, rounded=True) -> list:
     """
-    What a follow-up programme would save in a year, one row per effect scenario.
+    What a follow-up program would save in a year, one row per effect scenario.
 
         readmissions_avoided = annual x NATIONAL_READMISSION_RATE
                                x high_share_of_readmissions x effect
@@ -453,6 +521,10 @@ def roi_case(risk_score: float, trend_status: Optional[str] = None) -> dict:
     free money. `show_roi` is the flag for that: when it is false the dollar
     amounts are still computed and still available behind a disclosure, they
     just stop being the headline.
+
+    It deliberately uses the NATIONAL cost and break-even, so the recommendation
+    never depends on what a diagnosis costs; compute_roi's per-diagnosis dollars
+    are informational.
     """
     p = max(0.0, min(1.0, float(risk_score) / 100.0))
     avoidable = p * READMISSION_COST_TOTAL * INTERVENTION_EFFECTIVENESS
@@ -468,7 +540,7 @@ def roi_case(risk_score: float, trend_status: Optional[str] = None) -> dict:
                 "label": "No intervention case - step monitoring down",
                 "reason": (
                     f"Risk is falling and now sits below the {BREAK_EVEN_RISK_PCT}% "
-                    f"break-even point for this programme. Enrolling this patient would "
+                    f"break-even point for this program. Enrolling this patient would "
                     f"cost about ${shortfall:,} more than the readmission it would be "
                     f"expected to avert, so the value here is in reducing check-in "
                     f"frequency, not in adding a coordinator."),
@@ -585,7 +657,8 @@ def compute_roi(risk_score: float,
                 effectiveness: Optional[float] = None,
                 readmission_cost: Optional[float] = None,
                 intervention_cost: Optional[float] = None,
-                trend_status: Optional[str] = None) -> dict:
+                trend_status: Optional[str] = None,
+                priced: Optional[dict] = None) -> dict:
     """
     Turn a risk score into an itemised ROI breakdown.
 
@@ -598,23 +671,52 @@ def compute_roi(risk_score: float,
 
     Returns every intermediate figure plus the line items behind the two cost
     totals, so the UI can show exactly what was added and what was subtracted.
+
+    `priced` (readmission_cost_for_code's output) prices the dollars by diagnosis;
+    it is what THIS caller may be shown, which api/main._readmission_price
+    decides. Without it, or with an explicit `readmission_cost`, nothing changes.
+    The verdict (`case`, `break_even_risk_pct`) is always national, so it never
+    moves with the diagnosis; `diagnosis_break_even_risk_pct` is the break-even at
+    this cost, for information. The effectiveness and intervention_cost overrides
+    are not reflected in the verdict either (no caller passes them).
     """
     p = max(0.0, min(1.0, float(risk_score) / 100.0))
     eff = INTERVENTION_EFFECTIVENESS if effectiveness is None else float(effectiveness)
-    rc = READMISSION_COST_TOTAL if readmission_cost is None else float(readmission_cost)
     ic = INTERVENTION_COST_TOTAL if intervention_cost is None else float(intervention_cost)
+    if readmission_cost is not None:
+        rc = float(readmission_cost)
+        cost_source = None        # a caller-supplied figure has no published source
+    else:
+        rc = (priced or readmission_cost_for_code(None))["cost"]
+        cost_source = readmission_cost_source(priced)
 
     gross_exposure = p * rc
     avoidable = gross_exposure * eff
     net_benefit = avoidable - ic
     ratio = (avoidable / ic) if ic else 0.0
 
+    assumptions = [
+        f"Only {eff:.0%} of the expected readmission cost is treated as avoidable, "
+        "which is the relative reduction reported for transitional care programs. "
+        "The remaining risk is assumed to materialize regardless.",
+        "Costs are gross episode costs, not net of reimbursement, and exclude any "
+        "readmissions-reduction penalty exposure.",
+        "Line items are published-average defaults and should be replaced with the "
+        "organization's own finance figures before the number is used to plan.",
+    ]
+    if cost_source and cost_source["scaled"]:
+        assumptions.append(
+            f"The episode cost is the published mean for a readmission after a stay in the "
+            f"\"{cost_source['label']}\" body system (AHRQ HCUP, 2020); the five line items are "
+            f"the national split scaled to it, not separately sourced.")
+
     return {
         "risk_probability": round(p, 4),
         "intervention_effectiveness": eff,
 
-        "readmission_cost_items": READMISSION_COST_ITEMS,
+        "readmission_cost_items": scaled_readmission_cost_items(rc),
         "estimated_readmission_cost_usd": round(rc, 2),
+        "readmission_cost_source": cost_source,
 
         "intervention_cost_items": INTERVENTION_COST_ITEMS,
         "estimated_intervention_cost_usd": round(ic, 2),
@@ -625,9 +727,10 @@ def compute_roi(risk_score: float,
         "net_roi_usd": round(net_benefit, 2),
         "roi_ratio": round(ratio, 2),
 
-        # The risk below which this arithmetic returns a loss, and the verdict
-        # that follows from where this patient sits relative to it.
+        # The national break-even and the verdict that follows from where this
+        # patient sits relative to it; the break-even at this cost is for information.
         "break_even_risk_pct": BREAK_EVEN_RISK_PCT,
+        "diagnosis_break_even_risk_pct": break_even_risk_pct(rc, eff, ic),
         "case": roi_case(risk_score, trend_status),
 
         "calculation_steps": [
@@ -648,13 +751,5 @@ def compute_roi(risk_score: float,
             },
         ],
 
-        "assumptions": [
-            f"Only {eff:.0%} of the expected readmission cost is treated as avoidable, "
-            "which is the relative reduction reported for transitional care programmes. "
-            "The remaining risk is assumed to materialise regardless.",
-            "Costs are gross episode costs, not net of reimbursement, and exclude any "
-            "readmissions-reduction penalty exposure.",
-            "Line items are published-average defaults and should be replaced with the "
-            "organisation's own finance figures before the number is used to plan.",
-        ],
+        "assumptions": assumptions,
     }

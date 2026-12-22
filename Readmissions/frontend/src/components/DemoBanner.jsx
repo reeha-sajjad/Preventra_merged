@@ -26,17 +26,39 @@ export default function DemoBanner() {
   );
 }
 
-/** The source line under every readmission cost figure. `cost` is the figure the server used. */
-export function CostSourceNote({ className = '', cost }) {
-  const figure = cost ? `$${Math.round(cost).toLocaleString('en-US')} is` : 'The readmission cost is';
+/**
+ * The source line under every readmission cost figure. `cost` is the figure the
+ * server used; `source` is the server's readmission_cost_source when the figure
+ * was priced by the patient's diagnosis (the insurer home passes none).
+ */
+export function CostSourceNote({ className = '', cost, source = null }) {
+  const priced = source && !source.national;
+  const url = source?.url || 'https://hcup-us.ahrq.gov/reports/statbriefs/sb304-readmissions-2016-2020.jsp';
+  const usd = (n) => `$${Math.round(n).toLocaleString('en-US')}`;
+  const figure = cost ? `${usd(cost)} is` : 'The readmission cost is';
+  const link = (
+    <a href={url} target="_blank" rel="noopener noreferrer" className="text-ns-navy underline">
+      AHRQ HCUP Statistical Brief #304
+    </a>
+  );
   return (
     <p className={`text-xs text-gray-500 ${className}`}>
-      Illustrative figures, not this organization&rsquo;s costs. {figure} the mean hospital cost of an adult
-      30-day all-cause readmission in 2020, all payers (
-      <a href="https://hcup-us.ahrq.gov/reports/statbriefs/sb304-readmissions-2016-2020.jsp"
-        target="_blank" rel="noopener noreferrer" className="text-ns-navy underline">AHRQ HCUP Statistical Brief #304</a>
-      ); the line items split it for illustration. &ldquo;Avoidable&rdquo; assumes follow-up prevents a quarter
-      of readmissions &mdash; an assumption, not a measured result.
+      Illustrative figures, not this organization&rsquo;s costs.{' '}
+      {priced ? (
+        <>
+          {figure} the mean hospital cost of a 30-day all-cause readmission after a stay in the{' '}
+          &ldquo;{source.label}&rdquo; body system, all payers, in 2020 ({link}, Figure 2).
+        </>
+      ) : (
+        <>
+          {figure} the mean hospital cost of a 30-day all-cause readmission in 2020, all payers,
+          patients aged 1 and older ({link})
+          {source?.national ? ' - the national average, used when a principal diagnosis has no body-system figure' : ''}
+          ; the line items split it for illustration.
+        </>
+      )}{' '}
+      &ldquo;Avoidable&rdquo; assumes follow-up prevents a quarter of readmissions - an assumption, not a
+      measured result.
     </p>
   );
 }

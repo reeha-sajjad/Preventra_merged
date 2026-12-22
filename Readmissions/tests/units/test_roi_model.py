@@ -137,3 +137,111 @@ def test_slider_bounds():
     assert roi_model.ANNUAL_RANGE["max"] <= roi_model.ANNUAL_RANGE["input_max"]
     assert all(roi_model.EFFECT_RANGE["min"] <= sc["effect"] <= roi_model.EFFECT_RANGE["max"]
                for sc in roi_model.EFFECT_SCENARIOS)
+
+
+# ---------------------------------------------- per-diagnosis dollars, national verdict
+def test_break_even_at_a_cost():
+    from api import roi_model
+    assert roi_model.break_even_risk_pct() == roi_model.BREAK_EVEN_RISK_PCT == 8.6
+    assert [roi_model.break_even_risk_pct(c) for c in (17700, 8800, 7700, 26300)] == [7.9, 15.9, 18.2, 5.3]
+    assert roi_model.break_even_risk_pct(0) is None
+
+
+def test_the_line_items_scale_to_the_episode_cost_and_sum_exactly():
+    from api import roi_model
+    names = [i["item"] for i in roi_model.READMISSION_COST_ITEMS]
+    costs = [v["cost"] for v in roi_model.READMISSION_COST_BY_BODY_SYSTEM.values()] + [16300.0]
+    for cost in costs:
+        items = roi_model.scaled_readmission_cost_items(cost)
+        assert [i["item"] for i in items] == names and len(items) == 5
+        assert sum(i["amount"] for i in items) == cost
+        assert all(i["amount"] > 0 for i in items)
+        if cost != 16300.0:
+            assert all("scaled" in i["basis"] and "5.2 days" not in i["basis"] for i in items)
+    assert roi_model.scaled_readmission_cost_items(16300) == roi_model.READMISSION_COST_ITEMS
+    assert [i["amount"] for i in roi_model.scaled_readmission_cost_items(17700)] == [1433, 12706, 1281, 1683, 597]
+    assert [i["amount"] for i in roi_model.scaled_readmission_cost_items(8800)] == [713, 6316, 637, 837, 297]
+    assert roi_model.scaled_readmission_cost_items(17700)[1]["basis"] == \
+        "71.8% of the episode, scaled from the national $16,300 split"
+
+
+def test_compute_roi_without_a_price_is_the_national_figure_as_before():
+    from api import roi_model
+    roi = roi_model.compute_roi(50)
+    assert roi["estimated_readmission_cost_usd"] == 16300.0
+    assert roi["break_even_risk_pct"] == roi["diagnosis_break_even_risk_pct"] == 8.6
+    assert roi["readmission_cost_items"] == roi_model.READMISSION_COST_ITEMS
+    assert roi["readmission_cost_source"]["key"] == "hcup_cost" and roi["readmission_cost_source"]["national"] is True
+    assert roi["case"] == roi_model.roi_case(50)
+    # a caller-supplied cost has no published source, and the items follow it
+    own = roi_model.compute_roi(50, readmission_cost=20000)
+    assert own["estimated_readmission_cost_usd"] == 20000.0
+    assert sum(i["amount"] for i in own["readmission_cost_items"]) == 20000
+    assert own["readmission_cost_source"] is None and own["case"] == roi_model.roi_case(50)
+
+
+def test_the_dollars_follow_the_diagnosis_and_the_verdict_does_not():
+    from api import roi_model
+    roi = roi_model.compute_roi(50, priced=roi_model.readmission_cost_for_code("I509"))
+    assert [roi[k] for k in ("estimated_readmission_cost_usd", "gross_exposure_usd", "expected_cost_avoided_usd",
+                             "net_roi_usd", "roi_ratio")] == [17700.0, 8850.0, 2212.5, 1862.5, 6.32]
+    assert (roi["break_even_risk_pct"], roi["diagnosis_break_even_risk_pct"]) == (8.6, 7.9)
+    src = roi["readmission_cost_source"]
+    assert src["system"] == "CIR" and src["url"] == roi_model.HCUP_SB304_URL and src["scaled"] is True
+    assert src["source"] == next(s["source"] for s in roi_model.SAVINGS_SOURCES if s["key"] == "hcup_body_system")
+    assert any('"Circulatory system diseases" body system' in a and "scaled to it" in a for a in roi["assumptions"])
+    assert len(roi["assumptions"]) == 4
+    assert roi["case"] == roi_model.roi_case(50)
+
+    # F200 at 12%: a loss at this diagnosis's cost, yet the verdict (national) is still "intervene"
+    mbd = roi_model.compute_roi(12, trend_status="stable", priced=roi_model.readmission_cost_for_code("F200"))
+    assert (mbd["estimated_readmission_cost_usd"], mbd["net_roi_usd"], mbd["roi_ratio"]) == (8800.0, -86.0, 0.75)
+    assert mbd["case"]["decision"] == "intervene"
+    assert (mbd["break_even_risk_pct"], mbd["diagnosis_break_even_risk_pct"]) == (8.6, 15.9)
+    # and the reverse: I509 at 8% pays for itself, yet the verdict is routine monitoring
+    cir = roi_model.compute_roi(8.0, priced=roi_model.readmission_cost_for_code("I509"))
+    assert cir["net_roi_usd"] == 4.0 and cir["case"]["decision"] == "monitor_only"
+    # the shared constants were never mutated
+    assert sum(i["amount"] for i in roi_model.READMISSION_COST_ITEMS) == 16300
+    assert roi_model.READMISSION_COST_ITEMS[1]["basis"] == "5.2 days at 2,250 per day"
+
+
+def test_the_verdict_never_depends_on_the_diagnosis():
+    import inspect
+    from api import roi_model
+    for score in (5, 8, 8.7, 12, 16, 41.1, 70):
+        for status in ("improving", "deteriorating", "stable", None):
+            expected = roi_model.roi_case(score, status)
+            plan = roi_model.suggested_actions(score, status)
+            assert (plan["decision"], plan["label"]) == (expected["decision"], expected["label"])
+            for code in (None, "F200", "I509", "O800", "Q211", "R079"):
+                priced = roi_model.readmission_cost_for_code(code)
+                assert roi_model.compute_roi(score, trend_status=status, priced=priced)["case"] == expected
+    assert list(inspect.signature(roi_model.roi_case).parameters) == ["risk_score", "trend_status"]
+    assert list(inspect.signature(roi_model.suggested_actions).parameters) == ["risk_score", "trend_status"]
+
+
+def test_the_model_uses_us_spelling():
+    import pathlib
+    from api import roi_model
+    assert "programme" not in pathlib.Path(roi_model.__file__).read_text()
+
+
+def test_a_cost_a_hair_off_the_national_one_still_scales_and_sums():
+    from api import roi_model
+    items = roi_model.scaled_readmission_cost_items(16299.6)
+    assert all("scaled" in i["basis"] for i in items)
+    assert sum(i["amount"] for i in items) == pytest.approx(16299.6, abs=1e-9)
+
+
+def test_every_body_system_label_is_quoted_in_the_cost_source():
+    from api import roi_model
+    for key, entry in roi_model.READMISSION_COST_BY_BODY_SYSTEM.items():
+        src = roi_model.readmission_cost_source(roi_model.readmission_cost_for_code({
+            "MAL": "Q211", "NEO": "C349", "INF": "A419", "INJ": "S72001A", "CIR": "I509", "MUS": "M170",
+            "NVS": "G20", "BLD": "D649", "DIG": "K359", "RSP": "J449", "EYE": "H269", "EAR": "H669",
+            "END": "E119", "GEN": "N390", "SKN": "L039", "PNL": "P220", "MBD": "F200", "PRG": "O800"}[key]))
+        assert src["system"] == key
+        # the label keeps its own capitals and sits in quotes, so a comma inside it
+        # (Injury, poisoning, external causes) cannot run into the ", all payers" after it
+        assert f'in the "{entry["label"]}" body system, all payers, 2020' in src["what"]

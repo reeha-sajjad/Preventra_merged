@@ -9,8 +9,11 @@ ownership record), and only the overview layer: risk, hospital, member ID -
 never diagnoses or risk drivers, which still need a reason, one patient at a
 time.
 
-The money uses the same figures as the patient page's ROI panel
-(api/roi_model.py), so they agree:
+The money uses the national cost of a readmission (READMISSION_COST_TOTAL),
+deliberately not the per-diagnosis figure the patient page's ROI dollars use once
+a member is opened: this page is the overview layer, and a per-hospital total
+priced by diagnosis would give away a member's diagnosis where a hospital has only
+one or a few members. It is computed as:
     expected readmission cost   each member's current risk x the cost of a
                                 readmission (READMISSION_COST_TOTAL)
     avoidable with follow-up    that x INTERVENTION_EFFECTIVENESS

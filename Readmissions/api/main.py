@@ -634,6 +634,28 @@ def _require_detail(request: Request, patient_id) -> None:
         raise HTTPException(status_code=403, detail=access.REASON_REQUIRED)
 
 
+def _patient_icd_code(patient_id) -> str:
+    """The principal diagnosis code a patient's ROI dollars are priced by: their
+    latest-batch worklist row's, as GET /api/patients/{id} shows it."""
+    query, proj = _patient_id_filter(str(patient_id)), {"_id": 0, "primary_icd_code": 1}
+    batch = get_latest_batch_date(db, "patient_worklist")
+    row = db["patient_worklist"].find_one({**query, "batch_date": batch}, proj) if batch else None
+    if row is None:
+        row = db["patient_worklist"].find_one(query, proj, sort=[("batch_date", DESCENDING)])
+    return str((row or {}).get("primary_icd_code") or "")
+
+
+def _readmission_price(request: Request, patient_id, code: Optional[str] = None) -> dict:
+    """What one readmission of this patient is priced at for THIS caller
+    (roi_model.readmission_cost_for_code). By the body system of the principal
+    diagnosis only when the caller sees this patient's clinical layer - a
+    per-diagnosis cost gives the diagnosis away ($8,800 is a mental/behavioral
+    stay) - else the national figure. Same decision as _require_detail."""
+    if _detail_access(request, patient_id) not in ("open", "granted"):
+        return readmission_cost_for_code(None)
+    return readmission_cost_for_code(_patient_icd_code(patient_id) if code is None else code)
+
+
 # ---------------------------------------------------------------------------
 # Drivers format mapping
 # ---------------------------------------------------------------------------
@@ -1898,7 +1920,8 @@ def get_ai_insights(payload: AIInsightsRequest, request: Request):
                 "costs_hidden": True}
     # The figures are ours and never wait on a model: with AI off, or a model
     # that fails, they come back without the written explanation.
-    roi = compute_roi(payload.risk_score, trend_status=payload.trend_status)
+    roi = compute_roi(payload.risk_score, trend_status=payload.trend_status,
+                      priced=_readmission_price(request, payload.patient_id))
     try:
         narrative = generate_roi_and_counterfactual(
             patient_id=payload.patient_id,
@@ -2413,7 +2436,7 @@ def studio_score(request: Request, file: UploadFile = File(...), target: str = F
 # building, scoring, banding and SHAP-based driver extraction now live in
 # api/mimic_scoring.py; this module just exposes them over HTTP.
 from api import manual_patients, mimic_scoring, patient_rescore
-from api.roi_model import compute_roi, roi_case, suggested_actions
+from api.roi_model import compute_roi, readmission_cost_for_code, roi_case, suggested_actions
 
 
 class ManualPatientInput(BaseModel):

@@ -26,12 +26,12 @@ function CostTable({ title, items, total }) {
             <tr key={line.item} className="border-b border-gray-100">
               <td className="py-1.5 pr-3 text-gray-700">{line.item}</td>
               <td className="py-1.5 pr-3 text-gray-500">{line.basis}</td>
-              <td className="py-1.5 text-right text-gray-800 whitespace-nowrap">{formatUsd(line.amount)}</td>
+              <td className="py-1.5 text-right text-gray-800 whitespace-nowrap tabular-nums">{formatUsd(line.amount)}</td>
             </tr>
           ))}
           <tr>
             <td className="pt-1.5 pr-3 font-semibold text-gray-800" colSpan={2}>Total</td>
-            <td className="pt-1.5 text-right font-semibold text-gray-800 whitespace-nowrap">{formatUsd(total)}</td>
+            <td className="pt-1.5 text-right font-semibold text-gray-800 whitespace-nowrap tabular-nums">{formatUsd(total)}</td>
           </tr>
         </tbody>
       </table>
@@ -84,6 +84,15 @@ export default function AiInsightsPanel({ patientId, riskScore, riskBand, driver
   };
 
   if (!ai && !seesCosts) return null;
+  // The dollars follow the patient's diagnosis (readmission_cost_source); the
+  // verdict and its break-even are national, so the two can disagree between
+  // the two break-evens - the notes below say so.
+  const src = insights?.readmission_cost_source;
+  const priced = src && !src.national;
+  const be = insights?.break_even_risk_pct;
+  const dbe = insights?.diagnosis_break_even_risk_pct;
+  const net = Number(insights?.net_roi_usd);
+  const showRoi = insights?.case?.show_roi;
   return (
     <div className={`bg-white rounded-xl border border-gray-200 shadow-sm ${compact ? 'p-4' : 'p-6'}`}>
       <div className={`flex items-center justify-between ${compact ? 'mb-3' : 'mb-4 border-b pb-4'}`}>
@@ -156,27 +165,36 @@ export default function AiInsightsPanel({ patientId, riskScore, riskBand, driver
                 <div>
                   <div className="text-sm font-semibold text-ns-navy">{insights.case.label}</div>
                   <p className="text-xs text-gray-600 mt-1 leading-relaxed">{insights.case.reason}</p>
+                  {priced && (
+                    <p className="text-xs text-gray-500 mt-1 leading-relaxed">
+                      This recommendation is worked out at the national average cost of{' '}
+                      {formatUsd(src.national_cost_usd)} per readmission, so care advice doesn&rsquo;t
+                      depend on what a diagnosis costs. The readmission cost, savings and net below use
+                      this patient&rsquo;s diagnosis cost.
+                    </p>
+                  )}
                 </div>
               </div>
             )}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="bg-gray-50 border border-gray-100 rounded-lg p-3">
                 <div className="text-xs text-gray-500">Readmission Cost</div>
-                <div className="text-lg font-bold text-gray-800">{formatUsd(insights.estimated_readmission_cost_usd)}</div>
+                <div className="text-lg font-bold text-gray-800 tabular-nums">{formatUsd(insights.estimated_readmission_cost_usd)}</div>
+                {src && <div className="text-xs text-gray-500 mt-0.5 leading-snug">{priced ? src.label : 'National average'}</div>}
               </div>
               <div className="bg-gray-50 border border-gray-100 rounded-lg p-3">
                 <div className="text-xs text-gray-500">Intervention Cost</div>
-                <div className="text-lg font-bold text-gray-800">{formatUsd(insights.estimated_intervention_cost_usd)}</div>
+                <div className="text-lg font-bold text-gray-800 tabular-nums">{formatUsd(insights.estimated_intervention_cost_usd)}</div>
               </div>
               <div className="bg-gray-50 border border-gray-100 rounded-lg p-3">
                 <div className="text-xs text-gray-500">Expected Savings</div>
-                <div className="text-lg font-bold text-risk-low">{formatUsd(insights.expected_cost_avoided_usd)}</div>
+                <div className="text-lg font-bold text-risk-low tabular-nums">{formatUsd(insights.expected_cost_avoided_usd)}</div>
               </div>
               <div className="bg-gray-50 border border-gray-100 rounded-lg p-3">
                 <div className="text-xs text-gray-500">Net ROI</div>
                 {/* Negative is a loss, and must not be painted in the same
                     colour as a return. */}
-                <div className={`text-lg font-bold ${
+                <div className={`text-lg font-bold tabular-nums ${
                   Number(insights.net_roi_usd) < 0 ? 'text-risk-high' : 'text-ns-navy'}`}>
                   {formatUsd(insights.net_roi_usd)}
                   {insights.roi_ratio != null && (
@@ -186,12 +204,37 @@ export default function AiInsightsPanel({ patientId, riskScore, riskBand, driver
               </div>
             </div>
 
-            {insights.break_even_risk_pct != null && (
+            {be != null && (
               <p className="text-xs text-gray-500 mt-2">
-                Break-even for this programme is a{' '}
-                <span className="font-semibold text-gray-500">{insights.break_even_risk_pct}%</span>{' '}
-                readmission risk. Below that, delivering the intervention costs more than the
-                readmission it is expected to avert.
+                {priced && dbe != null && dbe !== be ? (
+                  <>
+                    Break-even is a readmission risk of{' '}
+                    <span className="font-semibold text-gray-700 tabular-nums">{be}%</span> at the national
+                    average cost; at the {formatUsd(insights.estimated_readmission_cost_usd)} cost for the
+                    &ldquo;{src.label}&rdquo; body system, the intervention pays for itself above{' '}
+                    <span className="font-semibold text-gray-700 tabular-nums">{dbe}%</span>.
+                  </>
+                ) : (
+                  <>
+                    Break-even for this program is a readmission risk of{' '}
+                    <span className="font-semibold text-gray-700 tabular-nums">{be}%</span>. Below that,
+                    delivering the intervention costs more than the
+                    readmission it is expected to avert.
+                  </>
+                )}
+              </p>
+            )}
+            {priced && showRoi && net < 0 && (
+              <p className="text-xs text-gray-500 mt-1">
+                At this diagnosis&rsquo;s cost the expected saving at this risk does not cover the{' '}
+                {formatUsd(insights.estimated_intervention_cost_usd)} delivery cost, which is why Net ROI is
+                negative.
+              </p>
+            )}
+            {priced && !showRoi && net >= 0 && (
+              <p className="text-xs text-gray-500 mt-1">
+                At this diagnosis&rsquo;s cost the intervention would pay for itself at this risk, which is
+                why Net ROI is not negative.
               </p>
             )}
 
@@ -206,7 +249,7 @@ export default function AiInsightsPanel({ patientId, riskScore, riskBand, driver
                 </summary>
 
                 <div className="mt-3 space-y-4">
-                  <CostSourceNote cost={insights.estimated_readmission_cost_usd} />
+                  <CostSourceNote cost={insights.estimated_readmission_cost_usd} source={src} />
                   <CostTable
                     title="Cost of one readmission episode"
                     items={insights.readmission_cost_items}
@@ -227,7 +270,7 @@ export default function AiInsightsPanel({ patientId, riskScore, riskBand, driver
                             <tr key={step.step} className="border-b border-gray-100 last:border-0">
                               <td className="py-1.5 pr-3 text-gray-700 font-medium whitespace-nowrap">{step.step}</td>
                               <td className="py-1.5 pr-3 text-gray-500">{step.formula}</td>
-                              <td className="py-1.5 text-right font-semibold text-gray-800 whitespace-nowrap">
+                              <td className="py-1.5 text-right font-semibold text-gray-800 whitespace-nowrap tabular-nums">
                                 {formatUsd(step.amount)}
                               </td>
                             </tr>

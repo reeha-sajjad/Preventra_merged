@@ -11,7 +11,9 @@ The model is asked to return both as a single structured JSON object (schema
 enforced) so the API never has to parse free-form text. Only the risk score,
 band, driver list and dates already computed by the model are given to it -
 never the patient's identifier - and it is told not to invent clinical facts
-beyond what is provided.
+beyond what is provided. The ROI block also says where the readmission cost comes
+from, which can name the body system of the diagnosis; the "insights" feature is
+already patient_data in api/llm.py.
 """
 
 from api import llm
@@ -34,13 +36,23 @@ _INSIGHTS_SYSTEM_INSTRUCTION = (
     "is to explain in plain language what the numbers mean for this specific patient, referring to "
     "their actual risk drivers.\n\n"
     "THE VERDICT IS ALREADY DECIDED. The input carries a decision line stating whether "
-    "intervening in this patient is worth it. Not every patient has a case: below a stated "
-    "break-even risk the intervention costs more than the readmission it would be expected to "
-    "avert, and the net benefit figure is then NEGATIVE. When that is what the input says, your "
-    "rationale must say plainly that enrolling this patient is not the right use of the "
-    "programme's resources and that routine monitoring is the correct action. Never present a "
-    "negative net benefit as a saving, never argue for intervening against the stated decision, "
-    "and never describe a falling risk as a reason to escalate.\n\n"
+    "intervening in this patient is worth it, and a Why line giving the reason. Follow the "
+    "decision line, never the sign of the net benefit figure. The decision and its Why line are "
+    "worked out at the national average cost of a readmission and the national break-even risk, "
+    "so care advice does not depend on what a diagnosis costs. The dollar figures in the "
+    "breakdown, including the net benefit, use the published cost for the body system of this "
+    "patient's diagnosis, or the national average for all stays when there is none; never call "
+    "either of them this hospital's cost.\n\n"
+    "Not every patient has a case. When the decision says there is no case for intervening, "
+    "your rationale must say plainly that enrolling this patient is not the right use of the "
+    "program's resources and that the action the decision names, routine monitoring, stepping "
+    "monitoring down or watching, is the correct one. When the decision is to intervene, "
+    "explain why it is worthwhile. The net benefit can point the other way at this diagnosis's "
+    "cost: negative alongside a decision to intervene, or positive alongside a decision not to. "
+    "When it does, say so plainly: the recommendation follows the national break-even, and the "
+    "net figure is what the intervention returns at this diagnosis's cost. Never present a "
+    "negative net benefit as a saving, never argue against the stated decision, and never "
+    "describe a falling risk as a reason to escalate.\n\n"
     "Counterfactual explanation: identify which one or two of the LISTED drivers are most "
     "modifiable by a care team, and describe qualitatively how the risk would likely shift if "
     "those drivers were addressed. Only reason about drivers actually provided; never invent "
@@ -116,10 +128,14 @@ def generate_roi_and_counterfactual(
             f"  - {i['item']} ({i['basis']}): ${i['amount']:,.0f}"
             for i in roi["intervention_cost_items"]
         )
+        src = roi.get("readmission_cost_source") or {}
+        source_line = (f"Where the episode cost comes from: {src['what']} ({src['source']}).\n"
+                       if src.get("what") else "")
         roi_block = (
             "\nCOMPUTED ROI BREAKDOWN — use these figures verbatim, do not recompute:\n"
             f"Cost of one readmission episode, ${roi['estimated_readmission_cost_usd']:,.0f}, made up of:\n"
             f"{cost_lines}\n"
+            f"{source_line}"
             f"Cost of delivering the intervention to one patient, ${roi['estimated_intervention_cost_usd']:,.0f}, made up of:\n"
             f"{spend_lines}\n"
             f"Exposure at this patient's risk: ${roi['gross_exposure_usd']:,.0f}\n"
@@ -131,10 +147,21 @@ def generate_roi_and_counterfactual(
         case = roi.get("case") or {}
         if case:
             roi_block += (
-                f"Break-even risk for this programme: {roi.get('break_even_risk_pct')}%\n"
+                f"Break-even risk used for the recommendation (national): "
+                f"{roi.get('break_even_risk_pct')}%\n"
+            )
+            dbe = roi.get("diagnosis_break_even_risk_pct")
+            if dbe is not None and dbe != roi.get("break_even_risk_pct"):
+                roi_block += (f"Break-even risk at this diagnosis's cost (for information only): "
+                              f"{dbe}%\n")
+            roi_block += (
                 f"DECISION for this patient: {case.get('label')}\n"
                 f"Why: {case.get('reason')}\n"
             )
+            if src and not src.get("national"):
+                roi_block += (
+                    f"The Why line is worked out at the national average cost of "
+                    f"${src['national_cost_usd']:,.0f} per readmission, not this diagnosis's cost.\n")
     else:
         roi_block = ""
 
