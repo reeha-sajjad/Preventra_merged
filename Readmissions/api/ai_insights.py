@@ -57,7 +57,10 @@ _INSIGHTS_SYSTEM_INSTRUCTION = (
     "explain why it is worthwhile. The net benefit can point the other way at this diagnosis's "
     "cost: negative alongside a decision to intervene, or positive alongside a decision not to. "
     "When it does, say so plainly: the recommendation follows the national break-even, and the "
-    "net figure is what the intervention returns at this diagnosis's cost. Never present a "
+    "net figure is what the intervention returns at this diagnosis's cost. A negative net "
+    "benefit is given in the input as a shortfall; describe it the same way, as a shortfall or "
+    "as how much more the intervention costs than it is expected to save, and never write a "
+    "dollar amount with a minus sign. Never present a "
     "negative net benefit as a saving, never argue against the stated decision, and never "
     "describe a falling risk as a reason to escalate.\n\n"
     "Only reason about the drivers and figures actually provided; never invent clinical facts "
@@ -102,6 +105,20 @@ def _driver_lines(drivers: list) -> str:
     return "\n".join(lines) or "- No structured drivers available."
 
 
+def _net_text(amount) -> str:
+    """
+    A signed net figure as the prompt prints it. Zero or positive reads "$805"
+    exactly as before. Negative reads as a shortfall, so "$-24" never reaches the
+    model as something it could repeat or misread as a saving. A value that
+    rounds to zero is "$0", never "$-0".
+    """
+    whole = f"{abs(float(amount)):,.0f}"
+    if float(amount) >= 0 or whole == "0":
+        return f"${whole}"
+    return (f"a shortfall of ${whole} (the intervention costs ${whole} more than it is "
+            f"expected to save)")
+
+
 def generate_roi_rationale(
     patient_id: str, risk_score: float, risk_band: str, drivers: list,
     roi: dict,
@@ -142,7 +159,7 @@ def generate_roi_rationale(
         f"Exposure at this patient's risk{at_dx}: ${roi['gross_exposure_usd']:,.0f}\n"
         f"Assumed intervention effectiveness: {roi['intervention_effectiveness']:.0%}\n"
         f"Expected cost avoided{at_dx}: ${roi['expected_cost_avoided_usd']:,.0f}\n"
-        f"Net benefit after intervention cost{at_dx}: ${roi['net_roi_usd']:,.0f}\n"
+        f"Net benefit after intervention cost{at_dx}: {_net_text(roi['net_roi_usd'])}\n"
         f"Expected cost avoided divided by intervention cost{at_dx}: {roi['roi_ratio']}x. "
         "This is the saving per dollar spent before the intervention cost is taken off; "
         "it is not the net benefit.\n"
@@ -166,7 +183,7 @@ def generate_roi_rationale(
                 f"The Why line is worked out at the national average cost of "
                 f"${src['national_cost_usd']:,.0f} per readmission, not this diagnosis's cost.\n"
                 f"At that national cost, the expected cost avoided is ${roi['national_expected_cost_avoided_usd']:,.0f} "
-                f"and the net benefit is ${roi['national_net_roi_usd']:,.0f}. These are the figures the decision "
+                f"and the net benefit is {_net_text(roi['national_net_roi_usd'])}. These are the figures the decision "
                 f"rests on; if you cite dollars to justify the decision, use only these two.\n")
 
     prompt = (

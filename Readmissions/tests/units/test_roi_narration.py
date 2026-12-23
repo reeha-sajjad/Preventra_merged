@@ -8,6 +8,8 @@ gone: the model writes roi_rationale only.
 
 No database; the model is a stand-in that records the prompt.
 """
+import math
+
 import pytest
 
 from api import ai_insights, roi_model
@@ -15,14 +17,14 @@ from api import ai_insights, roi_model
 CODES = (None, "F200", "I509", "S72001A")
 
 
-def _run(monkeypatch, roi, reply=None):
+def _run(monkeypatch, roi, reply=None, score=25.1):
     """Call the narration with a fake model; return (what the model saw, the result)."""
     seen = {}
     monkeypatch.setattr(
         ai_insights.llm, "complete_json",
         lambda feature, **kw: seen.update(kw) or (reply if reply is not None else {"roi_rationale": []}))
     result = ai_insights.generate_roi_rationale(
-        patient_id="P", risk_score=25.1, risk_band="Medium", drivers=[], roi=roi)
+        patient_id="P", risk_score=score, risk_band="Medium", drivers=[], roi=roi)
     return seen, result
 
 
@@ -73,3 +75,56 @@ def test_only_the_rationale_is_asked_for_and_a_stray_counterfactual_is_dropped(m
     _, result = _run(monkeypatch, _roi(None),
                      reply={"roi_rationale": ["a"], "counterfactual_explanation": ["b"]})
     assert result == {"roi_rationale": ["a"]}
+
+
+@pytest.mark.parametrize("amount,text", [
+    (804.6, "$805"), (672.83, "$673"), (1234.6, "$1,235"), (0, "$0"), (0.45, "$0"),
+    (-0.4, "$0"), (-0.5, "$0"), (-0.0, "$0"),
+    (-24.0, "a shortfall of $24 (the intervention costs $24 more than it is expected to save)"),
+    (-1234.6, "a shortfall of $1,235 (the intervention costs $1,235 more than it is expected to save)"),
+])
+def test_a_net_figure_never_prints_a_minus_sign(amount, text):
+    assert ai_insights._net_text(amount) == text
+    if math.copysign(1, amount) > 0:    # -0.0 is the one non-negative that f-string prints with a sign
+        assert ai_insights._net_text(amount) == f"${amount:,.0f}"   # unchanged from before
+
+
+def test_an_injury_below_break_even_reads_the_national_net_as_a_shortfall(monkeypatch):
+    seen, _ = _run(monkeypatch, _roi("S72001A", 8.0), score=8.0)
+    p = seen["prompt"]
+    assert "Net benefit after intervention cost at this diagnosis's cost: $18\n" in p
+    assert ("the expected cost avoided is $326 and the net benefit is a shortfall of $24 "
+            "(the intervention costs $24 more than it is expected to save). ") in p
+    assert "use only these two" in p
+    assert "$-" not in p and "-$" not in p
+
+
+def test_mental_health_at_12_reads_the_diagnosis_net_as_a_shortfall(monkeypatch):
+    seen, _ = _run(monkeypatch, _roi("F200", 12.0), score=12.0)
+    p = seen["prompt"]
+    assert ("Net benefit after intervention cost at this diagnosis's cost: a shortfall of $86 "
+            "(the intervention costs $86 more than it is expected to save)\n") in p
+    assert "the expected cost avoided is $489 and the net benefit is $139. " in p
+    assert "$-" not in p and "-$" not in p
+
+
+def test_a_nationally_priced_shortfall_has_no_diagnosis_marking(monkeypatch):
+    seen, _ = _run(monkeypatch, _roi(None, 8.0), score=8.0)
+    assert ("Net benefit after intervention cost: a shortfall of $24 "
+            "(the intervention costs $24 more than it is expected to save)\n") in seen["prompt"]
+    assert "use only these two" not in seen["prompt"]
+
+
+@pytest.mark.parametrize("code", CODES + ("R079",))
+@pytest.mark.parametrize("score", (0, 1, 5, 8.0, 8.6, 12, 25.1, 60, 100))
+def test_no_prompt_ever_carries_a_signed_dollar(monkeypatch, code, score):
+    seen, _ = _run(monkeypatch, _roi(code, score), score=score)
+    assert "$-" not in seen["prompt"] and "-$" not in seen["prompt"]
+
+
+def test_the_system_text_says_how_to_word_a_shortfall(monkeypatch):
+    seen, _ = _run(monkeypatch, _roi("F200", 12.0), score=12.0)
+    s = seen["system"]
+    assert "never write a dollar amount with a minus sign" in s
+    assert "then NEGATIVE" not in s and "is then negative" not in s.lower()
+    assert "programme" not in s and "programme" not in seen["prompt"]
