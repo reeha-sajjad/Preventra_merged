@@ -101,6 +101,13 @@ export default function PatientDetailPanel({ patientId, onClose, onChanged }) {
     return 'text-risk-low';
   };
 
+  // The same headline as the full page (pages/PatientDetail.jsx) and the list:
+  // where the patient is now. risk_score/risk_band here are the discharge ones.
+  const currentScore = patient?.current_score ?? patient?.risk_score;
+  const currentBand = patient?.current_band || patient?.risk_band;
+  const hasMonitoring =
+    patient?.current_score != null && patient.current_score !== patient.risk_score;
+
   return (
     <>
       <div
@@ -169,15 +176,24 @@ export default function PatientDetailPanel({ patientId, onClose, onChanged }) {
                 <div className="text-sm font-semibold text-gray-500 uppercase tracking-widest">{patient.id}</div>
                 <div className="flex items-center space-x-6">
                   <div className="flex flex-col items-center">
-                    <span className="text-sm text-gray-500 mb-1">Risk Score</span>
-                    <span className={`text-5xl font-black ${getScoreColor(patient.risk_band)}`}>
-                      {parseFloat(patient.risk_score).toFixed(1)}%
+                    <span className="text-sm text-gray-500 mb-1">Current Risk Score</span>
+                    <span className={`text-5xl font-black ${getScoreColor(currentBand)}`}>
+                      {parseFloat(currentScore).toFixed(1)}%
                     </span>
+                    {hasMonitoring && (
+                      <span className="text-xs text-gray-500 mt-1.5">
+                        {parseFloat(patient.risk_score).toFixed(1)}% at discharge
+                        {patient.weeks_tracked ? ` · ${patient.weeks_tracked} weeks monitored` : ''}
+                      </span>
+                    )}
                   </div>
                   <div className="h-12 w-px bg-gray-200" />
                   <div className="flex flex-col items-center space-y-2 py-1">
                     <span className="text-sm text-gray-500">Risk Band</span>
-                    <RiskBadge riskBand={patient.risk_band} size="md" />
+                    <RiskBadge riskBand={currentBand} size="md" />
+                    {hasMonitoring && patient.risk_band !== currentBand && (
+                      <span className="text-xs text-gray-500">was {patient.risk_band} at discharge</span>
+                    )}
                   </div>
                 </div>
                 <div className="w-full border-t border-gray-100 pt-3 mt-2 flex items-center justify-center space-x-2 text-sm text-gray-600">

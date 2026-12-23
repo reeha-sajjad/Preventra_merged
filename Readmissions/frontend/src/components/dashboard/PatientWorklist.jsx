@@ -1,7 +1,8 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { getPatients, getPatientGroups, recordDownload } from '../../api';
 import ConditionFilter from './ConditionFilter';
+import ColumnSettings from './ColumnSettings';
 import RiskBadge from '../shared/RiskBadge';
 import TrendStatusBadge from '../shared/TrendStatusBadge';
 import CareTeamDialog from '../shared/CareTeamDialog';
@@ -73,6 +74,33 @@ function downloadWorklistCsv(rows, redacted) {
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+}
+
+// ---------------------------------------------------------------------------
+// Risk bands
+// ---------------------------------------------------------------------------
+// Where the standard model cuts its bands, in percent. A row's band is always
+// the one the API sent; these only draw the ticks and the legend.
+const BAND_FLOORS = { medium: 20, high: 40 };
+const BANDS = {
+  high:   { label: 'High',   range: '≥40%',     fill: 'bg-risk-high',   ink: 'text-risk-high', pill: 'bg-red-50 text-risk-high' },
+  medium: { label: 'Medium', range: '20–39.9%', fill: 'bg-risk-medium', ink: 'text-amber-700', pill: 'bg-amber-50 text-amber-700' },
+  low:    { label: 'Low',    range: '<20%',     fill: 'bg-risk-low',    ink: 'text-risk-low',  pill: 'bg-green-50 text-risk-low' },
+};
+const UNKNOWN_BAND = { label: '—', fill: 'bg-gray-400', ink: 'text-gray-500', pill: 'bg-gray-100 text-gray-600' };
+const bandOf = (band) => BANDS[band?.toLowerCase()] || UNKNOWN_BAND;
+
+// A hospital's own Model Studio model can cut its bands elsewhere, and the
+// response does not say where. One row that disagrees with 20/40 means those
+// numbers must not be quoted.
+function fitsStandardBands(rows) {
+  return rows.every((r) => {
+    const score = parseFloat(r.risk_score);
+    const band = r.risk_band?.toLowerCase();
+    if (!Number.isFinite(score) || !BANDS[band]) return true;
+    if (score >= BAND_FLOORS.high) return band === 'high';
+    return band === (score >= BAND_FLOORS.medium ? 'medium' : 'low');
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -156,26 +184,35 @@ function DiagnosisCell({ row, highlight }) {
 // ---------------------------------------------------------------------------
 // Change since discharge
 // ---------------------------------------------------------------------------
-function DeltaCell({ delta }) {
+// `since` is the smaller form under the table's risk bar, which says what the
+// change is measured from.
+function DeltaCell({ delta, since = false }) {
   if (delta === null || delta === undefined) {
     return <span className="text-xs text-gray-300">—</span>;
   }
   const rounded = parseFloat(delta);
+  const size = since ? 'text-xs font-medium' : 'text-sm font-bold';
+  const arrow = since ? 12 : 14;
+  const suffix = since ? ' since discharge' : '';
   if (rounded > 0.4) {
     return (
-      <span className="inline-flex items-center text-sm font-bold text-risk-high">
-        <ArrowUp size={14} className="mr-0.5" />+{rounded.toFixed(1)}
+      <span className={`inline-flex items-center ${size} text-risk-high`}>
+        <ArrowUp size={arrow} className="mr-0.5" />+{rounded.toFixed(1)}{suffix}
       </span>
     );
   }
   if (rounded < -0.4) {
     return (
-      <span className="inline-flex items-center text-sm font-bold text-risk-low">
-        <ArrowDown size={14} className="mr-0.5" />{rounded.toFixed(1)}
+      <span className={`inline-flex items-center ${size} text-risk-low`}>
+        <ArrowDown size={arrow} className="mr-0.5" />{rounded.toFixed(1)}{suffix}
       </span>
     );
   }
-  return <span className="text-sm font-medium text-gray-500">{rounded.toFixed(1)}</span>;
+  return (
+    <span className={`${since ? 'text-xs' : 'text-sm'} font-medium text-gray-500`}>
+      {since && rounded > 0 ? '+' : ''}{rounded.toFixed(1)}{suffix}
+    </span>
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -203,19 +240,29 @@ function CareTeamCell({ row }) {
 function WorklistSkeleton() {
   return (
     <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden animate-pulse">
-      <div className="bg-gray-50 border-b border-gray-200 px-6 py-4 grid grid-cols-6 gap-4">
-        {['w-24','w-20','w-28','w-48','w-24','w-8'].map((w, i) => (
+      <div className="px-6 py-3 border-b border-gray-100 flex justify-between gap-3">
+        <div className="h-8 w-48 bg-gray-100 rounded-lg" />
+        <div className="h-8 w-32 bg-gray-100 rounded-lg" />
+      </div>
+      <div className="px-6 py-2 border-b border-gray-100">
+        <div className="h-4 w-72 max-w-full bg-gray-100 rounded" />
+      </div>
+      <div className="bg-gray-50 border-b border-gray-200 px-6 py-4 flex justify-between gap-4">
+        {['w-24','w-16','w-20','w-24','w-32','w-12'].map((w, i) => (
           <div key={i} className={`h-4 bg-gray-200 rounded ${w}`} />
         ))}
       </div>
       {[...Array(8)].map((_, i) => (
-        <div key={i} className="px-6 py-4 border-b border-gray-100 grid grid-cols-6 gap-4 items-center">
-          <div className="h-6 bg-gray-100 rounded w-12" />
-          <div className="h-5 bg-gray-100 rounded w-16" />
-          <div className="h-4 bg-gray-100 rounded w-20" />
-          <div className="h-4 bg-gray-100 rounded w-full" />
-          <div className="h-4 bg-gray-100 rounded w-24" />
-          <div className="h-4 bg-gray-100 rounded w-6" />
+        <div key={i} className="px-6 py-3 border-b border-gray-100 flex items-center justify-between gap-4">
+          <div className="space-y-2">
+            <div className="h-2 w-40 bg-gray-100 rounded-full" />
+            <div className="h-4 w-28 bg-gray-100 rounded" />
+          </div>
+          <div className="h-5 w-16 bg-gray-100 rounded" />
+          <div className="h-4 w-20 bg-gray-100 rounded" />
+          <div className="h-4 w-24 bg-gray-100 rounded" />
+          <div className="h-4 w-32 bg-gray-100 rounded" />
+          <div className="h-7 w-16 bg-gray-100 rounded-lg" />
         </div>
       ))}
     </div>
@@ -228,6 +275,81 @@ const scoreHistory = (row) => {
   const weeks = Math.max(0, (row.weeks_tracked || 1) - 1);
   return `Latest score after ${weeks} week${weeks === 1 ? '' : 's'} of monitoring`;
 };
+
+// The current score on a 0-100 bar, with its band and how it has moved.
+function RiskCell({ row, ticks }) {
+  const score = parseFloat(row.risk_score);
+  const known = Number.isFinite(score);
+  const band = bandOf(row.risk_band);
+  const monitored = row.weeks_tracked > 1 && row.discharge_score != null;
+  const was = monitored ? parseFloat(row.discharge_score).toFixed(1) : '';
+  return (
+    <div className="w-52"
+      title={monitored ? `Now · was ${was}% at discharge. ${scoreHistory(row)}` : 'At discharge'}>
+      <div className="flex items-center gap-2">
+        <div aria-hidden="true" className="relative h-2 flex-1 rounded-full bg-gray-200">
+          <div className={`h-full rounded-full ${band.fill}`}
+            style={{ width: `${known ? Math.min(Math.max(score, 0), 100) : 0}%` }} />
+          {ticks && Object.values(BAND_FLOORS).map((at) => (
+            <span key={at} className="absolute -inset-y-0.5 w-px bg-gray-500" style={{ left: `${at}%` }} />
+          ))}
+        </div>
+        <span className={`w-14 text-right text-sm font-bold tabular-nums ${band.ink}`}>
+          {known ? `${score.toFixed(1)}%` : '—'}
+        </span>
+      </div>
+      <div className="mt-1 flex items-center gap-2">
+        <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${band.pill}`}>{band.label}</span>
+        {!monitored ? <span className="text-xs text-gray-500">At discharge</span>
+          : row.trend_delta != null ? <DeltaCell delta={row.trend_delta} since />
+          : <span className="text-xs text-gray-500">was {was}% at discharge</span>}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Columns
+// ---------------------------------------------------------------------------
+// The table's columns, in order. `clinical` ones are not sent to the roles that
+// see the overview layer only.
+const COLUMNS = [
+  { key: 'score', label: 'Current Risk', alwaysOn: true, sortable: true },
+  { key: 'trend', label: 'Trend', sortable: true },
+  { key: 'id', label: 'Patient ID', alwaysOn: true, sortable: true },
+  { key: 'care_team', label: 'Care Team' },
+  { key: 'diagnosis', label: 'Diagnoses', sortable: true, clinical: true },
+  // Not "Primary": the column now shows one of the patient's top
+  // three drivers, not necessarily the highest-ranked one.
+  { key: 'driver', label: 'Key Risk Driver', sortable: true, clinical: true },
+  { key: 'date', label: 'Discharge Date', sortable: true },
+  { key: 'insurer', label: 'Insurer' },
+];
+// Left off until asked for, so the default table fits a laptop screen. Without
+// the clinical columns there is room for the date.
+const HIDDEN_BY_DEFAULT = ['driver', 'date', 'insurer'];
+const REDACTED_HIDDEN_BY_DEFAULT = ['insurer'];
+
+function SortButton({ label, column, sort, onSort, small = false }) {
+  const isSorted = sort.startsWith(`${column}-`);
+  const isDesc = sort === `${column}-desc`;
+  const size = small ? 12 : 14;
+  return (
+    <button
+      type="button"
+      onClick={() => onSort(column)}
+      aria-label={isSorted ? `${label}, sorted ${isDesc ? 'descending' : 'ascending'}` : undefined}
+      className={`group flex cursor-pointer select-none items-center gap-1.5 hover:text-gray-700 ${small ? 'text-[11px]' : ''}`}
+    >
+      <span aria-hidden="true" className={isSorted ? 'text-ns-navy' : 'text-gray-300 group-hover:text-gray-400'}>
+        {!isSorted && <ArrowDownUp size={size} />}
+        {isSorted && isDesc && <ArrowDown size={size} />}
+        {isSorted && !isDesc && <ArrowUp size={size} />}
+      </span>
+      <span className={isSorted ? 'text-ns-navy font-semibold' : ''}>{label}</span>
+    </button>
+  );
+}
 
 export default function PatientWorklist({ onSelectPatient, refreshKey = 0 }) {
   const [patients, setPatients]   = useState([]);
@@ -242,16 +364,49 @@ export default function PatientWorklist({ onSelectPatient, refreshKey = 0 }) {
   // A hospital admin or insurer gets the overview layer only; the server says
   // so on the response, and the diagnosis and driver columns go.
   const [redacted, setRedacted] = useState(false);
+  // Column keys picked in the Columns menu; null = the default set.
+  const [chosen, setChosen] = useState(null);
+  // False once any loaded row shows this model does not band at 20/40.
+  const [standardBands, setStandardBands] = useState(true);
   const canAssign = can(ASSIGN_ROLES);
   const [selected, setSelected] = useState([]);
   const [assigning, setAssigning] = useState(null);       // patient ids in the dialog
   const [reloadKey, setReloadKey] = useState(0);
 
-  const sort = searchParams.get('sort') || 'score-desc';
+  // The band column is gone; a saved ?sort=band- link means the same order by score.
+  const sort = (searchParams.get('sort') || 'score-desc').replace(/^band-/, 'score-');
+  // The server turns these two into score-desc for redacted roles, so the
+  // headers say the same.
+  const headerSort = redacted && /^(diagnosis|driver)-/.test(sort) ? 'score-desc' : sort;
+  // "Since Discharge" sorts from inside the Current Risk header.
+  const sortedColumn = headerSort.split('-')[0].replace('delta', 'score');
+
+  const insurer = can(INSURER_ROLES);
+  const offeredColumns = COLUMNS
+    .filter((c) => !(redacted && c.clinical) && !(insurer && c.key === 'insurer'))
+    .map((c) => (insurer && c.key === 'care_team' ? { ...c, label: 'Hospital' } : c));
+  const hiddenByDefault = redacted ? REDACTED_HIDDEN_BY_DEFAULT : HIDDEN_BY_DEFAULT;
+  const picked = chosen
+    ?? offeredColumns.filter((c) => !hiddenByDefault.includes(c.key)).map((c) => c.key);
+  // A sorted column is always on screen, so the order is never unexplained.
+  const shownColumns = offeredColumns.filter(
+    (c) => c.alwaysOn || picked.includes(c.key) || c.key === sortedColumn);
+  const shownKeys = shownColumns.map((c) => c.key);
+
+  const toggleColumn = (key) => {
+    const hiding = shownKeys.includes(key);
+    setChosen(hiding ? shownKeys.filter((k) => k !== key) : [...shownKeys, key]);
+    // ...so hiding the sorted column has to drop the sort too.
+    if (hiding && key === sortedColumn) {
+      const newParams = new URLSearchParams(searchParams);
+      newParams.delete('sort');
+      setSearchParams(newParams);
+    }
+  };
 
   const handleSort = (column) => {
     let newSort = `${column}-desc`;
-    if (sort === `${column}-desc`) {
+    if (headerSort === `${column}-desc`) {
       newSort = `${column}-asc`;
     }
     const newParams = new URLSearchParams(searchParams);
@@ -291,6 +446,7 @@ export default function PatientWorklist({ onSelectPatient, refreshKey = 0 }) {
         setPatients(resp?.data || []);
         setTotal(resp?.total ?? 0);
         setRedacted(Boolean(resp?.redacted));
+        if (!fitsStandardBands(resp?.data || [])) setStandardBands(false);
         setLoading(false);
       })
       .catch((err) => { if (!cancelled) { setError(err.message); setLoading(false); } });
@@ -358,25 +514,47 @@ export default function PatientWorklist({ onSelectPatient, refreshKey = 0 }) {
     return hs.size === 1 ? [...hs][0] : undefined;
   })();
 
-  const SortHeader = ({ label, column }) => {
-    const isSorted = sort.startsWith(column);
-    const isDesc = sort === `${column}-desc`;
-    
-    return (
-      <th 
-        className="px-6 py-4 cursor-pointer hover:bg-gray-100 transition-colors select-none group"
-        onClick={() => handleSort(column)}
-      >
-        <div className="flex items-center space-x-1.5">
-          <div className={`flex flex-col ${isSorted ? 'text-ns-navy' : 'text-gray-300 group-hover:text-gray-400'}`}>
-            {!isSorted && <ArrowDownUp size={14} />}
-            {isSorted && isDesc && <ArrowDown size={14} />}
-            {isSorted && !isDesc && <ArrowUp size={14} />}
+  const ariaSort = (column) => {
+    if (!headerSort.startsWith(`${column}-`)) return undefined;
+    return headerSort.endsWith('-desc') ? 'descending' : 'ascending';
+  };
+
+  const cellPadding = 'px-4 first:pl-6 last:pr-6';
+
+  const renderCell = (key, row) => {
+    switch (key) {
+      case 'score':
+        return <RiskCell row={row} ticks={standardBands} />;
+      case 'trend':
+        return <TrendStatusBadge status={row.monitoring_status} size="sm" short />;
+      case 'id':
+        return (
+          <div className="font-semibold text-gray-800">
+            <CopyableId id={row.id} />
+            {row.member_id && <div className="text-xs font-mono font-normal text-gray-500">{row.member_id}</div>}
           </div>
-          <span className={isSorted ? "text-ns-navy font-semibold" : ""}>{label}</span>
-        </div>
-      </th>
-    );
+        );
+      case 'care_team':
+        return <div className="max-w-44 whitespace-normal"><CareTeamCell row={row} /></div>;
+      case 'diagnosis':
+        return (
+          <div className="max-w-60 whitespace-normal text-gray-700">
+            <DiagnosisCell row={row} highlight={groupFilter} />
+          </div>
+        );
+      case 'driver':
+        return (
+          <div className="max-w-52 truncate text-gray-600" title={row.primary_driver_label}>
+            {row.primary_driver_label}
+          </div>
+        );
+      case 'date':
+        return <span className="text-gray-500">{row.discharge_date}</span>;
+      case 'insurer':
+        return <span className="text-gray-500">{row.insurer?.name || '—'}</span>;
+      default:
+        return null;
+    }
   };
 
   if (loading) return <WorklistSkeleton />;
@@ -394,7 +572,7 @@ export default function PatientWorklist({ onSelectPatient, refreshKey = 0 }) {
   }
 
   return (
-    <div className="bg-white rounded-xl border border-gray-200 shadow-sm flex flex-col overflow-hidden">
+    <div className="bg-white rounded-xl border border-gray-200 shadow-sm flex flex-col">
       <div className="px-6 py-3 border-b border-gray-100 flex flex-wrap items-center justify-between gap-3">
         {/* Filter by condition. Server-side, because it has to be evaluated
             against the whole cohort rather than the rows already loaded. Not
@@ -419,7 +597,7 @@ export default function PatientWorklist({ onSelectPatient, refreshKey = 0 }) {
           }}
         />
         )}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 md:ml-auto">
         {canAssign && selected.length > 0 && (
           <button
             type="button"
@@ -430,6 +608,7 @@ export default function PatientWorklist({ onSelectPatient, refreshKey = 0 }) {
             <span>Assign care team ({selected.length})</span>
           </button>
         )}
+        <ColumnSettings columns={offeredColumns} shown={shownKeys} onToggle={toggleColumn} />
         <button
           type="button"
           onClick={handleExport}
@@ -440,6 +619,16 @@ export default function PatientWorklist({ onSelectPatient, refreshKey = 0 }) {
           <span>{exporting ? 'Preparing…' : `Export CSV${total ? ` (${total.toLocaleString()})` : ''}`}</span>
         </button>
         </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-gray-100 px-6 py-2 text-xs">
+        <span className="font-semibold text-gray-600">Risk Levels:</span>
+        {Object.values(BANDS).map((b) => (
+          <span key={b.label} className="inline-flex items-center gap-1.5">
+            <span aria-hidden="true" className={`h-2.5 w-2.5 rounded-sm ${b.fill}`} />
+            <span className={`font-semibold ${b.ink}`}>{b.label}</span>
+            {standardBands && <span className="text-gray-600">{b.range}</span>}
+          </span>
+        ))}
       </div>
       {/* Below `md` the same rows render as cards. Eight columns is 1,671px of
           table, which on a phone means swiping sideways five times to read one
@@ -505,18 +694,21 @@ export default function PatientWorklist({ onSelectPatient, refreshKey = 0 }) {
                     aria-label="Select every patient on this page" className="accent-ns-navy" />
                 </th>
               )}
-              <SortHeader label="Current Risk" column="score" />
-              <SortHeader label="Since Discharge" column="delta" />
-              <SortHeader label="Trend" column="trend" />
-              <SortHeader label="Risk Band" column="band" />
-              <SortHeader label="Patient ID" column="id" />
-              <th className="px-6 py-4">{can(INSURER_ROLES) ? 'Hospital' : 'Care Team'}</th>
-              {!redacted && <SortHeader label="Diagnoses" column="diagnosis" />}
-              {/* Not "Primary": the column now shows one of the patient's top
-                  three drivers, not necessarily the highest-ranked one. */}
-              {!redacted && <SortHeader label="Key Risk Driver" column="driver" />}
-              <SortHeader label="Discharge Date" column="date" />
-              {!can(INSURER_ROLES) && <th className="px-6 py-4">Insurer</th>}
+              {shownColumns.map((c) => (
+                <th key={c.key} className={`${cellPadding} py-4`}
+                  aria-sort={c.sortable ? ariaSort(c.key) : undefined}>
+                  {c.key === 'score' ? (
+                    <div className="flex flex-col items-start gap-1">
+                      <SortButton label={c.label} column="score" sort={headerSort} onSort={handleSort} />
+                      <SortButton label="Since Discharge" column="delta" sort={headerSort}
+                        onSort={handleSort} small />
+                    </div>
+                  ) : c.sortable ? (
+                    <SortButton label={c.label} column={c.key} sort={headerSort} onSort={handleSort} />
+                  ) : c.label}
+                </th>
+              ))}
+              <th className={`${cellPadding} py-4`}>Action</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
@@ -534,49 +726,24 @@ export default function PatientWorklist({ onSelectPatient, refreshKey = 0 }) {
                         className="accent-ns-navy" />
                     </td>
                   )}
-                  <td className="px-6 py-3">
-                    <span className={`text-xl font-bold ${getScoreColor(row.risk_band)}`}>
-                      {parseFloat(row.risk_score).toFixed(1)}%
-                    </span>
-                    {/* The headline is the latest weekly re-score; the line
-                        under it is where the patient started, at discharge. */}
-                    {row.weeks_tracked > 1 && row.discharge_score != null ? (
-                      <div className="text-xs text-gray-500 mt-0.5" title={scoreHistory(row)}>
-                        Now · was {parseFloat(row.discharge_score).toFixed(1)}% at discharge
-                      </div>
-                    ) : (
-                      <div className="text-xs text-gray-500 mt-0.5">At discharge</div>
-                    )}
+                  {shownColumns.map((c) => (
+                    <td key={c.key} className={`${cellPadding} py-3`}>{renderCell(c.key, row)}</td>
+                  ))}
+                  <td className={`${cellPadding} py-3`}>
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); onSelectPatient(row.id); }}
+                      aria-label={`View patient ${row.id}`}
+                      className="rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-semibold text-ns-navy hover:bg-blue-100"
+                    >
+                      View →
+                    </button>
                   </td>
-                  <td className="px-6 py-3">
-                    <DeltaCell delta={row.trend_delta} />
-                  </td>
-                  <td className="px-6 py-3">
-                    <TrendStatusBadge status={row.monitoring_status} size="sm" short />
-                  </td>
-                  <td className="px-6 py-3">
-                    <RiskBadge riskBand={row.risk_band} size="sm" />
-                  </td>
-                  <td className="px-6 py-3 font-semibold text-gray-800">
-                    <CopyableId id={row.id} />
-                    {row.member_id && <div className="text-xs font-mono font-normal text-gray-500">{row.member_id}</div>}
-                  </td>
-                  <td className="px-6 py-3"><CareTeamCell row={row} /></td>
-                  {!redacted && (
-                    <td className="px-6 py-3 max-w-sm text-gray-700">
-                      <DiagnosisCell row={row} highlight={groupFilter} />
-                    </td>
-                  )}
-                  {!redacted && (
-                    <td className="px-6 py-3 max-w-xs truncate text-gray-600">{row.primary_driver_label}</td>
-                  )}
-                  <td className="px-6 py-3 text-gray-500">{row.discharge_date}</td>
-                  {!can(INSURER_ROLES) && <td className="px-6 py-3 text-gray-500">{row.insurer?.name || '—'}</td>}
                 </tr>
               ))
             ) : (
               <tr>
-                <td colSpan={(redacted ? 8 : 10) + (canAssign ? 1 : 0) - (can(INSURER_ROLES) ? 1 : 0)} className="px-6 py-12 text-center text-gray-500">
+                <td colSpan={shownColumns.length + 1 + (canAssign ? 1 : 0)} className="px-6 py-12 text-center text-gray-500">
                   No patients match the current filters.
                 </td>
               </tr>
@@ -586,7 +753,7 @@ export default function PatientWorklist({ onSelectPatient, refreshKey = 0 }) {
       </div>
 
       {totalPages > 0 && (
-        <div className="flex flex-col items-center justify-between gap-2 border-t border-gray-200 bg-gray-50 px-4 py-3 sm:flex-row sm:px-6">
+        <div className="flex flex-col items-center justify-between gap-2 rounded-b-xl border-t border-gray-200 bg-gray-50 px-4 py-3 sm:flex-row sm:px-6">
           <div className="text-sm font-medium text-gray-500">
             Showing {(currentPage - 1) * rowsPerPage + 1} to{' '}
             {Math.min(currentPage * rowsPerPage, total)} of {total.toLocaleString()} records
