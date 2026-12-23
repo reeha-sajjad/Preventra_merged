@@ -662,7 +662,7 @@ def test_the_counts_reach_the_outcomes_page(crowd):
     assert alerts["simulated"] == alerts["raised"] == report["activity"]["alerts"] > 0
     assert alerts["answered"] == report["activity"]["answered"] and alerts["dismissed"] == report["activity"]["dismissed"]
     assert alerts["median_hours_to_acknowledge"] is not None and alerts["median_hours_to_answer"] is not None
-    follow = outcomes._followups(view, since.replace(tzinfo=dt.timezone.utc))
+    follow = outcomes._followups(db, view, since.replace(tzinfo=dt.timezone.utc))
     assert follow["simulated"] == follow["requested"] == follow["done"] == report["activity"]["followups"] > 0
     by = {o["key"]: o["count"] for o in follow["outcomes"]}
     assert {k: by[k] for k in ("booked", "unreachable", "not_needed")} == report["activity"]["by_outcome"]

@@ -185,7 +185,8 @@ def test_cost_figures_come_back_with_ai_off(main, world):
     r = ops.post("/api/ai-insights", json={"patient_id": A1, "risk_score": 55, "risk_band": "High"})
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["ai"] is False and body["counterfactual_explanation"] == []
+    assert body["ai"] is False and body["roi_rationale"] == []
+    assert "counterfactual_explanation" not in body
     assert body["estimated_readmission_cost_usd"] > 0 and "net_roi_usd" in body
 
 

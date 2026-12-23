@@ -481,7 +481,7 @@ def test_alerts_followups_and_plans_say_how_many_are_simulated(main, world):
         {"patient_id": A1, "status": "done", "outcome": "booked", "requested_at": at, "done_at": at},
         {"patient_id": A2, "status": "done", "outcome": "booked", "requested_at": at, "done_at": at,
          "simulated": True}])
-    follow = outcomes._followups(view, dt.datetime(2026, 4, 1, tzinfo=dt.timezone.utc))
+    follow = outcomes._followups(db, view, dt.datetime(2026, 4, 1, tzinfo=dt.timezone.utc))
     assert (follow["requested"], follow["done"], follow["simulated"]) == (2, 2, 1)
     db["discharge_plans"].insert_many([
         {"patient_id": A1, "discharge_date": "2026-04-10", "checklist": {}},

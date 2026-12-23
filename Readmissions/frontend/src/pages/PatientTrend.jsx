@@ -20,7 +20,7 @@ export default function PatientTrend() {
   // Whether there is a case for intervening at all. Decided by the API from
   // the itemised cost model, not here - see api/roi_model.roi_case.
   // A role that does not see costs gets no verdict from the API (it is written
-  // in dollars), so it goes straight to the counterfactual.
+  // in dollars), and no ROI section at all.
   const roiCase = trend?.roi_case;
   const showRoi = roiCase ? roiCase.show_roi : true;
   const seesCosts = can(COST_ROLES);
@@ -63,9 +63,7 @@ export default function PatientTrend() {
 
       <WeeklyTrendPanel patientId={id} compact={false} onLoaded={handleTrendLoaded} />
 
-      {/* ROI on the CURRENT position, not the discharge one. On a weekly series
-          the drivers are the monitored signals - adherence, weight, refills -
-          so the counterfactual names things a care team can still act on.
+      {/* ROI on the CURRENT position, not the discharge one.
 
           A patient who is low-risk or recovering has NO ROI case: below the
           break-even risk the coordinator hours cost more than the readmission
@@ -99,7 +97,7 @@ export default function PatientTrend() {
         </div>
       )}
 
-      {latest && showRoi && (
+      {latest && showRoi && seesCosts && (
         <div className="space-y-2">
           {roiCase && (
             <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-4 flex items-start space-x-3">

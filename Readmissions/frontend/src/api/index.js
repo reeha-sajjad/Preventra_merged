@@ -471,8 +471,8 @@ const RealAPI = {
   getPatientTrend: (patientId) => apiFetch(`/api/patients/${patientId}/trend`),
 
   /**
-   * On-demand AI call: ROI estimate + counterfactual explanation for a
-   * patient's current risk verdict (score/band/drivers).
+   * On-demand call: the ROI estimate for a patient's risk verdict
+   * (score/band/drivers), with an AI-written explanation when AI is on.
    */
   getAiInsights: (payload) =>
     apiFetch('/api/ai-insights', {

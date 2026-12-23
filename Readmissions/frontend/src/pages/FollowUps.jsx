@@ -1,5 +1,5 @@
 import React, { Fragment, useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CalendarClock, ChevronDown, ChevronRight, PhoneCall, ArrowRightLeft, ListTodo, CheckCircle2,
   AlertTriangle, Bell } from 'lucide-react';
 import { getFollowUps, takeFollowUp, releaseFollowUp, markFollowUpReportsSeen, FOLLOWUPS_CHANGED } from '../api';
@@ -22,6 +22,7 @@ import { ago } from '../components/followups/format';
  * Kept deliberately plain: the boxes at the top are the views (click one), each
  * row has one main button, and everything else - notes, the activity trail -
  * opens under the row. Shows what booking needs and nothing of the clinical layer.
+ * Completed counts every closed request, all time (the list shows the newest 500).
  */
 /** Where a request stands, as its case manager reads it: an open request on
  *  their own patient is theirs already - nobody else sees it - so it reads
@@ -40,7 +41,16 @@ export default function FollowUps() {
   const isCaseManager = me?.role === 'case_manager';
   const isManager = can(MANAGER_ROLES);
   // active: everything to do · due: attempts due now (case managers) · overdue (admins) · done
-  const [view, setView] = useState('active');
+  const [searchParams] = useSearchParams();
+  // ?view= opens on one box (Outcomes' "Overdue now" links to ?view=overdue). Read once;
+  // 'overdue' is a box for admins only, 'due' for case managers only.
+  const [view, setView] = useState(() => {
+    const asked = searchParams.get('view');
+    if (asked === 'active' || asked === 'done') return asked;
+    if (asked === 'overdue' && !isCaseManager) return 'overdue';
+    if (asked === 'due' && isCaseManager) return 'due';
+    return 'active';
+  });
   const tab = view === 'done' ? 'done' : 'active';
   const [data, setData] = useState(null);
   const [counts, setCounts] = useState({});                   // kept across views, so the boxes stay filled
@@ -167,7 +177,7 @@ export default function FollowUps() {
                 'border-amber-300 bg-amber-50 text-amber-700', 'border-amber-100 bg-white text-amber-700 hover:bg-amber-50/50')}
         {box('active', ListTodo, 'To do', toDo, `${counts.open ?? 0} not started · ${counts.in_progress ?? 0} in progress`,
              'border-ns-navy/40 bg-ns-navy/5 text-ns-navy', 'border-gray-200 bg-white text-ns-navy hover:bg-gray-50')}
-        {box('done', CheckCircle2, 'Completed', counts.done, 'closed requests',
+        {box('done', CheckCircle2, 'Completed', counts.done, 'closed requests, all time',
              'border-green-300 bg-green-50 text-risk-low', 'border-green-100 bg-white text-risk-low hover:bg-green-50/50')}
       </div>
 

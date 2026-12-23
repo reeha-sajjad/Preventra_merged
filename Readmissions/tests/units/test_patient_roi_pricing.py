@@ -21,9 +21,9 @@ def _fake_insights(main, monkeypatch):
 
     def fake(**kwargs):
         calls.append(kwargs)
-        return {"roi_rationale": ["x"], "counterfactual_explanation": ["y"]}
+        return {"roi_rationale": ["x"]}
 
-    monkeypatch.setattr(main, "generate_roi_and_counterfactual", fake)
+    monkeypatch.setattr(main, "generate_roi_rationale", fake)
     return calls
 
 
@@ -127,8 +127,8 @@ def test_a_case_manager_still_gets_no_money(main, world, monkeypatch):
     calls = _fake_insights(main, monkeypatch)
     set_code(world, "F200")
     client = as_user(main, world, "cm@a.test")
-    assert insights(client).json() == {"counterfactual_explanation": ["y"], "costs_hidden": True}
-    assert calls[0]["roi"] is None
+    assert insights(client).json() == {"costs_hidden": True}
+    assert calls == []
     assert client.get(f"/api/patients/{A1}/trend").json()["roi_case"] is None
 
 
@@ -136,8 +136,8 @@ def _prompt_for(monkeypatch, roi):
     from api import ai_insights
     seen = {}
     monkeypatch.setattr(ai_insights.llm, "complete_json",
-                        lambda feature, **kw: seen.update(kw) or {"roi_rationale": [], "counterfactual_explanation": []})
-    ai_insights.generate_roi_and_counterfactual(patient_id="P", risk_score=12, risk_band="Low", drivers=[], roi=roi)
+                        lambda feature, **kw: seen.update(kw) or {"roi_rationale": []})
+    ai_insights.generate_roi_rationale(patient_id="P", risk_score=12, risk_band="Low", drivers=[], roi=roi)
     return seen
 
 
@@ -164,7 +164,7 @@ def test_the_prompt_says_the_why_line_is_at_the_national_cost_only_when_priced(m
 
 
 def test_the_system_text_follows_the_decision_not_the_sign_of_the_net(monkeypatch):
-    system = _prompt_for(monkeypatch, None)["system"]
+    system = _prompt_for(monkeypatch, roi_model.compute_roi(12))["system"]
     assert "then NEGATIVE" not in system and "is then negative" not in system.lower()
     assert "Follow the decision line, never the sign of the net benefit" in system
     assert "national average cost of a readmission" in system

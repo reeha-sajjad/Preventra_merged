@@ -129,12 +129,12 @@ def test_acting_on_alerts_and_follow_ups(main, world, clock):
     ])
     utc = dt.datetime.now(dt.timezone.utc)
     db["followups"].insert_many([
-        {"patient_id": A1, "status": "done", "outcome": "booked", "requested_at": utc - dt.timedelta(days=3),
-         "done_at": utc - dt.timedelta(days=1)},
-        {"patient_id": A2, "status": "done", "outcome": "unreachable", "requested_at": utc - dt.timedelta(days=2),
-         "done_at": utc - dt.timedelta(days=1)},
-        {"patient_id": A3, "status": "open", "requested_at": utc - dt.timedelta(days=9)},
-        {"patient_id": B2, "status": "open", "requested_at": utc - dt.timedelta(days=9)},
+        {"patient_id": A1, "hospital_id": "hosp-a", "status": "done", "outcome": "booked",
+         "requested_at": utc - dt.timedelta(days=3), "done_at": utc - dt.timedelta(days=1)},
+        {"patient_id": A2, "hospital_id": "hosp-a", "status": "done", "outcome": "unreachable",
+         "requested_at": utc - dt.timedelta(days=2), "done_at": utc - dt.timedelta(days=1)},
+        {"patient_id": A3, "hospital_id": "hosp-a", "status": "open", "requested_at": utc - dt.timedelta(days=9)},
+        {"patient_id": B2, "hospital_id": "hosp-b", "status": "open", "requested_at": utc - dt.timedelta(days=9)},
     ])
     page = as_user(main, world, "cm@a.test").get("/api/outcomes?days=30").json()
     alerts = page["alerts"]
@@ -145,6 +145,33 @@ def test_acting_on_alerts_and_follow_ups(main, world, clock):
     assert {o["key"]: o["count"] for o in f["outcomes"]} == {"booked": 1, "resolved": 0, "referred": 0,
                                                             "declined": 0, "unreachable": 1, "not_needed": 0}
     assert f["median_days_to_done"] == 1.5
+
+
+def test_overdue_now_counts_every_request_still_open_after_a_week_as_the_follow_ups_page_does(main, world, clock):
+    from bson import ObjectId
+
+    from api import auth, followups
+    db = world["db"]
+    nurse = auth.users(db).find_one({"email": "nurse@a.test"})
+    cm = auth.users(db).find_one({"email": "cm@a.test"})
+    dr_b = {"_id": "dr-b", "role": "doctor", "name": "Dr B", "email": "doc.b@b.test", "hospital_id": "hosp-b"}
+    old = followups.request(db, nurse, None, A1, "routine", "Please call")
+    followups.take(db, cm, None, old["id"])                                  # in progress
+    fresh = followups.request(db, nurse, None, A2, "routine", None)
+    other = followups.request(db, dr_b, None, B1, "routine", None)
+    utc = dt.datetime.now(dt.timezone.utc)
+    for fid, days in ((old["id"], 40), (fresh["id"], 3), (other["id"], 60)):
+        db[followups.COLLECTION].update_one({"_id": ObjectId(fid)},
+                                            {"$set": {"requested_at": utc - dt.timedelta(days=days)}})
+    # Only `old` and `other` are unfinished after a week; only `fresh` was asked inside the 30 days.
+    for email, headers, expected in (("admin@a.test", {}, 1), ("cm@a.test", {}, 1), ("ops@team.test", {}, 2),
+                                     ("ops@team.test", {"X-Hospital-Id": "hosp-a"}, 1)):
+        client = as_user(main, world, email)
+        f = client.get("/api/outcomes?days=30", headers=headers).json()["followups"]
+        assert f["overdue"] == expected, (email, headers)
+        assert f["requested"] == 1, (email, headers)
+        if email != "cm@a.test":                                             # the page's own Overdue box
+            assert client.get("/api/followups", headers=headers).json()["counts"]["overdue"] == expected
 
 
 def test_staying_in_touch_and_discharge_planning(main, world, clock):

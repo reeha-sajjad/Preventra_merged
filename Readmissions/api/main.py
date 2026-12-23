@@ -53,7 +53,7 @@ from api import outcomes
 from api import insurer as insurer_home_page
 from api.chatbot_service import answer_turn
 from api.chatbot_queries import _patient_id_filter
-from api.ai_insights import generate_roi_and_counterfactual, generate_week_narrative
+from api.ai_insights import generate_roi_rationale, generate_week_narrative
 from models import early_warning, mood_screen
 from models.patient_ids import hash_key
 from api.forecasting import ForecastContext, mimic_scoring_bands  # noqa: E402
@@ -1844,7 +1844,7 @@ def get_patient_trend(patient_id: str, request: Request):
 
 
 # ---------------------------------------------------------------------------
-# AI insights — ROI estimate + counterfactual explanation (api/ai_insights.py)
+# AI insights — ROI estimate and its written explanation (api/ai_insights.py)
 # ---------------------------------------------------------------------------
 
 class DriverInsightInput(BaseModel):
@@ -1899,8 +1899,8 @@ def _hide_costs(request: Request, body: dict) -> dict:
 @app.post("/api/ai-insights")
 def get_ai_insights(payload: AIInsightsRequest, request: Request):
     """
-    ROI for enrolling this patient in a care-coordination intervention, plus a
-    counterfactual risk explanation.
+    ROI for enrolling this patient in a care-coordination intervention, with an
+    AI-written explanation of the figures.
 
     The money is computed here, from the itemised model in api/roi_model.py, so
     the same patient always produces the same figures and every line item is
@@ -1909,41 +1909,29 @@ def get_ai_insights(payload: AIInsightsRequest, request: Request):
     """
     _require_detail(request, payload.patient_id)
     if not access.sees_costs(request.state.user):
-        # The counterfactual only. The model is given no figures at all, and is
-        # told never to state one that is not in its input, so nothing about
-        # money can reach a role that does not see costs.
-        try:
-            narrative = generate_roi_and_counterfactual(
-                patient_id=payload.patient_id, risk_score=payload.risk_score,
-                risk_band=payload.risk_band,
-                drivers=[d.model_dump() for d in payload.drivers], roi=None)
-        except llm.LLMUnavailable as exc:
-            raise HTTPException(status_code=503, detail=f"AI explanations are off: {exc}")
-        except Exception as exc:
-            print(f"[ai-insights] model call failed: {type(exc).__name__}")
-            raise HTTPException(
-                status_code=503,
-                detail="AI insights are temporarily unavailable. Please try again in a moment.")
-        return {"counterfactual_explanation": narrative.get("counterfactual_explanation", []),
-                "costs_hidden": True}
+        # The panel is the ROI, and this role does not see costs, so there is
+        # nothing to show and no model call. The frontend leaves the panel out
+        # (COST_ROLES); a 200, not a 403, keeps an older cached bundle that still
+        # asks showing an empty panel rather than an error.
+        return {"costs_hidden": True}
     # The figures are ours and never wait on a model: with AI off, or a model
     # that fails, they come back without the written explanation.
     roi = compute_roi(payload.risk_score, trend_status=payload.trend_status,
                       priced=_readmission_price(request, payload.patient_id))
     try:
-        narrative = generate_roi_and_counterfactual(
+        narrative = generate_roi_rationale(
             patient_id=payload.patient_id,
             risk_score=payload.risk_score,
             risk_band=payload.risk_band,
             drivers=[d.model_dump() for d in payload.drivers],
             roi=roi,
         )
-        return {**roi, **narrative}
+        return {**roi, "roi_rationale": narrative.get("roi_rationale", [])}
     except llm.LLMUnavailable:
-        return {**roi, "roi_rationale": [], "counterfactual_explanation": [], "ai": False}
+        return {**roi, "roi_rationale": [], "ai": False}
     except Exception as exc:
         print(f"[ai-insights] model call failed: {type(exc).__name__}")
-        return {**roi, "roi_rationale": [], "counterfactual_explanation": [],
+        return {**roi, "roi_rationale": [],
                 "ai_error": "The written explanation is unavailable right now. Try again in a moment."}
 
 

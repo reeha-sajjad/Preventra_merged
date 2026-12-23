@@ -2,12 +2,12 @@
 AI-written clinical decision support for a single patient's risk verdict, by
 whichever model serves the "insights" feature (api/llm.py):
 
-  1. Return-on-investment estimate for enrolling the patient in a post-discharge
-     care-coordination intervention (cost avoided vs. cost of the intervention).
-  2. Counterfactual explanation - which risk driver(s), if addressed, would most
-     plausibly lower the score, and roughly by how much.
+  - roi_rationale: the narrative around the computed return-on-investment
+    estimate for enrolling the patient in a post-discharge care-coordination
+    intervention (cost avoided vs. cost of the intervention). The prompt carries
+    the national expected cost avoided and net benefit the decision rests on.
 
-The model is asked to return both as a single structured JSON object (schema
+The model is asked to return it as a structured JSON object (schema
 enforced) so the API never has to parse free-form text. Only the risk score,
 band, driver list and dates already computed by the model are given to it -
 never the patient's identifier - and it is told not to invent clinical facts
@@ -28,8 +28,8 @@ _RETRIES = 2
 _INSIGHTS_SYSTEM_INSTRUCTION = (
     "You are a clinical operations analyst supporting a hospital readmission-risk dashboard. "
     "Given one patient's readmission risk score, risk band, top clinical risk drivers, and an "
-    "ALREADY-COMPUTED return-on-investment breakdown, write the narrative around those numbers "
-    "and a counterfactual explanation, as structured JSON.\n\n"
+    "ALREADY-COMPUTED return-on-investment breakdown, write the narrative around those numbers, "
+    "as structured JSON.\n\n"
     "The ROI figures are supplied to you. They were computed from an itemised cost model in the "
     "application, not by you. Do NOT recompute them, do not substitute your own cost estimates, "
     "and do not state any monetary figure that does not appear in the input. Your job for the ROI "
@@ -42,7 +42,14 @@ _INSIGHTS_SYSTEM_INSTRUCTION = (
     "so care advice does not depend on what a diagnosis costs. The dollar figures in the "
     "breakdown, including the net benefit, use the published cost for the body system of this "
     "patient's diagnosis, or the national average for all stays when there is none; never call "
-    "either of them this hospital's cost.\n\n"
+    "either of them this hospital's cost. Justify the decision with the patient's risk against the "
+    "national break-even. When the input gives the expected cost avoided and net benefit at the "
+    "national cost, those are the only dollar figures you may use to back the decision. The "
+    "figures marked at this diagnosis's cost describe the breakdown: whenever you cite one of "
+    "them, say it is at this diagnosis's cost, and never set one of them beside the national "
+    "break-even as the reason for the decision. The ratio of expected cost avoided to "
+    "intervention cost is the saving per dollar spent before the cost is taken off. Never call "
+    "it a net return or a net ROI.\n\n"
     "Not every patient has a case. When the decision says there is no case for intervening, "
     "your rationale must say plainly that enrolling this patient is not the right use of the "
     "program's resources and that the action the decision names, routine monitoring, stepping "
@@ -53,13 +60,10 @@ _INSIGHTS_SYSTEM_INSTRUCTION = (
     "net figure is what the intervention returns at this diagnosis's cost. Never present a "
     "negative net benefit as a saving, never argue against the stated decision, and never "
     "describe a falling risk as a reason to escalate.\n\n"
-    "Counterfactual explanation: identify which one or two of the LISTED drivers are most "
-    "modifiable by a care team, and describe qualitatively how the risk would likely shift if "
-    "those drivers were addressed. Only reason about drivers actually provided; never invent "
-    "clinical facts not present in the input. Refer to the patient as 'the patient' or 'they'; "
-    "the input does not state a gender, so never assume one.\n\n"
-    "Return roi_rationale and counterfactual_explanation each as an array of 2 to 3 short bullet "
-    "points. Each bullet point is one complete plain sentence written for a care coordinator. Do "
+    "Only reason about the drivers and figures actually provided; never invent clinical facts "
+    "not present in the input. Refer to the patient as 'the patient' or 'they'; the input does "
+    "not state a gender, so never assume one.\n\n"
+    "Return roi_rationale as an array of 2 to 3 short bullet points. Each bullet point is one complete plain sentence written for a care coordinator. Do "
     "not use markdown, do not prefix bullets with any symbol, and do not use dashes or hyphens as "
     "sentence punctuation; write plain sentences using only commas and periods."
 )
@@ -71,12 +75,8 @@ _INSIGHTS_SCHEMA = {
             "type": "array", "items": {"type": "string"},
             "description": "2-3 short plain-text bullet points explaining the supplied ROI figures.",
         },
-        "counterfactual_explanation": {
-            "type": "array", "items": {"type": "string"},
-            "description": "2-3 short plain-text bullet points: what change would lower this patient's risk.",
-        },
     },
-    "required": ["roi_rationale", "counterfactual_explanation"],
+    "required": ["roi_rationale"],
 }
 
 
@@ -102,68 +102,72 @@ def _driver_lines(drivers: list) -> str:
     return "\n".join(lines) or "- No structured drivers available."
 
 
-def generate_roi_and_counterfactual(
+def generate_roi_rationale(
     patient_id: str, risk_score: float, risk_band: str, drivers: list,
-    roi: dict | None = None,
+    roi: dict,
 ) -> dict:
     """
     Write the narrative around an already-computed ROI breakdown.
 
     `roi` comes from api.roi_model.compute_roi. Every monetary figure is fixed
     before this call: The model receives the itemisation and is instructed to
-    explain it, not to price anything. It returns only roi_rationale and
-    counterfactual_explanation, and the caller merges those into the ROI dict.
+    explain it, not to price anything. It returns {"roi_rationale": [...]} only,
+    and the caller merges that into the ROI dict.
 
     Raises on any failure — the caller (main.py) turns that into a user-facing
     error response.
     """
     driver_lines = _driver_lines(drivers)
 
-    if roi:
-        cost_lines = "\n".join(
-            f"  - {i['item']} ({i['basis']}): ${i['amount']:,.0f}"
-            for i in roi["readmission_cost_items"]
+    cost_lines = "\n".join(
+        f"  - {i['item']} ({i['basis']}): ${i['amount']:,.0f}"
+        for i in roi["readmission_cost_items"]
+    )
+    spend_lines = "\n".join(
+        f"  - {i['item']} ({i['basis']}): ${i['amount']:,.0f}"
+        for i in roi["intervention_cost_items"]
+    )
+    src = roi.get("readmission_cost_source") or {}
+    by_dx = bool(src) and not src.get("national")
+    at_dx = " at this diagnosis's cost" if by_dx else ""
+    source_line = (f"Where the episode cost comes from: {src['what']} ({src['source']}).\n"
+                   if src.get("what") else "")
+    roi_block = (
+        "\nCOMPUTED ROI BREAKDOWN — use these figures verbatim, do not recompute:\n"
+        f"Cost of one readmission episode, ${roi['estimated_readmission_cost_usd']:,.0f}, made up of:\n"
+        f"{cost_lines}\n"
+        f"{source_line}"
+        f"Cost of delivering the intervention to one patient, ${roi['estimated_intervention_cost_usd']:,.0f}, made up of:\n"
+        f"{spend_lines}\n"
+        f"Exposure at this patient's risk{at_dx}: ${roi['gross_exposure_usd']:,.0f}\n"
+        f"Assumed intervention effectiveness: {roi['intervention_effectiveness']:.0%}\n"
+        f"Expected cost avoided{at_dx}: ${roi['expected_cost_avoided_usd']:,.0f}\n"
+        f"Net benefit after intervention cost{at_dx}: ${roi['net_roi_usd']:,.0f}\n"
+        f"Expected cost avoided divided by intervention cost{at_dx}: {roi['roi_ratio']}x. "
+        "This is the saving per dollar spent before the intervention cost is taken off; "
+        "it is not the net benefit.\n"
+    )
+    case = roi.get("case") or {}
+    if case:
+        roi_block += (
+            f"Break-even risk used for the recommendation (national): "
+            f"{roi.get('break_even_risk_pct')}%\n"
         )
-        spend_lines = "\n".join(
-            f"  - {i['item']} ({i['basis']}): ${i['amount']:,.0f}"
-            for i in roi["intervention_cost_items"]
+        dbe = roi.get("diagnosis_break_even_risk_pct")
+        if dbe is not None and dbe != roi.get("break_even_risk_pct"):
+            roi_block += (f"Break-even risk at this diagnosis's cost (for information only): "
+                          f"{dbe}%\n")
+        roi_block += (
+            f"DECISION for this patient: {case.get('label')}\n"
+            f"Why: {case.get('reason')}\n"
         )
-        src = roi.get("readmission_cost_source") or {}
-        source_line = (f"Where the episode cost comes from: {src['what']} ({src['source']}).\n"
-                       if src.get("what") else "")
-        roi_block = (
-            "\nCOMPUTED ROI BREAKDOWN — use these figures verbatim, do not recompute:\n"
-            f"Cost of one readmission episode, ${roi['estimated_readmission_cost_usd']:,.0f}, made up of:\n"
-            f"{cost_lines}\n"
-            f"{source_line}"
-            f"Cost of delivering the intervention to one patient, ${roi['estimated_intervention_cost_usd']:,.0f}, made up of:\n"
-            f"{spend_lines}\n"
-            f"Exposure at this patient's risk: ${roi['gross_exposure_usd']:,.0f}\n"
-            f"Assumed intervention effectiveness: {roi['intervention_effectiveness']:.0%}\n"
-            f"Expected cost avoided: ${roi['expected_cost_avoided_usd']:,.0f}\n"
-            f"Net benefit after intervention cost: ${roi['net_roi_usd']:,.0f}\n"
-            f"Return ratio: {roi['roi_ratio']}x\n"
-        )
-        case = roi.get("case") or {}
-        if case:
+        if src and not src.get("national"):
             roi_block += (
-                f"Break-even risk used for the recommendation (national): "
-                f"{roi.get('break_even_risk_pct')}%\n"
-            )
-            dbe = roi.get("diagnosis_break_even_risk_pct")
-            if dbe is not None and dbe != roi.get("break_even_risk_pct"):
-                roi_block += (f"Break-even risk at this diagnosis's cost (for information only): "
-                              f"{dbe}%\n")
-            roi_block += (
-                f"DECISION for this patient: {case.get('label')}\n"
-                f"Why: {case.get('reason')}\n"
-            )
-            if src and not src.get("national"):
-                roi_block += (
-                    f"The Why line is worked out at the national average cost of "
-                    f"${src['national_cost_usd']:,.0f} per readmission, not this diagnosis's cost.\n")
-    else:
-        roi_block = ""
+                f"The Why line is worked out at the national average cost of "
+                f"${src['national_cost_usd']:,.0f} per readmission, not this diagnosis's cost.\n"
+                f"At that national cost, the expected cost avoided is ${roi['national_expected_cost_avoided_usd']:,.0f} "
+                f"and the net benefit is ${roi['national_net_roi_usd']:,.0f}. These are the figures the decision "
+                f"rests on; if you cite dollars to justify the decision, use only these two.\n")
 
     prompt = (
         f"Readmission risk score: {risk_score}%\n"
@@ -173,8 +177,9 @@ def generate_roi_and_counterfactual(
         "Return the JSON now."
     )
 
-    return llm.complete_json("insights", system=_INSIGHTS_SYSTEM_INSTRUCTION, prompt=prompt,
-                             schema=_INSIGHTS_SCHEMA, retries=_RETRIES)
+    result = llm.complete_json("insights", system=_INSIGHTS_SYSTEM_INSTRUCTION, prompt=prompt,
+                               schema=_INSIGHTS_SCHEMA, retries=_RETRIES)
+    return {"roi_rationale": list(result.get("roi_rationale") or [])}
 
 
 # The score series is a patient's ADMISSION history, not a weekly monitoring

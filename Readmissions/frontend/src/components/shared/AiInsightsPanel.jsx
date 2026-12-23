@@ -3,7 +3,7 @@ import { getAiInsights } from '../../api';
 import { can, COST_ROLES } from '../../roles';
 import { aiOn, useAiStatus } from '../../hooks/useAiStatus';
 import BulletList from './BulletList';
-import { Sparkles, Loader2, AlertCircle, DollarSign, Lightbulb, ChevronRight,
+import { Sparkles, Loader2, AlertCircle, DollarSign, ChevronRight,
          ShieldCheck, TrendingUp, AlertTriangle } from 'lucide-react';
 import { CostSourceNote } from '../DemoBanner';
 
@@ -12,6 +12,9 @@ function formatUsd(value) {
   if (Number.isNaN(n)) return '—';
   return n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 }
+
+// Panel title with AI on.
+const AI_TITLE = 'AI Insights — Return on investment';
 
 
 /** One itemised cost block: every line that makes up a total, then the total. */
@@ -49,11 +52,11 @@ export default function AiInsightsPanel({ patientId, riskScore, riskBand, driver
   const [insights, setInsights] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  // Roles that do not see costs get the counterfactual only; the server sends
-  // nothing else (api/main.py get_ai_insights), this just labels the panel.
+  // Only the roles that get this panel see costs; it is the ROI, and the server
+  // sends nothing else to the others (api/main.py get_ai_insights).
   const seesCosts = can(COST_ROLES);
-  // With AI off the panel is the cost figures alone, for the roles that see
-  // them, and nothing at all for the roles that do not.
+  // With AI off the panel is the cost figures alone, without the written
+  // explanation.
   const ai = aiOn(useAiStatus(), 'insights');
 
   const handleGenerate = async () => {
@@ -83,7 +86,7 @@ export default function AiInsightsPanel({ patientId, riskScore, riskBand, driver
     }
   };
 
-  if (!ai && !seesCosts) return null;
+  if (!seesCosts) return null;
   // The dollars follow the patient's diagnosis (readmission_cost_source); the
   // verdict and its break-even are national, so the two can disagree between
   // the two break-evens - the notes below say so.
@@ -98,8 +101,7 @@ export default function AiInsightsPanel({ patientId, riskScore, riskBand, driver
       <div className={`flex items-center justify-between ${compact ? 'mb-3' : 'mb-4 border-b pb-4'}`}>
         <h3 className={`font-semibold text-ns-navy flex items-center space-x-2 ${compact ? 'text-sm' : 'text-base'}`}>
           <Sparkles className="text-gray-400" size={compact ? 16 : 20} />
-          <span>{!ai ? 'Return on investment'
-            : seesCosts ? <>AI Insights — ROI &amp; Counterfactual</> : 'AI Insights — What would lower the risk'}</span>
+          <span>{ai ? AI_TITLE : 'Return on investment'}</span>
         </h3>
         {!insights && (
           <button
@@ -115,13 +117,7 @@ export default function AiInsightsPanel({ patientId, riskScore, riskBand, driver
       </div>
 
       {!insights && !loading && !error && (
-        <p className="text-sm text-gray-500">
-          {!ai
-            ? 'Estimate the return on investment of a care-coordination intervention for this patient.'
-            : seesCosts
-              ? 'Estimate the return on investment of a care-coordination intervention for this patient, and get a counterfactual explaining what would most lower their risk.'
-              : 'Get a counterfactual explaining which of this patient’s risk factors, if addressed, would most lower their risk.'}
-        </p>
+        <p className="text-sm text-gray-500">Estimate the return on investment of a care-coordination intervention for this patient.</p>
       )}
 
       {error && (
@@ -189,6 +185,9 @@ export default function AiInsightsPanel({ patientId, riskScore, riskBand, driver
               <div className="bg-gray-50 border border-gray-100 rounded-lg p-3">
                 <div className="text-xs text-gray-500">Expected Savings</div>
                 <div className="text-lg font-bold text-risk-low tabular-nums">{formatUsd(insights.expected_cost_avoided_usd)}</div>
+                {insights.roi_ratio != null && (
+                  <div className="text-xs text-gray-500 mt-0.5 leading-snug">{insights.roi_ratio}× the intervention cost</div>
+                )}
               </div>
               <div className="bg-gray-50 border border-gray-100 rounded-lg p-3">
                 <div className="text-xs text-gray-500">Net ROI</div>
@@ -197,9 +196,6 @@ export default function AiInsightsPanel({ patientId, riskScore, riskBand, driver
                 <div className={`text-lg font-bold tabular-nums ${
                   Number(insights.net_roi_usd) < 0 ? 'text-risk-high' : 'text-ns-navy'}`}>
                   {formatUsd(insights.net_roi_usd)}
-                  {insights.roi_ratio != null && (
-                    <span className="text-xs font-medium text-gray-500 ml-1">({insights.roi_ratio}x)</span>
-                  )}
                 </div>
               </div>
             </div>
@@ -292,19 +288,6 @@ export default function AiInsightsPanel({ patientId, riskScore, riskBand, driver
 
             <BulletList items={insights.roi_rationale} className="text-sm text-gray-600 mt-3" />
             {insights.ai_error && <p className="mt-3 text-xs text-gray-500">{insights.ai_error}</p>}
-          </div>
-          )}
-
-          {/* Counterfactual — always the final block, when the model wrote one */}
-          {insights.counterfactual_explanation?.length > 0 && (
-          <div className={insights.costs_hidden ? '' : 'border-t border-gray-100 pt-4'}>
-            <div className="flex items-center space-x-1.5 text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
-              <Lightbulb size={14} />
-              <span>Counterfactual Explanation</span>
-            </div>
-            <div className="bg-blue-50/60 border border-blue-100 rounded-lg p-3 text-sm text-gray-700">
-              <BulletList items={insights.counterfactual_explanation} />
-            </div>
           </div>
           )}
         </div>

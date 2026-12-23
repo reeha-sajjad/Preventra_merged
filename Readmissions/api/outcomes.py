@@ -11,7 +11,9 @@ ACTING ON IT - from records the app already keeps, over a chosen period
                       during the patient's 30 days (plus a week), not a sweep
                       over historical data
     follow-ups        asked for, done, how they ended - booked, unreachable,
-                      not needed - and days to done (api/followups.py)
+                      not needed - and days to done (api/followups.py); and how
+                      many are overdue now, whatever their request date - the
+                      Follow-ups page's Overdue box (followups.overdue_now)
     staying in touch  patients inside the 30-day window now, how many have gone
                       quiet after warning signs (monitoring_rules.contact_gap,
                       by the calendar), and the weekly check-ins patients and
@@ -83,10 +85,12 @@ WHAT IT SAVES - the readmissions avoided, and what they are worth, by diagnosis:
 
 Scoped like everything else: counts over the caller's patients only (the
 ScopedDB view), and only for the roles that run a hospital's care
-(access.ACTIONS view_outcomes). Dollar figures (What it saves) go only to the
-roles that see costs (access.ACTIONS view_costs); a case manager gets the
-readmissions avoided as counts, and the dollar keys are removed on the server
-(`_without_money`), not hidden by the page.
+(access.ACTIONS view_outcomes). Follow-ups overdue now is counted as the
+Follow-ups page counts it: the requests of the caller's hospital (every
+hospital for the superadmin with none picked). Dollar figures (What it saves)
+go only to the roles that see costs (access.ACTIONS view_costs); a case manager
+gets the readmissions avoided as counts, and the dollar keys are removed on the
+server (`_without_money`), not hidden by the page.
 """
 from __future__ import annotations
 
@@ -280,13 +284,12 @@ def _alerts(view, since: datetime) -> dict:
     }
 
 
-def _followups(view, since: datetime) -> dict:
-    from api.followups import OUTCOMES, OVERDUE_DAYS
+def _followups(db, view, since: datetime) -> dict:
+    from api.followups import OUTCOMES, overdue_now
     docs = list(view["followups"].find({"requested_at": {"$gte": since}},
                                        {"_id": 0, "status": 1, "outcome": 1, "requested_at": 1, "done_at": 1,
                                         "simulated": 1}))
     done = [d for d in docs if d.get("status") == "done"]
-    now = _now().replace(tzinfo=None)
     return {
         "requested": len(docs), "done": len(done),
         "simulated": sum(1 for d in docs if d.get("simulated")),
@@ -294,8 +297,9 @@ def _followups(view, since: datetime) -> dict:
                      for k, label in OUTCOMES.items()],
         "median_days_to_done": _median([(_hours(d["requested_at"], d["done_at"]) or 0) / 24 for d in done
                                         if d.get("done_at")]),
-        "overdue": sum(1 for d in docs if d.get("status") != "done" and _stamp(d["requested_at"])
-                       and now - _stamp(d["requested_at"]) > timedelta(days=OVERDUE_DAYS)),
+        # Now, not over the period: every request still unfinished after a week, whenever
+        # asked - the Follow-ups page's Overdue box (same rule, same requests).
+        "overdue": overdue_now(db, view.user),
     }
 
 
@@ -1083,7 +1087,7 @@ def page(db, view, user: dict, days: int = 30, today=None) -> dict:
         "days": days, "periods": list(PERIODS), "as_of": today.isoformat(),
         # Alert times are the server's local clock (doctor_service._now).
         "alerts": _alerts(view, datetime.now() - timedelta(days=days)),
-        "followups": _followups(view, since),
+        "followups": _followups(db, view, since),
         "contact": _contact(db, view, since, today),
         "discharge_planning": discharge_plan.summary(db, discharged),
         "mental_health": _mental_health(view, since, rows),

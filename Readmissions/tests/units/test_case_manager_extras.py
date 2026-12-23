@@ -9,7 +9,7 @@
 
 Same two hospitals and accounts as test_isolation.py; see docs/case_manager.md.
 """
-from api import followups
+from api import ai_insights, followups
 from api.hospital import CARE_TEAM_HISTORY
 from tests.units.test_isolation import A1, A3, as_user, main, world  # noqa: F401
 
@@ -109,7 +109,7 @@ def _fake_insights(main, monkeypatch):
         calls.append(kwargs)
         return {"roi_rationale": ["about money"], "counterfactual_explanation": ["fix adherence"]}
 
-    monkeypatch.setattr(main, "generate_roi_and_counterfactual", fake)
+    monkeypatch.setattr(main, "generate_roi_rationale", fake)
     return calls
 
 
@@ -118,12 +118,17 @@ def _insights(main, world, email):
         "patient_id": A1, "risk_score": 55, "risk_band": "High", "drivers": []})
 
 
-def test_a_case_manager_gets_the_counterfactual_without_any_figures(main, world, monkeypatch):
+def test_a_case_manager_gets_no_panel_and_no_model_call(main, world, monkeypatch):
     calls = _fake_insights(main, monkeypatch)
+
+    def no_call(*a, **kw):
+        raise AssertionError("a role without costs must not reach the model")
+
+    monkeypatch.setattr(ai_insights.llm, "complete_json", no_call)
     r = _insights(main, world, "cm@a.test")
     assert r.status_code == 200, r.text
-    assert r.json() == {"counterfactual_explanation": ["fix adherence"], "costs_hidden": True}
-    assert calls[0]["roi"] is None                      # Gemini was given no money to quote
+    assert r.json() == {"costs_hidden": True}
+    assert calls == []
 
 
 def test_the_care_team_still_gets_the_roi(main, world, monkeypatch):
@@ -131,6 +136,8 @@ def test_the_care_team_still_gets_the_roi(main, world, monkeypatch):
     body = _insights(main, world, "doc.a@a.test").json()
     assert body["estimated_readmission_cost_usd"] > 0 and "net_roi_usd" in body
     assert calls[0]["roi"] is not None
+    assert body["roi_rationale"] == ["about money"]
+    assert "counterfactual_explanation" not in body
 
 
 def test_the_trend_carries_no_cost_verdict_for_a_case_manager(main, world):

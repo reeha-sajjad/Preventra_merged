@@ -386,7 +386,7 @@ export const getPatientTrend = async (id) => {
 };
 
 // ---------------------------------------------------------------------------
-// AI insights — ROI estimate + counterfactual explanation
+// AI insights — ROI estimate and its explanation
 // ---------------------------------------------------------------------------
 
 export const getAiInsights = async (payload) => {
@@ -398,8 +398,6 @@ export const getAiInsights = async (payload) => {
   const expectedCostAvoided = Math.round(probability * readmissionCost);
   const netRoi = expectedCostAvoided - interventionCost;
   const roiRatio = Math.round((expectedCostAvoided / interventionCost) * 100) / 100;
-  const topDriver = payload?.drivers?.[0]?.label || 'the leading clinical risk driver';
-  const targetBand = score >= 80 ? 'Medium' : 'Low';
 
   return {
     estimated_readmission_cost_usd: readmissionCost,
@@ -410,10 +408,6 @@ export const getAiInsights = async (payload) => {
     roi_rationale: [
       `At a ${score.toFixed(1)}% predicted readmission probability, this outreach is projected to avoid about $${expectedCostAvoided.toLocaleString()} in expected readmission costs.`,
       `The intervention itself costs roughly $${interventionCost.toLocaleString()}, for a net benefit of $${netRoi.toLocaleString()}.`,
-    ],
-    counterfactual_explanation: [
-      `${topDriver} is the most modifiable driver identified for this patient.`,
-      `Addressing it through targeted follow-up would plausibly shift risk down toward the ${targetBand} band, meaningfully reducing the 30 day readmission probability.`,
     ],
   };
 };

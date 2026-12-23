@@ -12,7 +12,8 @@ import Tile from '../components/shared/KpiTile';
 /**
  * Outcomes (api/outcomes.py): did the care team act on what Preventra told
  * them, and did fewer patients come back? Acting on it - alerts, follow-ups,
- * staying in touch, discharge plans - over a chosen period; readmissions
+ * staying in touch, discharge plans - over a chosen period (follow-ups
+ * overdue now is the Follow-ups page's Overdue box, whatever the period); readmissions
  * observed against what the discharge scores expected, and who came back - by
  * patient, condition and last readings, every group of fewer than 11 withheld
  * by the server. For hospital admins, case managers and the superadmin. Counts
@@ -144,8 +145,8 @@ function Body({ data, what }) {
             <Tile icon={CalendarClock} label="Requested" value={f.requested.toLocaleString()}
               sub={`${f.done.toLocaleString()} done${f.median_days_to_done === null ? '' : ` · median ${plural(f.median_days_to_done, 'day')}`}${showSources && f.simulated > 0 ? ` · ${f.simulated.toLocaleString()} simulated` : ''}`}
               to="/follow-ups" />
-            <Tile icon={AlertCircle} label="Open for over a week" value={f.overdue.toLocaleString()}
-              tone={f.overdue ? 'red' : 'green'} sub={f.overdue ? 'waiting on a case manager' : 'none waiting'} to="/follow-ups" />
+            <Tile icon={AlertCircle} label="Overdue now" value={f.overdue.toLocaleString()}
+              tone={f.overdue ? 'red' : 'green'} sub={f.overdue ? 'open more than 7 days' : 'none waiting'} to="/follow-ups?view=overdue" />
           </div>
           <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
             <h3 className="text-sm font-semibold text-gray-900">How they ended</h3>

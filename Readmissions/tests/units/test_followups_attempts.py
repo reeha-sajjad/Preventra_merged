@@ -97,6 +97,29 @@ def test_a_case_manager_sees_their_own_and_unowned_patients_not_a_colleagues(mai
         _assign(db, A1, None)
 
 
+def test_completed_counts_every_closed_request_not_just_the_first_500(main, world):
+    db = world["db"]
+    cm2 = _second_cm(db)
+    _assign(db, A3, cm2)                                  # a colleague's patient: not on cm@a.test's list
+    at = followups._now()
+    done = {"hospital_id": "hosp-a", "status": "done", "outcome": "resolved", "urgency": "routine",
+            "requested_by": {"name": "N", "role": "nurse"}, "requested_at": at, "done_at": at}
+    try:
+        db[followups.COLLECTION].insert_many([{**done, "patient_id": (A1, A2)[i % 2]} for i in range(501)]
+                                             + [{**done, "patient_id": A3}])
+        # The rows stop at the newest 500 of the hospital (a case manager's are filtered after that cut);
+        # the count does not.
+        for email, headers, total, rows in (("admin@a.test", {}, 502, 500), ("cm@a.test", {}, 501, 500),
+                                            ("ops@team.test", {}, 502, 500)):
+            client = as_user(main, world, email)
+            assert client.get("/api/followups", headers=headers).json()["counts"]["done"] == total, email
+            listed = client.get("/api/followups?status=done", headers=headers).json()
+            assert listed["counts"]["done"] == total and len(listed["items"]) <= rows, email
+        assert len(as_user(main, world, "admin@a.test").get("/api/followups?status=done").json()["items"]) == 500
+    finally:
+        _assign(db, A3, None)
+
+
 def test_hand_over_rings_the_colleagues_bell(main, world):
     db = world["db"]
     cm, cm2 = _user(db, "cm@a.test"), _second_cm(db)

@@ -667,6 +667,9 @@ def compute_roi(risk_score: float,
         net_benefit    = avoidable - intervention_cost
         roi_ratio      = avoidable / intervention_cost
 
+    roi_ratio is expected cost avoided ÷ intervention cost (before the cost is
+    taken off), not net ÷ cost.
+
     `risk_score` is a percentage, matching what the dashboard displays.
 
     Returns every intermediate figure plus the line items behind the two cost
@@ -679,6 +682,11 @@ def compute_roi(risk_score: float,
     moves with the diagnosis; `diagnosis_break_even_risk_pct` is the break-even at
     this cost, for information. The effectiveness and intervention_cost overrides
     are not reflected in the verdict either (no caller passes them).
+
+    `national_expected_cost_avoided_usd` and `national_net_roi_usd` are the
+    verdict's own figures (at the national cost, as roi_case works them out), so
+    the narration can back the decision with what it was made on. They are not
+    shown in the UI.
     """
     p = max(0.0, min(1.0, float(risk_score) / 100.0))
     eff = INTERVENTION_EFFECTIVENESS if effectiveness is None else float(effectiveness)
@@ -694,6 +702,7 @@ def compute_roi(risk_score: float,
     avoidable = gross_exposure * eff
     net_benefit = avoidable - ic
     ratio = (avoidable / ic) if ic else 0.0
+    national_avoidable = p * READMISSION_COST_TOTAL * INTERVENTION_EFFECTIVENESS
 
     assumptions = [
         f"Only {eff:.0%} of the expected readmission cost is treated as avoidable, "
@@ -732,6 +741,10 @@ def compute_roi(risk_score: float,
         "break_even_risk_pct": BREAK_EVEN_RISK_PCT,
         "diagnosis_break_even_risk_pct": break_even_risk_pct(rc, eff, ic),
         "case": roi_case(risk_score, trend_status),
+        # The verdict's own arithmetic, at the national cost (roi_case), so the
+        # narration can back the decision with the figures it was made on.
+        "national_expected_cost_avoided_usd": round(national_avoidable, 2),
+        "national_net_roi_usd": round(national_avoidable - INTERVENTION_COST_TOTAL, 2),
 
         "calculation_steps": [
             {

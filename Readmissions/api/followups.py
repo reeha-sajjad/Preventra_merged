@@ -63,9 +63,11 @@ Who does what (api/access.py has the role lists):
 Rules:
   * One request at a time per patient, enforced by a unique index on
     `active_patient`, which only an unfinished request carries.
-  * After OVERDUE_DAYS an open request is flagged. A finished one leaves the
-    list, and its outcome shows on the patient's page for SHOW_DONE_DAYS.
-    Nothing is deleted: every change is in the request's `history`.
+  * After OVERDUE_DAYS an unfinished request (open or in progress) is flagged
+    overdue (is_overdue) - on the Follow-ups page and, as "Overdue now", on the
+    Outcomes page (overdue_now). A finished one leaves the list, and its
+    outcome shows on the patient's page for SHOW_DONE_DAYS. Nothing is deleted:
+    every change is in the request's `history`.
   * A doctor or nurse may also give a REASON (FOLLOWUP_REASONS: a behavioural health
     referral), on the request form or by choosing it as an alert-reply action. It
     is for the care team (api/access.py `view_mood`): other roles get the request
@@ -189,6 +191,38 @@ def _aware(at: Optional[datetime]) -> Optional[datetime]:
     return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
 
 
+def is_overdue(doc: dict, now: Optional[datetime] = None) -> bool:
+    """Not finished (open or in progress) and asked for more than OVERDUE_DAYS
+    ago, whenever that was. The one rule for the Follow-ups page's Overdue box
+    (public) and the Outcomes page's "Overdue now" (overdue_now)."""
+    now = now or _now()
+    return doc["status"] != "done" and now - _aware(doc["requested_at"]) > timedelta(days=OVERDUE_DAYS)
+
+
+def _hospital_query(user: dict) -> Optional[dict]:
+    """The requests a handler's lists are drawn from: the hospital they work in,
+    or every hospital for the superadmin with none picked. None for anyone else
+    with no hospital."""
+    hospital = access.hospital_of(user)
+    if hospital:
+        return {"hospital_id": hospital}
+    return {} if user["role"] == "superadmin" else None
+
+
+def overdue_now(db, user: dict) -> int:
+    """How many of the hospital's requests are overdue now (is_overdue): the
+    same requests and the same rule as the Follow-ups page's Overdue box for an
+    admin. The whole hospital's, also for a case manager - not narrowed by
+    visible(). Used by the Outcomes page (api/outcomes.py)."""
+    query = _hospital_query(user)
+    if user["role"] not in HANDLE_ROLES or query is None:
+        return 0
+    now = _now()
+    return sum(1 for d in _col(db).find({**query, "status": {"$in": ["open", "in_progress"]}},
+                                        {"_id": 0, "status": 1, "requested_at": 1})
+               if is_overdue(d, now))
+
+
 def clean_appointment(raw: Optional[dict]) -> Optional[dict]:
     """{date, time, place, with} as typed, checked: a date from today to a year
     ahead (YYYY-MM-DD), an optional 24-hour time (HH:MM), and short free text
@@ -298,7 +332,7 @@ def public(doc: dict, risk: Optional[dict] = None) -> dict:
                               "reason_label": PATIENT_REASONS.get(p["reason"], p["reason"]),
                               "by": CARETAKER_NAME if p.get("by") == "caretaker" else PATIENT_NAME}
                              for p in doc.get("patient_requests", [])],
-        "overdue": doc["status"] != "done" and now - asked > timedelta(days=OVERDUE_DAYS),
+        "overdue": is_overdue(doc, now),
         "days_open": (now - asked).days,
         # Trying to reach the patient.
         "tries": [{"result": t["result"], "result_label": TRY_RESULTS.get(t["result"], t["result"]),
@@ -928,18 +962,25 @@ def move_work(db, user: dict, from_id: str, to_id: str, mode: str) -> dict:
             "from": source["name"], "to": to["name"]}
 
 
+def _done_count(db, user: dict, base: dict) -> int:
+    """Every finished request on the caller's list, all time - the Completed
+    box. Not capped: only the list of rows stops at 500."""
+    query = {**base, "status": "done"}
+    if user["role"] != "case_manager":
+        return _col(db).count_documents(query)
+    return len(visible(db, user, list(_col(db).find(query, {"patient_id": 1, "taken_by": 1}))))
+
+
 def listing(db, user: dict, status: str = "active") -> dict:
     """The requests on the caller's list (visible): the active ones - an attempt
     that is due first, then urgent, then the longest waiting - or the completed
-    ones, newest first."""
+    ones, newest first (the newest 500). counts.done is every finished request,
+    all time; counts.overdue is the active ones that are overdue (is_overdue)."""
     _require_handler(user)
-    query: dict = {}
-    hospital = access.hospital_of(user)
-    if hospital:
-        query["hospital_id"] = hospital
-    elif user["role"] != "superadmin":
+    base = _hospital_query(user)
+    if base is None:
         return {"items": [], "counts": {"open": 0, "in_progress": 0, "overdue": 0, "calls_due": 0, "done": 0}}
-    base = dict(query)
+    query = dict(base)
     if status == "done":
         query["status"] = "done"
         docs = list(_col(db).find(query).sort("done_at", DESCENDING).limit(500))
@@ -970,15 +1011,13 @@ def listing(db, user: dict, status: str = "active") -> dict:
         item["for_me"] = case_manager.get("id") == me
         items.append(item)
     if status == "done":
-        return {"items": items, "counts": {"done": len(items)}}
-    finished = visible(db, user, list(_col(db).find({**base, "status": "done"},
-                                                    {"patient_id": 1, "taken_by": 1}).limit(500)))
+        return {"items": items, "counts": {"done": _done_count(db, user, base)}}
     return {"items": items, "counts": {
         "open": sum(i["status"] == "open" for i in items),
         "in_progress": sum(i["status"] == "in_progress" for i in items),
         "overdue": sum(i["overdue"] for i in items),
         "calls_due": sum(i["call_due"] and i["mine"] for i in items),
-        "done": len(finished)}}
+        "done": _done_count(db, user, base)}}
 
 
 def waiting(db, user: dict) -> int:
