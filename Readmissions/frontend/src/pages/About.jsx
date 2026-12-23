@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Database, ShieldAlert, BookOpen, ExternalLink, ChevronDown, ChevronUp } from 'lucide-react';
 import { getModelMetrics } from '../api';
+import { can, MODEL_CARD_ROLES } from '../roles';
 
 export default function About() {
   const [openGlossaryIndex, setOpenGlossaryIndex] = useState(null);
@@ -9,8 +10,14 @@ export default function About() {
   // page. It previously described a decision tree trained on a diabetes dataset
   // - the project's earlier model - and stayed that way through the switch to
   // MIMIC, because nothing tied the text to the thing doing the scoring.
+  // The superadmin's only (MODEL_CARD_ROLES); the server refuses everyone else,
+  // so for them the card is neither requested nor drawn.
+  const showCard = can(MODEL_CARD_ROLES);
   const [card, setCard] = useState(null);
-  useEffect(() => { getModelMetrics().then(setCard).catch(() => setCard(null)); }, []);
+  useEffect(() => {
+    if (!showCard) return;
+    getModelMetrics().then(setCard).catch(() => setCard(null));
+  }, [showCard]);
 
   const toggleAccordion = (index) => {
     setOpenGlossaryIndex(openGlossaryIndex === index ? null : index);
@@ -51,58 +58,60 @@ export default function About() {
       </div>
 
       {/* Model Transparency Card */}
-      <section className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-        <div className="bg-ns-navy px-6 py-4 flex items-center space-x-3">
-          <Database className="text-white opacity-80" size={24} />
-          <h2 className="text-base font-semibold text-white">Model Card Transparency</h2>
-        </div>
-        <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-8">
-          <div className="space-y-4">
-            <div>
-              <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-1">Architecture</h3>
-              <p className="text-gray-900 font-medium text-lg">
-                {card?.architecture || 'Loading…'}
-              </p>
-              {card?.trained_at && (
-                <p className="text-xs text-gray-500 mt-1">Trained {card.trained_at}</p>
-              )}
-            </div>
-            <div>
-              <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-1">Target Label</h3>
-              <div className="flex items-center space-x-2">
-                <span className="px-3 py-1 bg-yellow-100 text-yellow-800 text-sm font-bold rounded">30-Day Readmission</span>
-              </div>
-            </div>
+      {showCard && (
+        <section className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+          <div className="bg-ns-navy px-6 py-4 flex items-center space-x-3">
+            <Database className="text-white opacity-80" size={24} />
+            <h2 className="text-base font-semibold text-white">Model Card Transparency</h2>
           </div>
-          <div className="space-y-4">
-            <div>
-              <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-1">Training Dataset</h3>
-              <p className="text-gray-900">
-                {card?.dataset || 'Loading…'}
-                {card?.cohort?.index_stays && (
-                  <> — <strong>{card.cohort.index_stays.toLocaleString()}</strong> index stays
-                  across <strong>{card.cohort.patients.toLocaleString()}</strong> patients.</>
-                )}
-              </p>
-              {card?.cohort?.exclusions && (
-                <p className="text-xs text-gray-500 mt-1.5 leading-relaxed">
-                  Excludes {card.cohort.exclusions}.
-                </p>
-              )}
-            </div>
-            {card?.auc_roc && (
+          <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-8">
+            <div className="space-y-4">
               <div>
-                <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-1">Measured Performance</h3>
-                <p className="text-gray-900">
-                  AUC-ROC <strong>{card.auc_roc.toFixed(4)}</strong>, recall{' '}
-                  <strong>{card.recall.toFixed(3)}</strong> at a{' '}
-                  {(card.prevalence * 100).toFixed(1)}% readmission base rate.
+                <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-1">Architecture</h3>
+                <p className="text-gray-900 font-medium text-lg">
+                  {card?.architecture || 'Loading…'}
                 </p>
+                {card?.trained_at && (
+                  <p className="text-xs text-gray-500 mt-1">Trained {card.trained_at}</p>
+                )}
               </div>
-            )}
+              <div>
+                <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-1">Target Label</h3>
+                <div className="flex items-center space-x-2">
+                  <span className="px-3 py-1 bg-yellow-100 text-yellow-800 text-sm font-bold rounded">30-Day Readmission</span>
+                </div>
+              </div>
+            </div>
+            <div className="space-y-4">
+              <div>
+                <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-1">Training Dataset</h3>
+                <p className="text-gray-900">
+                  {card?.dataset || 'Loading…'}
+                  {card?.cohort?.index_stays && (
+                    <> — <strong>{card.cohort.index_stays.toLocaleString()}</strong> index stays
+                    across <strong>{card.cohort.patients.toLocaleString()}</strong> patients.</>
+                  )}
+                </p>
+                {card?.cohort?.exclusions && (
+                  <p className="text-xs text-gray-500 mt-1.5 leading-relaxed">
+                    Excludes {card.cohort.exclusions}.
+                  </p>
+                )}
+              </div>
+              {card?.auc_roc && (
+                <div>
+                  <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-1">Measured Performance</h3>
+                  <p className="text-gray-900">
+                    AUC-ROC <strong>{card.auc_roc.toFixed(4)}</strong>, recall{' '}
+                    <strong>{card.recall.toFixed(3)}</strong> at a{' '}
+                    {(card.prevalence * 100).toFixed(1)}% readmission base rate.
+                  </p>
+                </div>
+              )}
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* Glossary Section */}
       <section>

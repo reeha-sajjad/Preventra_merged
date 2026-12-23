@@ -2155,13 +2155,15 @@ def get_model_metrics(request: Request):
     tell from the response that anything had gone wrong.
     A missing card now raises instead of inventing a flattering answer.
 
-    The measured performance - AUC, precision, recall, the operating threshold
-    and the base rate - is the superadmin's only (access.ACTIONS
-    view_model_metrics), decided here on the server. Everyone else gets the
-    descriptive card the About page shows, with the figures left out rather than
-    set to null: the response does not name them, and About's `card?.auc_roc`
-    guard hides its performance block.
+    The whole card - what the model is, what it was trained on, and how well it
+    performs - is the superadmin's only (access.ACTIONS view_model_metrics),
+    decided here on the server. Everyone else gets a 403, before the card is
+    read, so they cannot tell whether it exists either; the About page leaves
+    the section out for them (MODEL_CARD_ROLES in frontend/src/roles.js) and
+    never asks.
     """
+    if not access.sees_model_metrics(request.state.user):
+        raise HTTPException(status_code=403, detail="The model card is for the superadmin")
     try:
         with open(MODEL_CARD_PATH, "r") as f:
             card = json.load(f)
@@ -2174,13 +2176,11 @@ def get_model_metrics(request: Request):
         "architecture": card.get("architecture"),
         "dataset": MODEL_DATASET,
         "trained_at": card.get("trained_at"),
-        # The About page renders these, so a retrain updates the public model
-        # card without anyone editing JSX.
+        # The About page renders these, so a retrain updates the superadmin's
+        # model card without anyone editing JSX.
         "cohort": card.get("cohort", {}),
         "notes": card.get("notes", []),
     }
-    if not access.sees_model_metrics(request.state.user):
-        return described
 
     m = card["metrics"]
     return {

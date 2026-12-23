@@ -60,6 +60,10 @@ export const OUTCOME_ROLES = ['superadmin', 'hospital_admin', 'case_manager'];
 // patient trend panel, the Score a patient lookup).
 // A display courtesy, not access control: the API still sends every field.
 export const SOURCE_ROLES = ['superadmin'];
+// The About page's model card: what the model is, what it was trained on, and
+// how it performs (api/access.py ACTIONS view_model_metrics). The server
+// refuses everyone else, so the page does not ask.
+export const MODEL_CARD_ROLES = ['superadmin'];
 // Adding or removing a patient's own checklist items and check-in questions
 // (api/access.py ACTIONS customise_plan). Nurses and hospital admins tick but
 // do not author.

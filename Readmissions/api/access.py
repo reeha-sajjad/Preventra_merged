@@ -131,11 +131,14 @@ ACTIONS = {
     # (api/discharge_plan.py): the doctor and case manager who plan their care.
     # Nurses and hospital admins tick but do not author.
     "customise_plan": ("superadmin", "doctor", "case_manager"),
-    # The serving model's measured performance (GET /api/model/metrics): AUC,
-    # precision, recall, the operating threshold and the base rate. Our own
-    # team's evidence about the model, not something a hospital role reads;
-    # everyone else gets the descriptive model card only (About page). Readmissions
-    # only - GLP-1 has no such endpoint, so there is no twin in its access.py.
+    # The model card (GET /api/model/metrics, the About page's "Model Card
+    # Transparency" section): what the serving model is, what it was trained on,
+    # and its measured performance - AUC, precision, recall, the operating
+    # threshold and the base rate. Our own team's evidence about the model, not
+    # something a hospital role reads: every other role gets a 403, and the About
+    # page leaves the section out (MODEL_CARD_ROLES in frontend/src/roles.js).
+    # Readmissions only - GLP-1 has no such endpoint, so there is no twin in its
+    # access.py.
     "view_model_metrics": ("superadmin",),
 }
 

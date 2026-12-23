@@ -1,7 +1,7 @@
-"""Who sees the serving model's measured performance: the superadmin only
-(api/access.py ACTIONS["view_model_metrics"]). Everyone else gets the
-descriptive card the About page shows, with every figure left out on the
-server - a hidden tile is a courtesy, the response is the control.
+"""Who sees the model card - what the serving model is, what it was trained on,
+and its measured performance: the superadmin only (api/access.py
+ACTIONS["view_model_metrics"]). Everyone else is refused with a 403 on the
+server - hiding the About page section is a courtesy, the response is the control.
 """
 import json
 
@@ -48,6 +48,11 @@ def test_the_superadmin_gets_the_performance_figures(main, world, card):
     assert body["recall"] == 0.6
     assert body["threshold"] == 0.22
     assert body["prevalence"] == 0.2
+    assert body["architecture"] == "Test architecture"
+    assert body["dataset"] == main.MODEL_DATASET
+    assert body["trained_at"] == "2026-01-01"
+    assert body["cohort"]["patients"] == 5
+    assert body["notes"] == ["a note"]
 
 
 def test_a_superadmin_acting_as_one_hospital_still_gets_them(main, world, card):
@@ -58,17 +63,16 @@ def test_a_superadmin_acting_as_one_hospital_still_gets_them(main, world, card):
 
 @pytest.mark.parametrize(
     "email", sorted(e for e, (role, *_) in ACCOUNTS.items() if role != "superadmin"))
-def test_every_other_role_gets_the_card_without_a_figure(main, world, card, email):
+def test_every_other_role_is_refused_the_card(main, world, card, email):
     response = metrics(main, world, email)
-    assert response.status_code == 200
-    body = response.json()
-    assert set(body) == DESCRIPTIVE
-    assert body["architecture"] == "Test architecture"
-    assert body["cohort"]["patients"] == 5
-    assert "0." not in response.text
+    assert response.status_code == 403
+    assert set(response.json()) == {"detail"}
+    for leaked in ("Test architecture", "A test dataset", main.MODEL_DATASET,
+                   "2026-01-01", "a note", "0."):
+        assert leaked not in response.text, leaked
 
 
-@pytest.mark.parametrize("email", ["ops@team.test", "doc.a@a.test"])
+@pytest.mark.parametrize("email", ["ops@team.test"])
 def test_the_source_database_is_never_named(main, world, monkeypatch, tmp_path, email):
     """The card names the research database it was trained on; the product does not."""
     path = tmp_path / "card.json"
@@ -80,10 +84,11 @@ def test_the_source_database_is_never_named(main, world, monkeypatch, tmp_path, 
     assert "MIMIC" not in response.text
 
 
-def test_a_missing_card_is_a_503_for_everyone(main, world, monkeypatch, tmp_path):
+def test_a_missing_card_is_a_503_for_the_superadmin_and_a_403_for_others(main, world, monkeypatch, tmp_path):
+    """The refusal comes first, so nobody else learns whether the card exists."""
     monkeypatch.setattr(main, "MODEL_CARD_PATH", str(tmp_path / "missing.json"))
-    for email in ("ops@team.test", "doc.a@a.test"):
-        assert metrics(main, world, email).status_code == 503, email
+    assert metrics(main, world, "ops@team.test").status_code == 503
+    assert metrics(main, world, "doc.a@a.test").status_code == 403
 
 
 def test_the_rule_is_superadmin_only():

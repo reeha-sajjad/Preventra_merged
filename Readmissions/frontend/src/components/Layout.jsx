@@ -20,7 +20,9 @@ export default function Layout() {
       <div className="flex min-w-0 flex-1 flex-col">
         <TopNav onMenuClick={() => setNavOpen(true)} />
         <DemoBanner />
-        <main className="w-full flex-1 overflow-y-auto">
+        {/* relative: the one scroller is also the containing block, so an absolutely
+            positioned element in a page (sr-only text) cannot escape it and scroll the window. */}
+        <main className="relative w-full flex-1 overflow-y-auto">
           <Outlet />
         </main>
       </div>
