@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { LayoutDashboard, HeartPulse, BarChart, UserPlus, Info, Stethoscope, UsersRound, ClipboardList, X,
-         FlaskConical, Settings, CalendarClock, Pill, List, Target, ChevronLeft, ChevronRight } from 'lucide-react';
+         FlaskConical, Settings, CalendarClock, Pill, List, Target, ChevronLeft, ChevronRight, Building2 } from 'lucide-react';
 import { getFollowUpsWaiting, FOLLOWUPS_CHANGED } from '../api';
 import { readClaims } from '../api/auth';
 import { can, INSURER_ROLES, OVERVIEW_ROLES, STAFF_ROLES, CONSOLE_ROLES, STUDIO_ROLES, MY_PATIENTS_ROLES, FOLLOWUP_HANDLE_ROLES,
-         PHARMACY_ROLES, OUTCOME_ROLES, SCORE_ROLES, ROLE_LABELS } from '../roles';
+         PHARMACY_ROLES, OUTCOME_ROLES, SCORE_ROLES, ABOUT_ROLES, ORG_VIEW_ROLES, ROLE_LABELS } from '../roles';
 import AppSwitcher from './AppSwitcher';
 
 // Below `md` the sidebar is an off-canvas drawer; at `md` and above it is the
@@ -75,7 +75,7 @@ export default function Sidebar({ open = false, onClose = () => {} }) {
     { name: 'Analytics', path: '/analytics', icon: <BarChart size={20} /> },
     ...(can(STUDIO_ROLES) ? [{ name: 'Model Studio', path: '/model-studio', icon: <FlaskConical size={20} /> }] : []),
     ...(can(CONSOLE_ROLES) ? [{ name: 'Clinician Console', path: '/doctor', icon: <Stethoscope size={20} /> }] : []),
-    { name: 'About Preventra', path: '/about', icon: <Info size={20} /> },
+    ...(can(ABOUT_ROLES) ? [{ name: 'About Preventra', path: '/about', icon: <Info size={20} /> }] : []),
     // Everyone's own account and password; admins also manage users there.
     { name: 'Settings', path: '/settings', icon: <Settings size={20} /> },
   ];
@@ -107,7 +107,7 @@ export default function Sidebar({ open = false, onClose = () => {} }) {
             {!isCollapsed && (
               <div className="min-w-0">
                 <div className="p-brand-name">Preventra</div>
-                <div className="p-brand-app">Readmission Risk</div>
+                <div className="p-brand-app">Readmission Prevention</div>
               </div>
             )}
           </div>
@@ -119,6 +119,18 @@ export default function Sidebar({ open = false, onClose = () => {} }) {
             <X size={20} />
           </button>
         </div>
+
+        {/* Role - assigned by an administrator, so shown here, never chosen
+            (as in GLP-1's AppShell). Display only: read from the token. */}
+        {!isCollapsed && (
+          <div className="mx-3 mt-4 mb-2 rounded-lg bg-white/[0.06] px-3 py-2">
+            <div className="p-nav-section">Role</div>
+            <div className="mt-0.5 flex items-center gap-1.5 text-[12px] font-medium text-white/80">
+              {can(ORG_VIEW_ROLES) ? <Building2 size={12} aria-hidden="true" /> : <Stethoscope size={12} aria-hidden="true" />}
+              {ROLE_LABELS[role] || 'Care team'}
+            </div>
+          </div>
+        )}
 
         <nav className="flex-1 space-y-0.5 overflow-y-auto px-2 py-3">
           {navItems.map((item) => (
@@ -146,18 +158,9 @@ export default function Sidebar({ open = false, onClose = () => {} }) {
           ))}
         </nav>
 
-        {/* Renders nothing unless the portal handed over a token, so a direct
-            visit still just sees the Care team footer. */}
+        {/* Renders nothing unless the portal handed over a token; the Role card at the top still names the role. */}
         {/* Switch app, account and sign out: the shared footer, same as GLP-1's. */}
         <AppSwitcher onNavigate={onClose} collapsed={isCollapsed} />
-
-        {/* Opened directly (no portal token): the footer above draws nothing, so name the role here. */}
-        {!isCollapsed && !readClaims() && (
-          <div className="border-t border-white/10 px-4 py-3">
-            <div className="p-nav-section">Role</div>
-            <div className="mt-0.5 text-sm font-medium text-white/85">{ROLE_LABELS[role] || 'Care team'}</div>
-          </div>
-        )}
 
         {/* Collapse toggle, desktop only (as in GLP-1). */}
         <div className="hidden border-t border-white/10 p-2 md:block">

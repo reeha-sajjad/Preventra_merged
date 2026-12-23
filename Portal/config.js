@@ -31,7 +31,7 @@ window.__PORTAL_CONFIG__ = {
     },
     {
       key: 'readmissions',
-      name: 'Readmission Risk',
+      name: 'Readmission Prevention',
       blurb: 'Discharge risk scoring, weekly monitoring and the clinician console.',
       url: 'http://localhost:5174',
       handoff: 'fragment',

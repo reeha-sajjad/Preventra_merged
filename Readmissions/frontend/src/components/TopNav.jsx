@@ -1,10 +1,10 @@
 import React from 'react';
 import { useLocation } from 'react-router-dom';
-import { Menu } from 'lucide-react';
+import { Menu, Building2, Stethoscope } from 'lucide-react';
 import AlertsBell from './AlertsBell';
 import HospitalPicker from './HospitalPicker';
 import { readClaims } from '../api/auth';
-import { can, INSURER_ROLES, MY_PATIENTS_ROLES, PHARMACY_ROLES } from '../roles';
+import { can, INSURER_ROLES, MY_PATIENTS_ROLES, PHARMACY_ROLES, ORG_VIEW_ROLES, ROLE_LABELS } from '../roles';
 
 export default function TopNav({ onMenuClick = () => {} }) {
   const location = useLocation();
@@ -30,6 +30,9 @@ export default function TopNav({ onMenuClick = () => {} }) {
 
   const title = getPageTitle(location.pathname);
   const now = new Date();
+  const role = readClaims()?.role;
+  const roleLabel = ROLE_LABELS[role] || 'Care team';
+  const orgView = can(ORG_VIEW_ROLES);
 
   return (
     <header className="p-topnav flex shrink-0 items-center justify-between gap-3 px-4 sm:px-6">
@@ -47,6 +50,14 @@ export default function TopNav({ onMenuClick = () => {} }) {
       <div className="flex shrink-0 items-center gap-2 sm:gap-4">
         <HospitalPicker />
         <AlertsBell />
+        {/* Role pill, as in GLP-1's AppShell: icon only on a phone. Display only.
+            The superadmin's hospital picker needs the room, so theirs waits for
+            a wide window (xl); the sidebar's Role card names it at every size. */}
+        <div className={`${role === 'superadmin' ? 'hidden xl:flex' : 'flex'} items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium ${
+          orgView ? 'bg-blue-50 text-blue-700' : 'bg-green-50 text-green-700'}`}>
+          {orgView ? <Building2 size={12} aria-hidden="true" /> : <Stethoscope size={12} aria-hidden="true" />}
+          <span className="sr-only sm:not-sr-only">{roleLabel}</span>
+        </div>
         {/* The full timestamp wraps to three lines on a phone and pushed the
             header to 133px tall. Narrow screens get the time only; the date is
             the same day in every realistic use of this screen. */}

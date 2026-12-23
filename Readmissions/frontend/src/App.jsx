@@ -23,7 +23,7 @@ import PharmacyHome from './pages/PharmacyHome';
 import Outcomes from './pages/Outcomes';
 import { readClaims } from './api/auth';
 import { can, INSURER_ROLES, OVERVIEW_ROLES, STAFF_ROLES, CONSOLE_ROLES, STUDIO_ROLES, MY_PATIENTS_ROLES,
-         FOLLOWUP_HANDLE_ROLES, PHARMACY_ROLES, OUTCOME_ROLES, SCORE_ROLES } from './roles';
+         FOLLOWUP_HANDLE_ROLES, PHARMACY_ROLES, OUTCOME_ROLES, SCORE_ROLES, ABOUT_ROLES } from './roles';
 import LoadingScreen from './components/LoadingScreen';
 import { useAppLoader } from './hooks/useAppLoader';
 
@@ -109,7 +109,7 @@ function AppRoutes() {
           {/* Calculating a score is open to the roles that score patients; the
               page shows the add buttons only where the server would allow it. */}
           {can(SCORE_ROLES) && <Route path="/manual-entry" element={<ManualEntry />} />}
-          <Route path="/about" element={<About />} />
+          {can(ABOUT_ROLES) && <Route path="/about" element={<About />} />}
           <Route path="/settings" element={<Settings />} />
           <Route path="/test-components" element={<TestComponents />} />
           <Route path="*" element={<Navigate to="/" replace />} />

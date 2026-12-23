@@ -64,6 +64,10 @@ export const SOURCE_ROLES = ['superadmin'];
 // how it performs (api/access.py ACTIONS view_model_metrics). The server
 // refuses everyone else, so the page does not ask.
 export const MODEL_CARD_ROLES = ['superadmin'];
+// The About Preventra page itself (menu item and route). Superadmin only
+// since 2026-12-23. A display choice, not access control: the page is static
+// text apart from the model card, which MODEL_CARD_ROLES and the server gate.
+export const ABOUT_ROLES = ['superadmin'];
 // Adding or removing a patient's own checklist items and check-in questions
 // (api/access.py ACTIONS customise_plan). Nurses and hospital admins tick but
 // do not author.
@@ -74,6 +78,10 @@ export const MY_PATIENTS_ROLES = ['doctor', 'nurse'];
 // A pharmacy's staff: their patient list is their own page (pages/PharmacyHome.jsx);
 // the backend shows them the overview only (api/access.py OVERVIEW_ONLY_ROLES).
 export const PHARMACY_ROLES = ['pharmacy'];
+// Shown with a building (blue) rather than a stethoscope (green) in the role
+// card and top-bar pill - the same split as GLP-1's AppShell
+// (RoleContext COST_VIEW_ROLES + hospital_admin). Display only.
+export const ORG_VIEW_ROLES = ['superadmin', 'hospital_admin', 'insurer'];
 
 export const ROLE_LABELS = {
   superadmin: 'Superadmin', hospital_admin: 'Hospital admin', doctor: 'Doctor', nurse: 'Hospital nurse',

@@ -61,7 +61,7 @@ window.__PORTAL_CONFIG__ = ${JSON.stringify({
     },
     {
       key: 'readmissions',
-      name: 'Readmission Risk',
+      name: 'Readmission Prevention',
       blurb: 'Discharge risk scoring, weekly monitoring and the clinician console.',
       url: READMISSIONS_URL,
       handoff: 'fragment',

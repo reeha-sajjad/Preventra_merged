@@ -141,7 +141,7 @@ window.__PORTAL_CONFIG__ = {
   AUTH_BASE_URL: 'http://localhost:8001',
   APPS: [
     { key: 'glp1',         name: 'GLP-1 Analytics',  blurb: '…', url: 'http://localhost:5173', handoff: 'fragment' },
-    { key: 'readmissions', name: 'Readmission Risk', blurb: '…', url: 'http://localhost:5174', handoff: 'fragment' },
+    { key: 'readmissions', name: 'Readmission Prevention', blurb: '…', url: 'http://localhost:5174', handoff: 'fragment' },
   ],
 };
 ```
