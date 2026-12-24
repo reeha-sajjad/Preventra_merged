@@ -1,6 +1,7 @@
 """Which driving factors open by themselves: the ones whose advice is to act today."""
 import os
 import re
+from datetime import date, timedelta
 
 import mongomock
 import pytest
@@ -118,3 +119,63 @@ def test_the_trend_adds_one_field_and_changes_no_other(service):
     week = service._weekly_trend_response("P1", [doc])["weeks"][0]
     assert set(week["drivers"][0]) == {"category", "label", "value", "explanation", "source", "urgent"}
     assert week["drivers"][0]["urgent"] is True and week["red_flags"] == []
+
+
+DISCHARGE = date(2020, 6, 9)
+
+
+def _series(flagged, silent=False):
+    """A discharge, a week with a red flag and a discharging wound, then a clean week or one with
+    a red flag beside a fever short of a red flag. `silent` adds a week nobody reported."""
+    common = {"patient_id": "P1", "risk_score": 40, "risk_band": "High", "observed": True,
+              "clinical_group": "surgical_injury"}
+    week1 = {"monitoring": {"spo2": 88, "wound_status": "discharge"}, "red_flags": ["spo2"],
+             "driver_1": "Oxygen saturation: 88% (x)", "driver_2": "Wound: discharge (x)"}
+    week2 = ({"monitoring": {"spo2": 85, "temperature_c": 38.4}, "red_flags": ["spo2"],
+              "driver_1": "Oxygen saturation: 85% (x)", "driver_2": "Temperature: 38.4 C (x)"}
+             if flagged else {"monitoring": {"wound_status": "clean"}, "red_flags": [], "driver_1": "Wound: clean (x)"})
+    weeks = [{"scored_by": "model", "driver_1": "Prior admissions on record: 3 (x)"}, week1, week2]
+    if silent:
+        weeks.append({**week2, "observed": False, "red_flags": []})
+    return [{**common, "week_number": n, "days_after_discharge": 7 * n,
+             "week_date": (DISCHARGE + timedelta(days=7 * n)).isoformat(), **w} for n, w in enumerate(weeks)]
+
+
+def _trend_on(service, monkeypatch, day, flagged, silent=False):
+    monkeypatch.setattr(service.hospital_clock, "today", lambda: DISCHARGE + timedelta(days=day))
+    return service._weekly_trend_response("P1", _series(flagged, silent))
+
+
+def _urgent(body):
+    return [d["urgent"] for w in body["weeks"] for d in w["drivers"]]
+
+
+def _open_rows(body):
+    return {(w["week_number"], d["label"]) for w in body["weeks"] for d in w["drivers"] if d["urgent"]}
+
+
+@pytest.mark.parametrize("silent", [False, True])
+@pytest.mark.parametrize("flagged", [False, True])
+@pytest.mark.parametrize("day", [20, 30, 31, 39, 40])
+def test_after_30_days_only_an_open_red_flag_keeps_its_row_open(service, monkeypatch, day, flagged, silent):
+    body = _trend_on(service, monkeypatch, day, flagged, silent)
+    assert body["monitoring_ended"] is (day > (39 if flagged else 30))
+    if day <= 30:
+        expected = {(1, "Oxygen saturation"), (1, "Wound")}
+        if flagged:
+            expected |= {(2, "Oxygen saturation"), (2, "Temperature")}
+    else:
+        expected = {(2, "Oxygen saturation")} if flagged and day <= 39 else set()
+    assert _open_rows(body) == expected
+    assert all(type(u) is bool for u in _urgent(body))
+
+
+@pytest.mark.parametrize("flagged", [False, True])
+def test_closing_the_rows_changes_nothing_else_about_them(service, monkeypatch, flagged):
+    def shown(body):
+        return [([(d["label"], d["value"], d["explanation"]) for d in w["drivers"]], w["red_flags"])
+                for w in body["weeks"]]
+
+    live, ended = (_trend_on(service, monkeypatch, day, flagged) for day in (20, 40))
+    assert any(_urgent(live)) and not any(_urgent(ended))
+    assert shown(ended) == shown(live)

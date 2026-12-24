@@ -7,7 +7,7 @@ import pytest
 
 from api import doctor_service as ds, forecasting, ingest
 from ingestion import scheduler, worker
-from tests.units.test_isolation import as_user, main, world  # noqa: F401
+from tests.units.test_isolation import LATEST, as_user, main, patient_row, world  # noqa: F401
 
 CURRENT, LAST_DAY, JUST_OUT, ENDED = "PT-CURRENT", "PT-DAY39", "PT-DAY40", "PT-ENDED"
 DAYS_SINCE_DISCHARGE = {CURRENT: 10, LAST_DAY: 39, JUST_OUT: 40, ENDED: 200}
@@ -100,3 +100,51 @@ def test_the_nightly_job_covers_the_same_patients(db):
 def test_a_sweep_without_a_patient_list_is_refused(db):
     with pytest.raises(TypeError):
         ds.scan_cohort(db, lambda pid: None)
+
+
+def with_a_second_condition(db):
+    """CURRENT is on the heart-failure plan and also had surgery; its wound is discharging."""
+    db["patient_worklist"].insert_one({**patient_row(CURRENT, LATEST, 42),
+                                       "clinical_groups": ["heart_failure", "surgical_injury"]})
+    db["weekly_monitoring"].update_one({"patient_id": CURRENT, "week_number": 1},
+                                       {"$set": {"monitoring": {"wound_status": "discharge"}}})
+
+
+def sweep_twice(db):
+    """CURRENT's alerts and the notifications two sweeps raised for them."""
+    forecasting.raise_alerts(db)
+    second = forecasting.raise_alerts(db)
+    assert second["alerts_created"] == 0
+    return (list(db[ds.CLINICAL_ALERTS].find({"patient_id": CURRENT})),
+            list(db[ds.NOTIFICATIONS].find({"patient_id": CURRENT})))
+
+
+def earlier_alert(db, severity):
+    db[ds.CLINICAL_ALERTS].insert_one({
+        "alert_id": "AL-OLD", "patient_id": CURRENT, "week_number": 1, "severity": severity,
+        "status": "acknowledged", "created_at": "2026-01-01 00:00:00", "forecast": {"severity": severity}})
+
+
+def test_a_second_conditions_finding_raises_one_alert_routed_by_the_plan(db):
+    with_a_second_condition(db)
+    (alert,), notes = sweep_twice(db)
+    assert (alert["severity"], alert["forecast"]["clinical_group"]) == ("critical", "heart_failure")
+    assert "surg_wound" in [t["code"] for t in alert["forecast"]["triggers"]]
+    assert len(notes) == 1
+
+
+def test_a_second_conditions_finding_reopens_an_acknowledged_high_alert_once(db):
+    with_a_second_condition(db)
+    earlier_alert(db, "high")
+    (alert,), notes = sweep_twice(db)
+    assert (alert["alert_id"], alert["severity"], alert["status"]) == ("AL-OLD", "critical", "pending")
+    assert len(notes) == 1
+
+
+def test_an_acknowledged_critical_alert_gains_the_finding_and_stays_acknowledged(db):
+    with_a_second_condition(db)
+    earlier_alert(db, "critical")
+    (alert,), notes = sweep_twice(db)
+    assert (alert["alert_id"], alert["status"]) == ("AL-OLD", "acknowledged")
+    assert "surg_wound" in [t["code"] for t in alert["forecast"]["triggers"]]
+    assert notes == []

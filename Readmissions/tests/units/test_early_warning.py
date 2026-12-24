@@ -18,12 +18,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from ingestion.schema import Readings
 from models.early_warning import (
+    _NAMES_READING,
     ACCELERATION_NOISE_BAND,
     DEFAULT_BANDS,
     VELOCITY_NOISE_BAND,
     band_for,
     forecast,
 )
+from models.monitoring_rules import RED_FLAGS, red_flags
 
 
 def wk(number, score, **observations):
@@ -496,3 +498,47 @@ def test_a_red_flag_on_the_weekly_card_is_a_same_day_alert():
     # already critical for the same reading: not listed twice
     weeks[1]["monitoring"] = {"spo2": 86}
     assert "red_flag" not in [t["code"] for t in ew.forecast(weeks, "mental_health")["triggers"]]
+
+
+@pytest.mark.parametrize("wound", ["opening", "discharge"])
+@pytest.mark.parametrize("other, label", [
+    ({"sbp": 185}, "systolic blood pressure below 90 or 180 and over"), ({"new_confusion": "yes"}, "new confusion"),
+    ({"spo2": 89}, "oxygen saturation below 90%"), ({"heart_rate": 135}, "heart rate 130 or over"),
+    ({"temperature_c": 39.2}, "temperature 39 C or over")])
+def test_a_wound_alert_names_the_other_red_flag_too(wound, other, label):
+    result = forecast(steady(30.0, 30.1, 30.2, wound_status=wound, **other), group="surgical_injury")
+    flag = next(t for t in result["triggers"] if t["code"] == "red_flag")
+    assert "surg_wound" in codes(result) and result["severity"] == "critical"
+    assert flag["title"] == f"Red flag on this week's readings: {label}"        # and not the wound again
+
+
+@pytest.mark.parametrize("group", ["general", "surgical_injury", "sepsis_infection", "respiratory",
+                                   "neuro_stroke", "renal", "oncology", "heart_failure"])
+def test_every_red_flag_is_named_once_among_the_critical_findings(group):
+    obs = {"spo2": 85, "sbp": 185, "heart_rate": 135, "temperature_c": 39.5, "new_confusion": "yes",
+           "wound_status": "opening", "weight_change_kg": 2.5}
+    critical = [t for t in forecast(steady(30.0, 30.1, 30.2, **obs), group=group)["triggers"]
+                if t["severity"] == "critical"]
+    named = [_NAMES_READING.get(t["code"]) for t in critical]
+    title = next((t["title"] for t in critical if t["code"] == "red_flag"), "")
+    for key in red_flags(obs):
+        assert (key in named) != (RED_FLAGS[key][1] in title), key
+
+
+def test_a_second_condition_is_checked_too():
+    obs = {"wound_status": "discharge"}
+    assert forecast(steady(30.0, 30.1, 30.2, **obs), group="heart_failure")["triggers"] == []
+    both = forecast(steady(30.0, 30.1, 30.2, **obs), group="heart_failure",
+                    groups=["heart_failure", "surgical_injury"])
+    assert codes(both) == {"surg_wound"} and both["severity"] == "critical"
+    assert both["clinical_group"] == "heart_failure"                    # still routed by the plan
+
+
+@pytest.mark.parametrize("groups, obs, code, severity", [
+    (["diabetes", "neuro_stroke", "mental_health"], {"adherence_pct": 40}, "dm_adherence", "high"),
+    (["renal", "cardiac_other", "neuro_stroke"], {"sbp": 185}, "stroke_hypertension", "critical"),
+    (["oncology", "surgical_injury"], {"temperature_c": 38.4}, "onc_neutropenic_fever", "critical"),
+    (["sepsis_infection", "oncology"], {"temperature_c": 38.4}, "sepsis_fever_return", "critical")])
+def test_the_same_finding_in_two_conditions_is_reported_once_at_its_worst(groups, obs, code, severity):
+    result = forecast(steady(30.0, 30.1, 30.2, **obs), group=groups[0], groups=groups)
+    assert codes(result) == {code} and result["severity"] == severity
