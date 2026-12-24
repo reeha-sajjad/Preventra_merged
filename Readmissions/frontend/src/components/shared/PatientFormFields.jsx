@@ -218,18 +218,33 @@ export function FormSection({ title, subtitle, aside, children, columns = 3, col
   );
 }
 
+// Which fields a page requires (Score a patient does; Update Patient does not). By label:
+// { required: Set, missing: Set, show: bool }. `show` turns on the red outlines once someone
+// has tried to go on with a required field empty.
+export const RequiredContext = React.createContext(null);
+export function useRequired(label) {
+  const ctx = React.useContext(RequiredContext);
+  const req = !!ctx?.required?.has(label);
+  return { req, bad: req && !!ctx.show && !!ctx.missing?.has(label), active: !!ctx };
+}
+
 export function FieldLabel({ label, hint }) {
+  const { req, bad } = useRequired(label);
   return (
-    <label className="block text-sm font-medium text-gray-700 mb-1.5">
+    <label className={`block text-sm font-medium mb-1.5 ${bad ? 'text-red-700' : 'text-gray-700'}`}>
       {label}
+      {req && <span aria-hidden="true" className="ml-0.5 text-red-600">*</span>}
       {hint && <span className="ml-1 text-gray-500 text-xs font-normal">({hint})</span>}
+      {bad && <span className="ml-1.5 text-xs font-normal text-red-700">Required</span>}
     </label>
   );
 }
 
-const CONTROL_CLASS =
-  'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-800 bg-white ' +
+const CONTROL_BASE =
+  'w-full border rounded-lg px-3 py-2 text-sm text-gray-800 bg-white ' +
   'focus:outline-none focus:ring-2 focus:ring-ns-navy/30 focus:border-ns-navy transition-colors';
+const CONTROL_CLASS = `${CONTROL_BASE} border-gray-300`;
+const controlClass = (bad) => `${CONTROL_BASE} ${bad ? 'border-red-500 bg-red-50' : 'border-gray-300'}`;
 
 /**
  * Select with an explicit unknown option. Choosing it sends null, not '',
@@ -237,15 +252,17 @@ const CONTROL_CLASS =
  * category the model would have to coerce.
  */
 export function SelectField({ label, hint, value, onChange, options, unknownLabel = 'Unknown' }) {
+  const { req, bad } = useRequired(label);
   return (
     <div>
       <FieldLabel label={label} hint={hint} />
       <select
         value={value ?? ''}
         onChange={(e) => onChange(e.target.value === '' ? null : e.target.value)}
-        className={CONTROL_CLASS}
+        aria-required={req || undefined} aria-invalid={bad || undefined}
+        className={controlClass(bad)}
       >
-        <option value="">— {unknownLabel} —</option>
+        <option value="">{req ? 'Choose…' : `— ${unknownLabel} —`}</option>
         {(options || []).map((opt) =>
           typeof opt === 'object' ? (
             <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -260,6 +277,7 @@ export function SelectField({ label, hint, value, onChange, options, unknownLabe
 
 /** Number input where clearing the box means unknown, never zero. */
 export function NumberField({ label, hint, value, onChange, min, max, step = 1 }) {
+  const { req, bad } = useRequired(label);
   return (
     <div>
       <FieldLabel label={label} hint={hint} />
@@ -268,10 +286,11 @@ export function NumberField({ label, hint, value, onChange, min, max, step = 1 }
         min={min}
         max={max}
         step={step}
-        placeholder="Unknown"
+        placeholder={req ? '' : 'Unknown'}
         value={value ?? ''}
         onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}
-        className={CONTROL_CLASS}
+        aria-label={label} aria-required={req || undefined} aria-invalid={bad || undefined}
+        className={controlClass(bad)}
       />
     </div>
   );
@@ -305,15 +324,16 @@ export function LabField({ field, value, onChange }) {
  * which for this model is a distinct and meaningful input.
  */
 export function TriStateField({ label, hint, value, onChange }) {
+  const { req, bad } = useRequired(label);
   const opts = [
     { v: 1, text: 'Yes' },
     { v: 0, text: 'No' },
-    { v: null, text: 'Unknown' },
+    ...(req ? [] : [{ v: null, text: 'Unknown' }]),
   ];
   return (
     <div>
       <FieldLabel label={label} hint={hint} />
-      <div className="flex rounded-lg border border-gray-300 overflow-hidden">
+      <div className={`flex rounded-lg border overflow-hidden ${bad ? 'border-red-500' : 'border-gray-300'}`}>
         {opts.map((o, i) => {
           const active = value === o.v || (o.v === null && (value === null || value === undefined));
           return (
@@ -355,14 +375,16 @@ export function CheckboxField({ label, weight, checked, onChange }) {
 }
 
 export function DateField({ label, value, onChange }) {
+  const { req, bad } = useRequired(label);
   return (
     <div>
       <FieldLabel label={label} />
       <input
         type="date"
         value={value ?? ''}
-        onChange={(e) => onChange(e.target.value)}
-        className={CONTROL_CLASS}
+        onChange={(e) => onChange(e.target.value === '' ? null : e.target.value)}
+        aria-label={label} aria-required={req || undefined} aria-invalid={bad || undefined}
+        className={controlClass(bad)}
       />
     </div>
   );
@@ -370,16 +392,18 @@ export function DateField({ label, value, onChange }) {
 
 /** Free-text input; clearing it means unknown. */
 export function TextField({ label, hint, value, onChange, placeholder, maxLength = 200 }) {
+  const { req, bad } = useRequired(label);
   return (
     <div>
       <FieldLabel label={label} hint={hint} />
       <input
         type="text"
         maxLength={maxLength}
-        placeholder={placeholder || 'Unknown'}
+        placeholder={placeholder || (req ? '' : 'Unknown')}
         value={value ?? ''}
         onChange={(e) => onChange(e.target.value === '' ? null : e.target.value)}
-        className={CONTROL_CLASS}
+        aria-label={label} aria-required={req || undefined} aria-invalid={bad || undefined}
+        className={controlClass(bad)}
       />
     </div>
   );
@@ -519,6 +543,7 @@ export function getScoreColor(band) {
 // or 'tests'. Left out, the whole form shows, as on Update patient.
 export function MimicPatientForm({ form, set, categoricals, showDischargeDate = true, step }) {
   const show = (part) => !step || step === part;
+  const requiredOn = !!React.useContext(RequiredContext);
   const cats = categoricals || FALLBACK_CATEGORICALS;
   const cci = charlsonScore(form);
   const destination = dischargeDestinationOf(form);
@@ -597,7 +622,7 @@ export function MimicPatientForm({ form, set, categoricals, showDischargeDate = 
         ))}
       </FormSection>
 
-      <FormSection title="Medicines" subtitle="Optional" collapsible defaultOpen={false}>
+      <FormSection title="Medicines" subtitle={requiredOn ? undefined : 'Optional'} collapsible={!requiredOn} defaultOpen={false}>
         {MEDICATION_COUNT_FIELDS.map((f) => (
           <NumberField
             key={f.key}

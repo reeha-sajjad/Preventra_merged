@@ -141,7 +141,8 @@ function Bar({ label, count, total, tone = 'bg-[#1b4f8a]' }) {
 }
 
 export default function Outcomes() {
-  const [days, setDays] = useState(30);
+  // One fixed period: the last 30 days (the period buttons were taken out).
+  const days = 30;
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   // The three "What it saves" controls: what was typed into "Discharges a year" (null: the default), the
@@ -171,15 +172,6 @@ export default function Outcomes() {
     <div className="flex min-h-full flex-col text-[#0e1b2a]">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-[#dfe7e9] bg-white px-4 sm:px-8">
         <TabBar tabs={tabs} active={current} onChange={setTab} />
-        <div role="group" aria-label="Period" className="my-2 inline-flex rounded-lg bg-[#edf2f4] p-[3px]">
-          {(data?.periods || [7, 30, 90]).map((d) => (
-            <button key={d} type="button" aria-pressed={days === d}
-              onClick={() => { if (d !== days) { setData(null); setError(null); setDays(d); } }}
-              className={`rounded-md border-0 px-3 py-1.5 text-[13px] ${days === d ? 'bg-white font-semibold text-[#0e1b2a] shadow-[0_1px_3px_rgba(14,27,42,.08)]' : 'bg-transparent text-[#5a6b78] hover:text-[#0e1b2a]'}`}>
-              {d} days
-            </button>
-          ))}
-        </div>
       </div>
 
       <div className="flex flex-col gap-4 px-4 py-6 sm:px-8">
@@ -290,7 +282,7 @@ function TrendChart({ trend }) {
         <span className="ml-auto text-[13px] font-medium text-[#21836d]">{open ? 'Hide' : 'Show'}</span>
       </button>
       <p className="m-0 mt-1 pl-[22px] text-[13px]" style={{ color: MUTED }}>
-        Running readmission rate for patients whose 30 days after discharge ended in this period.
+        Running readmission rate for patients whose 30 days after discharge ended in the latest month.
       </p>
       {open && (
         <div className="mt-4">
@@ -417,7 +409,7 @@ function Summary({ data, onOpen, what }) {
                 ? <span className="whitespace-nowrap rounded-full px-2.5 py-[3px] text-[12px] font-semibold" style={{ background: x.tag.bg, color: x.tag.ink }}>{x.tag.text}</span>
                 : <ArrowRight size={16} style={{ color: MUTED }} aria-hidden="true" />}
             </button>
-          )) : <p className="mt-2 text-[13px]" style={{ color: MUTED }}>No data for this period.</p>}
+          )) : <p className="mt-2 text-[13px]" style={{ color: MUTED }}>No data yet.</p>}
         </div>
       </section>
 
@@ -508,7 +500,7 @@ function Pathway({ stages }) {
               {st.status && <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ background: st.status.bg, color: st.status.ink }}>{st.status.text}</span>}
             </div>
             <div className="mt-2 text-[12px] text-[#5a6b78]">
-              {i === 0 ? 'in this period' : `${pct(st.n, total)} of raised${st.target ? ` · target ${st.target}` : ''}`}
+              {i === 0 ? 'in the last 30 days' : `${pct(st.n, total)} of raised${st.target ? ` · target ${st.target}` : ''}`}
             </div>
           </div>
           {i < stages.length - 1 && (
@@ -533,7 +525,7 @@ function CareTab({ data }) {
   return (
     <>
       <div id="care-discharge" className="scroll-mt-4">
-      <Section title="Discharge planning" sub={`${p.discharges.toLocaleString()} discharges in this period`}
+      <Section title="Discharge planning" sub={`${p.discharges.toLocaleString()} discharges in the last 30 days`}
         source={`Discharge checklists and social-needs answers recorded in Preventra by the care team; some items tick themselves once a caretaker or pharmacy is on file. Discharges come from the patient list.${sim(p.simulated, 'checklists were')}`}>
         <div className="grid gap-3 sm:grid-cols-3">
           <Kpi label="Plan complete" value={planPct === null ? '—' : `${planPct}%`} sub={`${p.complete} of ${p.discharges.toLocaleString()} discharges`}
@@ -602,7 +594,7 @@ function CareTab({ data }) {
                 sub={a.median_hours_to_answer == null ? 'no reviews yet' : 'median, from alert'} />
             </div>
           </>
-        ) : <p className="m-0 text-[13px] text-[#5a6b78]">No alerts raised in this period.</p>}
+        ) : <p className="m-0 text-[13px] text-[#5a6b78]">No alerts raised in the last 30 days.</p>}
         {showSources && a.simulated > 0 && <p className="m-0 text-[12px] text-[#5a6b78]">{a.simulated.toLocaleString()} simulated for the demo.</p>}
       </Section>
       </div>
@@ -637,7 +629,7 @@ function CareTab({ data }) {
                 </li>
               ))}
             </ul>
-          ) : <p className="m-0 mt-2 text-sm text-[#5a6b78]">None completed in this period.</p>}
+          ) : <p className="m-0 mt-2 text-sm text-[#5a6b78]">None completed in the last 30 days.</p>}
         </div>
       </Section>
       </div>
@@ -946,55 +938,18 @@ function Savings({ s, what }) {
         )}
       </Section>
 
-      {m.enough && (m.by_group?.length > 0 || m.other) && (
-        <Section title="Measured, by diagnosis" collapsible defaultOpen={false}>
-          <div className="overflow-x-auto rounded-[10px] border border-[#eef2f4]">
-            <table className={TABLE}>
-              <thead className={HEAD}>
-                <tr>
-                  <th scope="col" className="px-4 py-3">Diagnosis group</th>
-                  <th scope="col" className="px-4 py-3 text-right">Patients</th>
-                  <th scope="col" className="px-4 py-3 text-right">Predicted</th>
-                  <th scope="col" className="px-4 py-3 text-right">Readmitted</th>
-                  <th scope="col" className="px-4 py-3 text-right">Fewer than predicted</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#f0f4f8]">
-                {[...(m.by_group || []), ...(m.other ? [m.other] : []), { key: 'all', label: 'All', ...m }].map((g) => (
-                  <tr key={g.key} className={g.key === 'all' ? 'font-semibold' : ''}>
-                    <th scope="row" className="px-4 py-3 text-left font-medium text-[#0e1b2a]">
-                      <span className="inline-flex items-center gap-1">
-                        {g.label}
-                        {g.key === 'other' && (
-                          <SourceNote label={`What “${g.label}” includes`} fixed>
-                            Includes {g.groups.map((x) => x.label).join(', ')}: each fewer than {minGroup} known outcomes, or hidden with them so they cannot be worked out from the total.
-                          </SourceNote>
-                        )}
-                      </span>
-                    </th>
-                    <td className={NUM}>{g.known.toLocaleString()}</td>
-                    <td className={NUM}>{whole0(g.expected)}</td>
-                    <td className={NUM}>{g.observed.toLocaleString()}</td>
-                    <td className={NUM}>{whole0(g.avoided)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Section>
-      )}
-
       {P && P.groups.length > 0 && (
-        <Section title="Projected, by diagnosis" collapsible defaultOpen={false}>
+        <Section title="Savings by diagnosis" collapsible defaultOpen={false}
+          sub={money ? 'Projected annual figures by primary diagnosis, before programme cost.' : 'Projected annual readmissions prevented, by primary diagnosis.'}>
           <div className="overflow-x-auto rounded-[10px] border border-[#eef2f4]">
             <table className={TABLE}>
               <thead className={HEAD}>
                 <tr>
-                  <th scope="col" className="px-4 py-3">Diagnosis group</th>
-                  <th scope="col" className="px-4 py-3 text-right">Readmissions expected</th>
+                  <th scope="col" className="px-4 py-3">Diagnosis</th>
+                  <th scope="col" className="px-4 py-3 text-right">Expected readmissions</th>
                   <th scope="col" className="px-4 py-3 text-right">Prevented</th>
                   {money && <th scope="col" className="px-4 py-3 text-right">Cost per readmission</th>}
-                  {money && <th scope="col" className="px-4 py-3 text-right">Costs avoided</th>}
+                  {money && <th scope="col" className="px-4 py-3 text-right">Gross savings</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#f0f4f8]">
@@ -1166,9 +1121,9 @@ function Readmissions({ r }) {
       )}
 
       <section className={`${CARD} px-6 py-5`}>
-        <h2 className="m-0 font-display text-[16px] font-semibold text-[#0e1b2a]">By risk group</h2>
+        <h2 className="m-0 font-display text-[16px] font-semibold text-[#0e1b2a]">Risk groups</h2>
         <p className="m-0 mt-1 text-[13px] text-[#5a6b78]">Patients grouped by their risk at discharge.</p>
-        <div className="mt-4 overflow-x-auto">
+        <div className="mt-4">
           <table className="min-w-full text-sm">
             <thead className={HEAD}>
               <tr>
@@ -1196,10 +1151,15 @@ function Readmissions({ r }) {
                     <td className="px-4 py-3">
                       {b.known ? (
                         <div className="flex items-center gap-3">
-                          <div className="relative h-2.5 flex-1 rounded-full bg-[#edf2f4]">
-                            <div className="h-full rounded-full" style={{ width: `${(100 * (b.observed_rate || 0)) / scale}%`, background: colour[b.band] }} />
-                            <div aria-hidden="true" className="absolute -top-1 h-[18px] w-[2px] bg-[#0e1b2a]" style={{ left: `${(100 * (b.expected_rate || 0)) / scale}%` }} />
-                          </div>
+                          <HoverTip className="flex-1 py-1.5" rows={[
+                            ['Actual', whole(b.observed_rate), colour[b.band]],
+                            ['Predicted', whole(b.expected_rate), '#0e1b2a'],
+                          ]} foot={`${b.readmitted.toLocaleString()} of ${b.known.toLocaleString()} readmitted`}>
+                            <div className="relative h-2.5 rounded-full bg-[#edf2f4]">
+                              <div className="h-full rounded-full" style={{ width: `${(100 * (b.observed_rate || 0)) / scale}%`, background: colour[b.band] }} />
+                              <div aria-hidden="true" className="absolute -top-1 h-[18px] w-[2px] bg-[#0e1b2a]" style={{ left: `${(100 * (b.expected_rate || 0)) / scale}%` }} />
+                            </div>
+                          </HoverTip>
                           <span className="w-[110px] shrink-0 text-right tabular-nums text-[#1d3046]">
                             <strong className="text-[#0e1b2a]">{whole(b.observed_rate)}</strong> <span className="text-[#5a6b78]">vs {whole(b.expected_rate)}</span>
                           </span>
@@ -1231,6 +1191,26 @@ function Readmissions({ r }) {
 }
 
 /** One group in a "who was readmitted" card: its rate and bar, or why it is not shown. */
+// A bar with a hover (and keyboard focus) box naming its numbers, like the trend chart's.
+// rows: [label, value, swatch colour]; foot: a line under them.
+function HoverTip({ rows, foot, className = '', children }) {
+  return (
+    <div tabIndex={0} className={`group/tip relative cursor-default outline-none ${className}`}
+      aria-label={[...rows.map(([l, v]) => `${l} ${v}`), foot].filter(Boolean).join(', ')}>
+      {children}
+      <div role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 hidden -translate-x-1/2 whitespace-nowrap rounded-lg border border-[#dfe7e9] bg-white px-3 py-2 text-[12px] font-normal text-[#0e1b2a] shadow-[0_4px_16px_rgba(14,27,42,.12)] group-hover/tip:block group-focus/tip:block">
+        {rows.map(([l, v, c]) => (
+          <div key={l} className="flex items-center gap-2">
+            <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ background: c }} />
+            <span className="text-[#5a6b78]">{l}</span><span className="ml-auto pl-3 font-semibold tabular-nums">{v}</span>
+          </div>
+        ))}
+        {foot && <div className="mt-1 border-t border-[#eef2f4] pt-1 text-[#5a6b78]">{foot}</div>}
+      </div>
+    </div>
+  );
+}
+
 function GroupRow({ label, cell }) {
   if (cell.hidden) {
     return (
@@ -1244,7 +1224,12 @@ function GroupRow({ label, cell }) {
     <li>
       <div className="flex justify-between text-sm"><span className="text-[#1d3046]">{label}</span>
         <span className="font-semibold text-[#0e1b2a]">{rate(cell.observed_rate)} <span className="font-normal text-[#5a6b78]">· {cell.readmitted.toLocaleString()} of {cell.known.toLocaleString()}</span></span></div>
-      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[#edf2f4]"><div className="h-full rounded-full bg-[#1b4f8a]" style={{ width: `${Math.min(100, Math.round(cell.observed_rate || 0))}%` }} /></div>
+      <HoverTip className="mt-0.5 py-0.5" rows={[
+        ['Actual', rate(cell.observed_rate), '#1b4f8a'],
+        ...(cell.expected_rate !== null && cell.expected_rate !== undefined ? [['Predicted', rate(cell.expected_rate), '#0e1b2a']] : []),
+      ]} foot={`${cell.readmitted.toLocaleString()} of ${cell.known.toLocaleString()} readmitted`}>
+        <div className="h-1.5 overflow-hidden rounded-full bg-[#edf2f4]"><div className="h-full rounded-full bg-[#1b4f8a]" style={{ width: `${Math.min(100, Math.round(cell.observed_rate || 0))}%` }} /></div>
+      </HoverTip>
     </li>
   );
 }

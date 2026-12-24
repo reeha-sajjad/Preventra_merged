@@ -10,7 +10,7 @@ import InsurerPicker from '../components/insurance/InsurerPicker';
 import PharmacySelect from '../components/pharmacy/PharmacySelect';
 import ClinicalGate from '../components/shared/ClinicalGate';
 import {
-  MimicPatientForm, IdentityFields, emptyForm, emptyIdentity, identityPayload,
+  MimicPatientForm, IdentityFields, emptyForm, emptyIdentity, identityPayload, RequiredContext,
   ALL_FIELD_KEYS, CATEGORICAL_FIELDS, ENCOUNTER_FLAGS, MEDICATION_FLAGS, COMORBIDITIES,
   IDENTITY_KEYS, STAY_FIELDS, UTILISATION_FIELDS, MEDICATION_COUNT_FIELDS, LAB_FIELDS,
 } from '../components/shared/PatientFormFields';
@@ -126,6 +126,43 @@ const STEP_FIELDS = [
 ];
 const hasValue = (v) => v !== null && v !== undefined && v !== '';
 
+// Everything but the tests is required: a score from an empty form is the model guessing.
+// Each entry: [label as the field shows it, is it filled]. Steps 0-2; step 3 (tests) is optional.
+// Long-term conditions are ticks (unticked = not on their problem list), so they are never "missing".
+function requiredByStep(identity, form) {
+  const f = (k) => hasValue(form[k]);
+  const diagnosis = hasValue(identity.primary_icd_code) || hasValue(identity.primary_diagnosis);
+  return [
+    [
+      ['Admission date', hasValue(identity.admit_date)],
+      ['Discharge date', hasValue(identity.discharge_date)],
+      ['Diagnosis code', diagnosis],
+      ['Diagnosis', diagnosis],
+      ['Weight at discharge', hasValue(identity.weight_kg)],
+      ['Oxygen saturation at discharge', hasValue(identity.spo2)],
+      ['Systolic blood pressure at discharge', hasValue(identity.sbp)],
+      ['Heart rate at discharge', hasValue(identity.heart_rate)],
+    ],
+    [
+      ...STAY_FIELDS.map((x) => [x.label, f(x.key)]),
+      ...CATEGORICAL_FIELDS.map((x) => [x.label, f(x.key)]),
+      ['Discharge destination', f('disch_home') || f('disch_snf') || f('disch_ama')],
+    ],
+    [
+      // The gap since a previous discharge only exists when there was one.
+      ...UTILISATION_FIELDS.filter((x) => x.key !== 'days_since_prev' || Number(form.n_prior_adm) > 0)
+        .map((x) => [x.label, f(x.key)]),
+      ...ENCOUNTER_FLAGS.map((x) => [x.label, f(x.key)]),
+      ...MEDICATION_COUNT_FIELDS.map((x) => [x.label, f(x.key)]),
+      ...MEDICATION_FLAGS.map((x) => [x.label, f(x.key)]),
+    ],
+    [],
+  ];
+}
+// "Diagnosis code" and "Diagnosis" are one requirement (either will do): name it once.
+const missingNames = (rows) => [...new Set(rows.filter(([, ok]) => !ok)
+  .map(([l]) => (l === 'Diagnosis code' || l === 'Diagnosis' ? 'Diagnosis (code or words)' : l)))];
+
 function TypedPatient({ categoricals, canAdd, onUpload }) {
   const [form, setForm] = useState(blankForm);
   const [identity, setIdentity] = useState(emptyIdentity);
@@ -140,6 +177,7 @@ function TypedPatient({ categoricals, canAdd, onUpload }) {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(null);         // { old_score, new_score, alert_created } once saved
   const [saveError, setSaveError] = useState(null);
+  const [showMissing, setShowMissing] = useState(false);   // red outlines, after a blocked Next / Calculate
 
   // The patient the reference names, when it is one on the caller's list.
   // { status: loading | found | missing | reason | dismissed | error, id, data?, reasons?, message? }
@@ -295,6 +333,7 @@ function TypedPatient({ categoricals, canAdd, onUpload }) {
     setSaved(null);
     setSaveError(null);
     setAll(false);
+    setShowMissing(false);
   };
 
   // A doctor or nurse saves the changed details as the patient's new score. The server scores the
@@ -361,8 +400,31 @@ function TypedPatient({ categoricals, canAdd, onUpload }) {
   const SECONDARY = 'flex h-12 w-full items-center justify-center gap-2 rounded-[10px] border border-[#789aa2] bg-white text-[15px] font-medium text-[#0e1b2a] hover:bg-[#f3f7f8]';
   const last = STEPS.length - 1;
   const goTo = (n) => { setStep(n); window.scrollTo?.({ top: 0, behavior: 'smooth' }); };
+  const byStep = requiredByStep(identity, form);
+  const stepMissing = byStep.map(missingNames);
+  const datesBackwards = hasValue(identity.admit_date) && hasValue(identity.discharge_date)
+    && identity.admit_date > identity.discharge_date;
+  const required = {
+    required: new Set(byStep.flat().map(([l]) => l)),
+    missing: new Set(byStep.flat().filter(([, ok]) => !ok).map(([l]) => l)),
+    show: showMissing,
+  };
+  // The steps whose required fields are on screen now.
+  const shownSteps = all ? [0, 1, 2] : [step];
+  const missingShown = shownSteps.flatMap((i) => stepMissing[i]);
   const submit = (e) => {
-    if (!all && step < last) { e.preventDefault(); goTo(step + 1); return; }
+    e.preventDefault();
+    // Next checks the step on screen; Calculate checks every step.
+    const checking = !all && step < last ? [step] : [0, 1, 2];
+    const firstBad = checking.find((i) => stepMissing[i].length || (i === 0 && datesBackwards));
+    if (firstBad !== undefined) {
+      setShowMissing(true);
+      if (!all && firstBad !== step) goTo(firstBad);
+      else window.scrollTo?.({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    setShowMissing(false);
+    if (!all && step < last) { goTo(step + 1); return; }
     calculate(e);
   };
   const review = () => { setResult(null); setAdded(null); setAddError(null); setAll(true); goTo(0); };
@@ -476,7 +538,7 @@ function TypedPatient({ categoricals, canAdd, onUpload }) {
           const filled = i === 0
             ? IDENTITY_KEYS.some((k) => hasValue(identity[k])) || hasValue(payer?.insurer) || hasValue(pharmacyId)
             : STEP_FIELDS[i].some((k) => hasValue(form[k]));
-          const done = (all || i !== step) && filled;
+          const done = (all || i !== step) && filled && !stepMissing[i].length && !(i === 0 && datesBackwards);
           const here = !all && i === step;
           return (
             <li key={label} className="flex flex-1 items-center gap-2.5" aria-current={here ? 'step' : undefined}>
@@ -505,6 +567,23 @@ function TypedPatient({ categoricals, canAdd, onUpload }) {
           </div>
           <button type="button" onClick={() => { setAll(false); goTo(0); }}
             className="rounded-md border border-[#789aa2] bg-white px-3 py-1.5 text-sm font-medium text-[#0e1b2a] hover:bg-[#f3f7f8]">Go step by step</button>
+        </div>
+      )}
+      <RequiredContext.Provider value={required}>
+      {showMissing && (missingShown.length > 0 || (shownSteps.includes(0) && datesBackwards)) && (
+        <div role="alert" className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-5 py-4 text-red-800">
+          <AlertCircle size={20} className="mt-0.5 shrink-0" />
+          <div className="text-sm">
+            {missingShown.length > 0 && (
+              <>
+                <div className="font-semibold">Fill in {missingShown.length === 1 ? 'this field' : `these ${missingShown.length} fields`} to go on</div>
+                <div className="mt-0.5 text-red-700">{missingShown.join(' · ')}</div>
+              </>
+            )}
+            {shownSteps.includes(0) && datesBackwards && (
+              <div className={missingShown.length ? 'mt-1.5 font-semibold' : 'font-semibold'}>The admission date is after the discharge date.</div>
+            )}
+          </div>
         </div>
       )}
       {(all || step === 0) && (
@@ -541,6 +620,7 @@ function TypedPatient({ categoricals, canAdd, onUpload }) {
           </div>
         </div>
       </form>
+      </RequiredContext.Provider>
     </div>
   );
 }
