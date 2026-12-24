@@ -134,7 +134,7 @@ function Body({ data, what }) {
             sub={`${a.acknowledged.toLocaleString()} of ${a.raised.toLocaleString()}`} />
           <Tile icon={Timer} label="Time to acknowledge" value={hours(a.median_hours_to_acknowledge)} sub="median" />
           <Tile icon={MessageSquareText} label="Answered by a clinician" value={pct(a.answered, a.raised)}
-            sub={`median ${hours(a.median_hours_to_answer)} after the alert`} />
+            sub={a.median_hours_to_answer == null ? 'no answers yet' : `median ${hours(a.median_hours_to_answer)} after the alert`} />
         </div>
       </Section>
 

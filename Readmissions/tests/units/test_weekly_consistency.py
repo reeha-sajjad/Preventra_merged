@@ -7,6 +7,7 @@ the infection plan, a red flag on a Low week, and a silent fortnight that read
 as "+0.0, +0.0, +36.1 in 7 days" while the patient was not being reached.
 """
 import os
+from datetime import date
 
 import mongomock
 import pytest
@@ -113,6 +114,36 @@ def test_the_discharge_date_comes_from_a_later_week_when_week_0_is_undated():
     assert not contact_gap(weeks, today="2026-11-02")["overdue"]
 
 
+def _held(n, band, day):
+    """A stored week nobody reported."""
+    return {**_dated(n, band, day), "observed": False}
+
+
+@pytest.mark.parametrize("weeks, text", [
+    ([_wk(0, "High"), _wk(1, "High"), _wk(2, "High"), _wk(3, "High"), _wk(4, "High", False)],
+     "No readings for a week since week 3"),
+    ([_wk(0, "High"), _wk(1, "High"), _wk(2, "High"), _wk(3, "High"), _wk(4, "High", False),
+      _wk(5, "High", False)], "No readings for 2 weeks since week 3"),
+    ([_wk(0, "High"), _wk(1, "High", False)], "No readings for a week since discharge"),
+    ([_wk(0, "High"), _wk(1, "High", False), _wk(2, "High", False)],
+     "No readings for 2 weeks since discharge"),
+])
+def test_silent_weeks_are_counted_in_words(weeks, text):
+    assert contact_gap_text(contact_gap(weeks)) == text
+
+
+def test_a_stored_silent_week_stops_being_overdue_when_the_window_ends():
+    weeks = [_dated(0, "Medium", 1), _dated(1, "Medium", 8), _held(2, "Medium", 15)]
+    assert contact_gap(weeks, today="2026-10-31")["overdue"]               # day 30
+    after = contact_gap(weeks, today="2026-11-01")                         # day 31
+    assert not after["overdue"] and after["weeks_without_contact"] == 1    # still a fact
+    assert not contact_gap(weeks, today="2030-01-01")["overdue"]
+
+
+def test_stored_silence_stays_overdue_when_the_window_cannot_be_placed():
+    assert contact_gap([_wk(0, "High"), _wk(1, "High", False)], today="2030-01-01")["overdue"]
+    assert contact_gap([_dated(0, "High", 1), _held(1, "High", 8)])["overdue"]      # no today
+
 
 # ------------------------------------------------------------ the simulator
 GROUPS = ("heart_failure", "respiratory", "surgical_injury", "sepsis_infection", "general",
@@ -174,6 +205,7 @@ def service(monkeypatch):
     os.environ.setdefault("MONGO_URI", "mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=100")
     from api import main
     monkeypatch.setattr(main, "db", mongomock.MongoClient()["neuroshield"])
+    monkeypatch.setattr(main.hospital_clock, "today", lambda: date(2020, 6, 24))    # day 15 of _doc
     return main
 
 
@@ -192,7 +224,8 @@ def test_a_silent_week_is_held_and_the_next_contact_is_measured_from_the_last(se
     weeks = service._weekly_trend_response("P1", docs)["weeks"]
     w2, w3, w4 = weeks[2], weeks[3], weeks[4]
     assert w2["delta"] is None and w2["interval_label"] == "no readings this week - score held from week 1"
-    assert w2["contact_overdue"] and w2["held_from_week"] == 1
+    # Week 4 was heard from, so nobody is asked to call about weeks 2 and 3 any more.
+    assert not w2["contact_overdue"] and not w3["contact_overdue"] and w2["held_from_week"] == 1
     assert w4["delta"] == 36.1 and w4["delta_since_week"] == 1 and w4["days_since_prev"] == 21
     assert w4["interval_label"] == "21 days after the last readings (week 1)"
     assert weeks[1]["interval_label"] == "7 days later" and weeks[1]["delta_since_week"] is None
@@ -202,8 +235,74 @@ def test_a_patient_not_reached_after_a_medium_week_needs_action(service):
     docs = [_doc(0, 25.1, "Medium"), _doc(1, 34.2, "Medium"), _doc(2, 34.2, "Medium", False)]
     body = service._weekly_trend_response("P1", docs)
     assert body["monitoring_status"] == "action_required"
-    assert body["recommended_action"].startswith("No readings for 1 week since week 1")
+    assert body["recommended_action"].startswith("No readings for a week since week 1")
     assert body["contact"]["overdue"]
+    assert [w["contact_overdue"] for w in body["weeks"]] == [False, False, True]
+
+
+def test_an_old_silent_series_asks_nobody_to_call(service, monkeypatch):
+    """Reported on a patient discharged years ago: "Contact the patient today"."""
+    docs = [_doc(0, 25.1, "Medium"), _doc(1, 34.2, "Medium"), _doc(2, 34.2, "Medium", False)]
+    monkeypatch.setattr(service.hospital_clock, "today", lambda: date(2026, 12, 23))
+    body = service._weekly_trend_response("P1", docs)
+    assert not body["contact"]["overdue"] and body["monitoring_status"] != "action_required"
+    assert not any(w["contact_overdue"] for w in body["weeks"])
+    assert body["monitoring_ended"] and body["recommended_action"].startswith("Monitoring ended on 2020-07-09.")
+    # The worklist says the same as the page.
+    from api.worklist_summary import summaries
+    service.db["weekly_monitoring"].insert_many([dict(d) for d in docs])
+    assert summaries(service.db)["P1"]["monitoring_status"] == body["monitoring_status"]
+
+
+_NOTE = "Monitoring ended on 2020-07-09."
+_RED_FLAG = "Red flag in the latest readings"
+# Discharged 2020-06-09: the weeks after it, and whether a red flag is still open.
+_ENDINGS = {
+    "no flag": ([_doc(1, 34.2, "Medium")], False),
+    "flag in the latest readings": ([_doc(1, 34.2, "Medium", flags=["spo2"])], True),
+    "silent week after a flag": ([_doc(1, 34.2, "Medium", flags=["spo2"]), _doc(2, 34.2, "Medium", False)], True),
+    "old flag, then clean readings": ([_doc(1, 34.2, "Medium", flags=["spo2"]), _doc(2, 33.0, "Medium")], False),
+}
+
+
+@pytest.mark.parametrize("day, today", [(30, date(2020, 7, 9)), (31, date(2020, 7, 10)),
+                                        (39, date(2020, 7, 18)), (40, date(2020, 7, 19))])
+@pytest.mark.parametrize("case", _ENDINGS)
+def test_monitoring_ends_after_day_30_unless_a_red_flag_is_open(service, monkeypatch, case, day, today):
+    later, flagged = _ENDINGS[case]
+    docs = [_doc(0, 25.1, "Medium"), *later]
+    monkeypatch.setattr(service.hospital_clock, "today", lambda: today)
+    body = service._weekly_trend_response("P1", docs)
+    ended = day >= (40 if flagged else 31)
+    assert body["live"] == {"as_of": today.isoformat(), "days_since_discharge": day, "active": not ended}
+    assert body["monitoring_ended"] is ended
+    action = body["recommended_action"]
+    assert action.startswith(_NOTE) is ended
+    if flagged and not ended:
+        if day == 30:                                            # overdue contact still wins
+            assert action.startswith("No readings for 23 days since week 1")
+        else:
+            assert action.startswith(_RED_FLAG) and "oxygen" in action.lower()
+    else:
+        assert _RED_FLAG not in action
+    # The note changes the advice, never the status the worklist shows.
+    from api.worklist_summary import summaries
+    service.db["weekly_monitoring"].insert_many([dict(d) for d in docs])
+    assert summaries(service.db, today=today)["P1"]["monitoring_status"] == body["monitoring_status"]
+
+
+def test_monitoring_is_neither_live_nor_ended_without_a_usable_discharge_date(service, monkeypatch):
+    docs = [_doc(0, 25.1, "Medium"), _doc(1, 34.2, "Medium")]
+    body = service._weekly_trend_response("P1", [{**d, "week_date": ""} for d in docs])
+    assert not body["monitoring_ended"] and not body["live"]["active"]
+    monkeypatch.setattr(service.hospital_clock, "today", lambda: date(2020, 6, 1))    # before the discharge
+    body = service._weekly_trend_response("P1", docs)
+    assert not body["monitoring_ended"] and not body["live"]["active"]
+
+
+def test_a_check_in_on_day_three_does_not_read_as_seven_days(service):
+    docs = [_doc(0, 20.0, "Medium"), {**_doc(1, 22.0, "Medium"), "days_after_discharge": 3}]
+    assert service._weekly_trend_response("P1", docs)["weeks"][1]["interval_label"] == "3 days later"
 
 
 def test_a_skipped_real_check_in_reads_as_the_gap_it_was(service):

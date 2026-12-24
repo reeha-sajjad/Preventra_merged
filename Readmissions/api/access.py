@@ -80,8 +80,8 @@ ACTIONS = {
     "rescore_patients": ("superadmin", "hospital_admin", "doctor", "nurse", "case_manager"),
     "manage_doctors": ("superadmin", "hospital_admin"),
     "respond_alerts": ("superadmin", "doctor", "nurse", "case_manager"),
-    # A forecast sweep scans and writes alerts for the whole cohort, every
-    # hospital at once, so it stays with our team until it can run per hospital.
+    # A forecast sweep scans and writes alerts for every hospital's monitored
+    # patients at once, so it stays with our team until it can run per hospital.
     "run_sweeps":     ("superadmin",),
     "clear_cache":    ("superadmin",),
     # The hospital pages. Doctors and nurses work from their own patient list,

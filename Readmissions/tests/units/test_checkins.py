@@ -82,6 +82,16 @@ def test_a_red_flag_gets_the_safety_advice_and_raises_an_alert(main, world, a4, 
     assert week["red_flags"] == ["spo2"] and week["risk_band"] in ("Medium", "High")
 
 
+def test_an_opening_wound_gets_the_safety_advice(main, world, a4):
+    a4["weekly_monitoring"].update_one({"patient_id": A4, "week_number": 0},
+                                       {"$set": {"clinical_group": "surgical_injury"}})
+    body = as_user(main, world, "me@patient.test").post(
+        "/api/my-home/checkin", json={"answers": {"wound_status": "opening"}}).json()
+    assert body["urgent"] and body["message"] == checkins.URGENT and body["red_flags"] == ["wound opening"]
+    week = a4["weekly_monitoring"].find_one({"patient_id": A4, "week_number": 2})
+    assert week["red_flags"] == ["wound_status"] and week["driver_1"].startswith("Wound: opening (red flag - ")
+
+
 def test_a_caretaker_checks_in_for_the_person_they_care_for(main, world, a4):
     carer = as_user(main, world, "carer@home.test")
     assert carer.get(f"/api/my-home/checkin?patient={A4}").json()["open"]

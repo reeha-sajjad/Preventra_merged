@@ -221,7 +221,7 @@ export default function PatientDetail() {
             {hasMonitoring && (
               <span className="text-xs text-gray-500 mt-1.5">
                 {parseFloat(patient.risk_score).toFixed(1)}% at discharge
-                {patient.weeks_tracked ? ` · ${patient.weeks_tracked} weeks monitored` : ''}
+                {patient.weeks_tracked > 1 ? ` · ${patient.weeks_tracked - 1} week${patient.weeks_tracked === 2 ? '' : 's'} monitored` : ''}
               </span>
             )}
           </div>

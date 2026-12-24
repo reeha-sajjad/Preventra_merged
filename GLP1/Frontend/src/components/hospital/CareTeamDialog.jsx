@@ -117,12 +117,12 @@ export default function CareTeamDialog({ patientIdxs, hospitalId, current, onClo
             <label key={p.id} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-gray-50 cursor-pointer">
               <input type="checkbox" checked={picked[kind].has(p.id)} onChange={() => toggle(kind, p.id)} />
               <span className="flex-1 text-gray-700">{p.name}</span>
-              <span className="text-xs text-gray-500">{p.patients} patients</span>
+              <span className="text-xs text-gray-500">{p.patients} patient{p.patients === 1 ? '' : 's'}</span>
             </label>
           ) : (
             <div key={p.id} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-gray-50">
               <span className="flex-1 text-gray-700">{p.name}</span>
-              <span className="text-xs text-gray-500 mr-1">{p.patients} patients</span>
+              <span className="text-xs text-gray-500 mr-1">{p.patients} patient{p.patients === 1 ? '' : 's'}</span>
               {['add', 'remove'].map((action) => {
                 const on = picked[kind][p.id] === action;
                 const color = action === 'add' ? '#2E7D32' : '#C62828';
@@ -181,7 +181,7 @@ export default function CareTeamDialog({ patientIdxs, hospitalId, current, onClo
                   {!single && <option value={KEEP}>Leave as it is</option>}
                   <option value="">{single ? 'None' : 'Remove the case manager'}</option>
                   {people.case_manager.map((p) => (
-                    <option key={p.id} value={p.id}>{p.name} · {p.patients} patients</option>
+                    <option key={p.id} value={p.id}>{p.name} · {p.patients} patient{p.patients === 1 ? '' : 's'}</option>
                   ))}
                 </select>
                 <span className="mt-1 block text-[11px] text-gray-500">

@@ -16,6 +16,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from ingestion.schema import Readings
 from models.early_warning import (
     ACCELERATION_NOISE_BAND,
     DEFAULT_BANDS,
@@ -189,6 +190,59 @@ def test_new_confusion_is_critical_after_sepsis():
     assert "sepsis_confusion" in codes(result)
 
 
+@pytest.mark.parametrize("answer, fires", [("yes", True), ("no", False), (None, False)])
+def test_the_stored_confusion_answer_is_read_as_a_word(answer, fires):
+    result = forecast(steady(30.0, 31.0, 32.0, spo2=97, new_confusion=answer), group="sepsis_infection")
+    assert ("sepsis_confusion" in codes(result)) is fires
+
+
+@pytest.mark.parametrize("adherence, said", [(None, "Adherence unknown,"), (40.0, "Adherence 40%,")])
+def test_unknown_adherence_is_not_written_as_a_percentage(adherence, said):
+    obs = {"refill_status": "missed", "followup_status": "missed"}
+    if adherence is not None:
+        obs["adherence_pct"] = adherence
+    flag = next(f for f in forecast(steady(30.0, 31.0, 32.0, **obs))["triggers"] if f["code"] == "disengagement")
+    assert flag["detail"].startswith(said)
+
+
+def held(number, kg):
+    """A week nobody reported: it repeats the last weight read."""
+    return {**wk(number, 30.0, weight_change_kg=kg), "observed": False}
+
+
+def read(number, kg):
+    return wk(number, 30.0, weight_change_kg=kg)
+
+
+@pytest.mark.parametrize("weeks, said", [
+    # one real reading is not two weeks in a row, however long the silence
+    ([read(1, 1.2), held(2, 1.2)], None),
+    ([read(1, 1.2), held(2, 1.2), held(3, 1.2)], None),
+    # two real readings still stand through the silence after them
+    ([read(1, 1.2), read(2, 1.3), held(3, 1.3)], "+1.2 kg then +1.3 kg."),
+    ([read(1, 1.2), read(2, 1.3), held(3, 1.3), held(4, 1.3)], "+1.2 kg then +1.3 kg."),
+    ([read(0, 1.2), read(1, 1.3), held(2, 1.3)], "+1.2 kg then +1.3 kg."),
+    # only the later of the two meets the rule
+    ([read(1, 0.5), read(2, 1.3), held(3, 1.3)], None),
+    # a silent week between two readings: unchanged, the held copy is compared
+    ([read(1, 1.2), held(2, 1.2), read(3, 1.3)], "+1.2 kg then +1.3 kg."),
+    ([read(1, 1.2), held(2, 1.2), read(3, 1.3), held(4, 1.3)], "+1.2 kg then +1.3 kg."),
+])
+def test_steady_weight_gain_is_judged_on_weeks_that_were_read(weeks, said):
+    found = [t["detail"] for t in forecast(weeks, group="heart_failure")["triggers"]
+             if t["code"] == "hf_cumulative_gain"]
+    assert found == ([said] if said else [])
+
+
+def test_a_held_week_does_not_report_a_fall_in_adherence_again():
+    weeks = [wk(1, 30.0, weight_change_kg=1.2, adherence_pct=95.0),
+             wk(2, 30.0, weight_change_kg=1.3, adherence_pct=55.0),
+             {**wk(3, 30.0, weight_change_kg=1.3, adherence_pct=55.0), "observed": False}]
+    assert "adherence_collapse" in codes(forecast(weeks[:2], group="heart_failure"))
+    found = codes(forecast(weeks, group="heart_failure"))
+    assert "hf_cumulative_gain" in found and "adherence_collapse" not in found
+
+
 def test_respiratory_desaturation_escalates_above_the_universal_rule():
     obs = {"spo2": 90}
     respiratory = forecast(steady(30.0, 31.0, 32.0, **obs), group="respiratory")
@@ -208,12 +262,112 @@ def test_borderline_saturation_is_not_a_page():
     ("renal",         {"weight_change_kg": 2.5, "sbp": 165}, "renal_overload_hypertensive"),
     ("neuro_stroke",  {"sbp": 190},                          "stroke_hypertension"),
     ("diabetes",      {"adherence_pct": 40},                 "dm_adherence"),
-    ("surgical_injury", {"wound_status": "infected"},        "surg_wound"),
+    ("surgical_injury", {"wound_status": "opening"},         "surg_wound"),
     ("mental_health", {"followup_status": "missed"},         "mh_missed_contact"),
     ("cardiac_other", {"heart_rate": 40},                    "cardiac_rate"),
 ])
 def test_each_group_has_its_own_red_flag(group, observations, expected):
     assert expected in codes(forecast(steady(30.0, 31.0, 32.0, **observations), group=group))
+
+
+@pytest.mark.parametrize("wound, severity, title", [
+    ("opening", "critical", "Wound opening"),
+    ("discharge", "critical", "Discharge from the wound"),
+    ("red", "high", "Redness around the wound"),
+])
+def test_each_stored_wound_reading_raises_its_own_alert(wound, severity, title):
+    """The check looked for words that are never stored, so it never fired."""
+    Readings(wound_status=wound)                       # refused if it is not a stored value
+    result = forecast(steady(30.0, 30.1, 30.2, wound_status=wound), group="surgical_injury")
+    assert [t["code"] for t in result["triggers"]] == ["surg_wound"]     # not listed twice
+    flag = result["triggers"][0]
+    assert (flag["severity"], flag["title"], flag["detail"]) == (severity, title, f"Wound: {wound}.")
+    assert result["severity"] == severity
+
+
+def test_a_clean_wound_raises_nothing():
+    assert forecast(steady(30.0, 30.1, 30.2, wound_status="clean"), group="surgical_injury")["triggers"] == []
+
+
+def test_a_red_wound_with_a_fever_is_a_same_day_alert():
+    result = forecast(steady(30.0, 30.1, 30.2, wound_status="red", temperature_c=38.2), group="surgical_injury")
+    assert codes(result) == {"surg_wound", "surg_fever"} and result["severity"] == "critical"
+
+
+def test_an_opening_wound_is_a_same_day_alert_outside_the_surgical_group_too():
+    """A hospital's feed can send a wound reading for any patient."""
+    opening = forecast(steady(30.0, 30.1, 30.2, wound_status="opening"), group="heart_failure")
+    assert codes(opening) == {"red_flag"} and opening["severity"] == "critical"
+    assert opening["triggers"][0]["title"].endswith("wound opening")
+    assert forecast(steady(30.0, 30.1, 30.2, wound_status="discharge"), group="heart_failure")["triggers"] == []
+
+
+@pytest.mark.parametrize("swelling, severity, title, reason", [
+    ("marked", "high", "Marked ankle swelling",
+     "Swelling this marked is visible fluid retention. Read it with the weight: "
+     "the two rising together point to congestion."),
+    ("mild", "moderate", "Mild ankle swelling",
+     "Peripheral oedema corroborates a fluid trend but is a late and unreliable signal on its own."),
+])
+def test_each_stored_swelling_answer_raises_its_own_alert(swelling, severity, title, reason):
+    """The check looked for words that are never stored, so it never fired."""
+    Readings(ankle_swelling=swelling)                  # refused if it is not a stored value
+    result = forecast(steady(30.0, 30.1, 30.2, ankle_swelling=swelling), group="heart_failure")
+    assert [(t["code"], t["stream"], t["severity"], t["title"], t["detail"], t["rationale"])
+            for t in result["triggers"]] == [
+        ("hf_oedema", "symptoms", severity, title, f"Ankle swelling: {swelling}.", reason)]
+    assert result["severity"] == severity
+
+
+@pytest.mark.parametrize("sputum, severity, title, detail", [
+    ("both", "high", "More sputum, and a change in colour", "Sputum: more than usual and changed colour."),
+    ("purulent", "high", "Change in sputum colour", "Sputum: changed colour."),
+    ("volume", "moderate", "More sputum than usual", "Sputum: more than usual."),
+])
+def test_each_stored_sputum_answer_raises_its_own_alert(sputum, severity, title, detail):
+    Readings(sputum_change=sputum)
+    result = forecast(steady(30.0, 30.1, 30.2, sputum_change=sputum), group="respiratory")
+    assert [(t["code"], t["stream"], t["severity"], t["title"], t["detail"], t["rationale"])
+            for t in result["triggers"]] == [
+        ("resp_sputum", "symptoms", severity, title, detail,
+         "A change in sputum colour or volume is a recognised exacerbation "
+         "criterion and often the first thing the patient notices.")]
+    assert result["severity"] == severity
+
+
+@pytest.mark.parametrize("group, observations", [
+    ("heart_failure", {"ankle_swelling": "none"}),
+    ("respiratory", {"sputum_change": "none"}),
+])
+def test_no_swelling_and_no_sputum_change_raise_nothing(group, observations):
+    Readings(**observations)
+    assert forecast(steady(30.0, 30.1, 30.2, **observations), group=group)["triggers"] == []
+
+
+@pytest.mark.parametrize("swelling, severity", [("marked", "critical"), ("mild", "high")])
+def test_only_marked_swelling_makes_a_steady_weight_gain_same_day(swelling, severity):
+    weeks = [wk(1, 30.0), wk(2, 30.1, weight_change_kg=1.2),
+             wk(3, 30.2, weight_change_kg=1.3, ankle_swelling=swelling)]
+    result = forecast(weeks, group="heart_failure")
+    assert codes(result) == {"hf_cumulative_gain", "hf_oedema"}
+    assert result["severity"] == severity
+
+
+@pytest.mark.parametrize("sputum, severity", [("both", "critical"), ("purulent", "critical"), ("volume", "high")])
+def test_only_a_colour_change_makes_a_fast_heart_rate_same_day(sputum, severity):
+    result = forecast(steady(30.0, 30.1, 30.2, sputum_change=sputum, heart_rate=125), group="respiratory")
+    assert codes(result) == {"tachycardia", "resp_sputum"}
+    assert result["severity"] == severity
+
+
+@pytest.mark.parametrize("course, fires", [
+    ("stopped_early", True), ("completed", False), ("ongoing", False), ("not_prescribed", False)])
+def test_only_a_stopped_antibiotic_course_is_flagged(course, fires):
+    Readings(antibiotic_course=course)
+    result = forecast(steady(30.0, 30.1, 30.2, antibiotic_course=course), group="sepsis_infection")
+    found = [(t["code"], t["severity"], t["title"], t["detail"]) for t in result["triggers"]]
+    assert found == ([("sepsis_course_incomplete", "high", "Antibiotic course not completed",
+                       "Antibiotic course: stopped early.")] if fires else [])
 
 
 # ---------------------------------------------------------------------------

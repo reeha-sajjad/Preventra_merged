@@ -202,16 +202,10 @@ def test_the_alert_carries_the_patient_snapshot(db, cardiologist):
 # The sweep
 # ---------------------------------------------------------------------------
 
-def _seed_weeks(db, patient_ids):
-    db["weekly_monitoring"].insert_many(
-        [{"patient_id": pid, "week_number": 3} for pid in patient_ids])
-
-
 def test_a_sweep_raises_one_alert_per_affected_patient(db, cardiologist):
-    _seed_weeks(db, ["P1", "P2", "P3"])
     severities = {"P1": "critical", "P2": "moderate", "P3": "high"}
     result = ds.scan_cohort(
-        db, lambda pid: (a_forecast(severity=severities[pid]), {}, None))
+        db, lambda pid: (a_forecast(severity=severities[pid]), {}, None), list(severities))
     assert result["scanned"] == 3
     assert result["alerts_created"] == 2
     assert result["no_alert"] == 1
@@ -219,37 +213,33 @@ def test_a_sweep_raises_one_alert_per_affected_patient(db, cardiologist):
 
 
 def test_re_running_a_sweep_creates_nothing_new(db, cardiologist):
-    _seed_weeks(db, ["P1", "P2"])
     forecast_fn = lambda pid: (a_forecast(), {}, None)
-    ds.scan_cohort(db, forecast_fn)
-    second = ds.scan_cohort(db, forecast_fn)
+    ds.scan_cohort(db, forecast_fn, ["P1", "P2"])
+    second = ds.scan_cohort(db, forecast_fn, ["P1", "P2"])
     assert second["alerts_created"] == 0
     assert second["alerts_updated"] == 2
     assert db[ds.CLINICAL_ALERTS].count_documents({}) == 2
 
 
 def test_one_failing_patient_does_not_stop_the_sweep(db, cardiologist):
-    _seed_weeks(db, ["P1", "P2", "P3"])
-
     def forecast_fn(patient_id):
         if patient_id == "P2":
             raise RuntimeError("bad week document")
         return a_forecast(), {}, None
 
-    result = ds.scan_cohort(db, forecast_fn)
+    result = ds.scan_cohort(db, forecast_fn, ["P1", "P2", "P3"])
     assert result["forecast_failed"] == 1
     assert result["alerts_created"] == 2
 
 
 def test_a_sweep_counts_unrouted_alerts(db):
-    _seed_weeks(db, ["P1"])
-    result = ds.scan_cohort(db, lambda pid: (a_forecast(group="oncology"), {}, None))
+    result = ds.scan_cohort(db, lambda pid: (a_forecast(group="oncology"), {}, None), ["P1"])
     assert result["unrouted"] == 1
 
 
 def test_limit_caps_the_sweep(db, cardiologist):
-    _seed_weeks(db, [f"P{i}" for i in range(10)])
-    result = ds.scan_cohort(db, lambda pid: (a_forecast(), {}, None), limit=4)
+    result = ds.scan_cohort(db, lambda pid: (a_forecast(), {}, None),
+                            [f"P{i}" for i in range(10)], limit=4)
     assert result["scanned"] == 4
 
 
@@ -421,8 +411,7 @@ def test_routing_stays_inside_the_patients_hospital(db, cardiologist, generalist
 def test_a_sweep_routes_inside_each_patients_hospital(db, cardiologist, generalist):
     _in_hospital(db, cardiologist, "other")
     _in_hospital(db, generalist, "mine")
-    _seed_weeks(db, ["P1"])
-    ds.scan_cohort(db, lambda pid: (a_forecast(), {"hospital_id": "mine"}, None))
+    ds.scan_cohort(db, lambda pid: (a_forecast(), {"hospital_id": "mine"}, None), ["P1"])
     assert db[ds.CLINICAL_ALERTS].find_one({"patient_id": "P1"})["doctor_name"] == "Dr. Gen"
 
 

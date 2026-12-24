@@ -66,7 +66,7 @@ export default function CaseManagerHome() {
             </h2>
             <p className="text-xs text-gray-500 mt-0.5">
               {showingMine
-                ? `Your caseload: the ${caseload.toLocaleString()} patients you are the case manager of, and what needs doing today`
+                ? `Your caseload: the ${caseload.toLocaleString()} patient${caseload === 1 ? '' : 's'} you are the case manager of, and what needs doing today`
                 : 'GLP-1 therapy across your hospital, and what needs doing today'}
             </p>
           </div>
@@ -175,7 +175,7 @@ export default function CaseManagerHome() {
           </div>
           {!showingMine && gaps.no_case_manager > 0 && caseload >= 0 && (
             <Link to="/patients?unassigned=case_manager" className="block text-xs font-semibold mb-3" style={{ color: '#B45309' }}>
-              {gaps.no_case_manager.toLocaleString()} patients have no case manager yet - assign one
+              {gaps.no_case_manager.toLocaleString()} patient{gaps.no_case_manager === 1 ? ' has' : 's have'} no case manager yet - assign one
             </Link>
           )}
           {gaps.patients.length > 0 && (
@@ -210,7 +210,7 @@ export default function CaseManagerHome() {
               </h2>
               <p className="text-xs text-gray-500 mt-0.5 max-w-2xl">
                 {unattended.total
-                  ? `${unattended.total.toLocaleString()} patients at critical risk of stopping with no follow-up open or done in the last 30 days. Check with their doctor or nurse, or contact the patient.`
+                  ? `${unattended.total.toLocaleString()} patient${unattended.total === 1 ? '' : 's'} at critical risk of stopping with no follow-up open or done in the last 30 days. Check with their doctor or nurse, or contact the patient.`
                   : 'Every critical-risk patient has a follow-up open or done in the last 30 days.'}
               </p>
             </div>

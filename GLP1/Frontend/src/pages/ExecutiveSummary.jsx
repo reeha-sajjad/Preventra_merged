@@ -34,7 +34,7 @@ function SegmentCard({ seg, delay, showCost }) {
         <div className="flex items-start justify-between gap-2 mb-1">
           <div>
             <h3 className="text-sm font-semibold text-gray-800 leading-snug">{seg.segment}</h3>
-            <span className="text-xs text-gray-500">{seg.n.toLocaleString()} patients</span>
+            <span className="text-xs text-gray-500">{seg.n.toLocaleString()} patient{seg.n === 1 ? '' : 's'}</span>
           </div>
           <span
             className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap flex-shrink-0"

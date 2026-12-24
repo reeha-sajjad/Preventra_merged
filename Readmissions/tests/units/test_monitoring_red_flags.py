@@ -51,6 +51,11 @@ def test_red_flags_are_recognised(obs, flag):
     assert red_flags({"spo2": 94, "sbp": 130, "heart_rate": 80}) == []
 
 
+def test_only_an_opening_wound_is_a_red_flag():
+    assert [red_flags({"wound_status": w}) for w in ("opening", "discharge", "red", "clean")] == \
+        [["wound_status"], [], [], []]
+
+
 @pytest.mark.parametrize("group", sorted(GROUP_PROFILES))
 def test_a_saturation_of_85_is_never_muted_by_a_group(group):
     _, _, contribs = score_week(57.5, {**WEEK, "spo2": 85}, 0, group=group)

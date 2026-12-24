@@ -172,7 +172,7 @@ export function EmergencyBanner({ patientId }) {
       <ShieldAlert size={16} className="shrink-0" />
       <span className="font-semibold">Emergency access</span>
       <span>
-        You are not on this patient&rsquo;s care team. Access closes in about {hours} hour{hours === 1 ? '' : 's'}.
+        You are not on this patient&rsquo;s care team. Access closes in {hours < 1 ? 'less than an hour' : `about ${hours} hour${hours === 1 ? '' : 's'}`}.
         Recorded and reviewed by your hospital admin.
       </span>
     </div>

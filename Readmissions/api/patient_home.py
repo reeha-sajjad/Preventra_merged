@@ -197,7 +197,8 @@ def home(db, user: dict, scope: Optional[list], patient_id: Optional[str] = None
         "stay": {"admitted": row.get("admit_date") or None, "discharged": row.get("discharge_date") or None,
                  "reason": _tidy(row.get("primary_diagnosis")),
                  "conditions": [GROUP_LABELS.get(k, k) for k in (row.get("clinical_groups") or [])]},
-        "recovery": {"weeks": int(row.get("weeks_tracked") or 0),
+        # weeks_tracked counts the discharge score too.
+        "recovery": {"weeks": max(0, int(row.get("weeks_tracked") or 0) - 1),
                      "refill": (CARER_REFILL if carer else REFILL).get(refill.get("refill_latest"))},
         "care_team": {"hospital": hosp,
                       "doctor": {"name": doctor["name"], "specialty": doctor.get("specialty") or None} if doctor else None,

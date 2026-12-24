@@ -98,9 +98,10 @@ def fields_for(row: dict, summary: Optional[dict]) -> dict:
     return fields
 
 
-def refresh(db, batch_date: str, patient_ids: Optional[list] = None) -> int:
+def refresh(db, batch_date: str, patient_ids: Optional[list] = None, today=None) -> int:
     """Rewrite the summary fields of the given patients' rows in this batch
-    (every row when patient_ids is None). Returns how many rows it wrote."""
+    (every row when patient_ids is None). `today` as in summaries(). Returns how
+    many rows it wrote."""
     from api.access import id_variants
     query = {"batch_date": batch_date}
     if patient_ids is not None:
@@ -108,7 +109,7 @@ def refresh(db, batch_date: str, patient_ids: Optional[list] = None) -> int:
     rows = list(db["patient_worklist"].find(
         query, {"_id": 0, "patient_id": 1, "risk_score": 1, "risk_band": 1,
                 "driver_1": 1, "driver_2": 1, "driver_3": 1}))
-    found = summaries(db, [r["patient_id"] for r in rows] if patient_ids is not None else None)
+    found = summaries(db, [r["patient_id"] for r in rows] if patient_ids is not None else None, today)
     ops = [UpdateOne({"patient_id": r["patient_id"], "batch_date": batch_date},
                      {"$set": fields_for(r, found.get(str(r["patient_id"])))}) for r in rows]
     for i in range(0, len(ops), 1000):
@@ -137,4 +138,4 @@ def refresh_by_calendar(db, today=None) -> int:
     batch = get_latest_batch_date(db, "patient_worklist")
     if not ids or not batch:
         return 0
-    return refresh(db, batch, ids)
+    return refresh(db, batch, ids, today)

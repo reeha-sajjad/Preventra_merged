@@ -469,8 +469,8 @@ function AlertCard({ alert, doctorId, routedTo, actions, urgencies, onOpenPatien
             </p>
             <p className="text-sm font-medium text-gray-900 mt-2">
               {crossing
-                ? `Projected to reach ${crossing.to_band} risk in about ${crossing.lead_time_days} days`
-                : `Risk ${forecast.current_score}% and ${forecast.velocity_per_week > 0 ? 'rising' : 'flat'}`}
+                ? `Projected to reach ${crossing.to_band} risk in about ${crossing.lead_time_days} day${crossing.lead_time_days === 1 ? '' : 's'}`
+                : `Risk ${forecast.current_score}% and ${forecast.velocity_per_week > 1.5 ? 'rising' : forecast.velocity_per_week < -1.5 ? 'falling' : 'steady'}`}
             </p>
           </div>
           <div className="text-right shrink-0">
@@ -736,7 +736,7 @@ function ScanProgress({ scan, onDismiss }) {
       ) : (
         <p className="text-sm text-gray-700 mt-2">
           {scan.alerts_created} new alert{scan.alerts_created === 1 ? '' : 's'},{' '}
-          {scan.alerts_updated} updated, {scan.no_alert} patients clear
+          {scan.alerts_updated} updated, {scan.no_alert} patient{scan.no_alert === 1 ? '' : 's'} clear
           {scan.unrouted ? `, ${scan.unrouted} unrouted` : ''}.
         </p>
       )}

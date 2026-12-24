@@ -328,7 +328,11 @@ def generate_week_narrative(
                     f"What this group is watched for: {group_focus}\n")
 
     if weekly:
-        if delta is None:
+        if delta is None and week_number > 0 and not observed:
+            delta_text = (f"This is a scheduled weekly check {week_number} week(s) after discharge. "
+                          "The patient is at home. NOTHING was received from this patient this week, "
+                          "so the score is carried forward unchanged from the last week that reported.")
+        elif delta is None:
             delta_text = ("This is week 0, the discharge baseline, with no prior week to compare "
                           "against.")
         else:
@@ -336,9 +340,11 @@ def generate_week_narrative(
                     if observed else
                     "NOTHING was received from this patient this week, so the score is carried "
                     "forward unchanged from the last week that reported.")
+            since = ("the last week" if days_since_prev is None or days_since_prev <= 8
+                     else f"the last readings, {days_since_prev} days earlier")
             delta_text = (f"This is a scheduled weekly check {week_number} week(s) after "
                           f"discharge. The patient is at home. {draw}\n"
-                          f"Change from last week: {delta:+.1f} points ({week_trend}).")
+                          f"Change from {since}: {delta:+.1f} points ({week_trend}).")
         prompt = (
             f"Post-discharge monitoring week {week_number} of 4.\n"
             f"{dx_line}"

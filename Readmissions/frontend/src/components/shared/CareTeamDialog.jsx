@@ -95,7 +95,7 @@ export default function CareTeamDialog({ patientIds, hospitalId, current, onClos
                 <option value="">No doctor</option>
                 {doctors.map((d) => (
                   <option key={d.doctor_id} value={d.doctor_id}>
-                    {d.name}{d.specialty ? ` · ${d.specialty}` : ''} ({d.patients} patients)
+                    {d.name}{d.specialty ? ` · ${d.specialty}` : ''} ({d.patients} patient{d.patients === 1 ? '' : 's'})
                   </option>
                 ))}
               </select>
@@ -113,7 +113,7 @@ export default function CareTeamDialog({ patientIds, hospitalId, current, onClos
                 {!single && <option value="__keep__">Leave as it is</option>}
                 <option value="">No case manager</option>
                 {caseManagers.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name} ({c.patients} patients)</option>
+                  <option key={c.id} value={c.id}>{c.name} ({c.patients} patient{c.patients === 1 ? '' : 's'})</option>
                 ))}
               </select>
               <span className="mt-1 block text-xs text-gray-500">
@@ -131,7 +131,7 @@ export default function CareTeamDialog({ patientIds, hospitalId, current, onClos
                     <input type="checkbox" checked={nurseIds.includes(n.id)} onChange={() => toggleNurse(n.id)}
                       className="accent-ns-navy" />
                     <span className="flex-1 text-gray-800">{n.name}</span>
-                    <span className="text-xs text-gray-500">{n.patients} patients</span>
+                    <span className="text-xs text-gray-500">{n.patients} patient{n.patients === 1 ? '' : 's'}</span>
                   </label>
                 ))}
               </div>

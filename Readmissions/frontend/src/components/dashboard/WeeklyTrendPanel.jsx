@@ -44,15 +44,15 @@ const FEED_ICON = {
   carried: History,
 };
 
-function SourceTag({ source, className = '' }) {
+function SourceTag({ source, className = '', large = false }) {
   if (!source?.feed) return null;
   const Icon = FEED_ICON[source.kind] || Radio;
   return (
     <span
       title={source.channel || ''}
-      className={`inline-flex items-center gap-1 text-[11px] text-gray-500 ${className}`}
+      className={`inline-flex items-center gap-1 ${large ? 'text-[13px] text-gray-700' : 'text-[11px] text-gray-500'} ${className}`}
     >
-      <Icon size={11} className="shrink-0" />
+      <Icon size={large ? 14 : 11} className="shrink-0" />
       <span>{source.feed}</span>
     </span>
   );
@@ -205,7 +205,44 @@ function MoodLines({ mood }) {
   );
 }
 
-function WeekCard({ week, patientId, weekly, seriesDiagnosis, group, groupFocus, newest = false, live = false }) {
+// One driving factor. The reading is always visible; what it means and where it
+// came from open on click, in body-size dark text so they read on a projector.
+// A factor with no explanation has nothing to open, so it is a plain row.
+// Urgent advice (the API's `urgent`) starts open; after that the reader's own
+// click decides.
+function DriverRow({ driver }) {
+  const [open, setOpen] = useState(Boolean(driver.urgent));
+  const reading = (
+    <span className="min-w-0 break-words">
+      <span className="font-medium">{driver.label}:</span>{' '}
+      <span className="font-semibold">{driver.value}</span>
+    </span>
+  );
+  if (!driver.explanation) {
+    return (
+      <div className="rounded-md border border-gray-200 px-3 py-2 text-sm text-gray-900">
+        <div>{reading}</div>
+        <SourceTag source={driver.source} large className="mt-1" />
+      </div>
+    );
+  }
+  return (
+    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}
+      className="group/driver rounded-md border border-gray-200">
+      <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 rounded-md px-3 py-2 text-sm text-gray-900 hover:bg-gray-50">
+        {reading}
+        <ChevronRight size={16} aria-hidden="true"
+          className="shrink-0 text-gray-500 transition-transform group-open/driver:rotate-90 motion-reduce:transition-none" />
+      </summary>
+      <div className="rounded-b-md border-t border-gray-200 bg-gray-50 px-3 py-2.5 text-sm leading-relaxed text-gray-800">
+        <p className="break-words">{driver.explanation}</p>
+        <SourceTag source={driver.source} large className="mt-2" />
+      </div>
+    </details>
+  );
+}
+
+function WeekCard({ week, patientId, weekly, seriesDiagnosis, group, groupFocus, newest = false, live = false, current = false }) {
   const explains = aiOn(useAiStatus(), 'insights');
   const [narrative, setNarrative] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -300,11 +337,11 @@ function WeekCard({ week, patientId, weekly, seriesDiagnosis, group, groupFocus,
         <span className="text-2xl font-black text-gray-800">{week.risk_score.toFixed(1)}%</span>
         <RiskBadge riskBand={week.risk_band} size="sm" />
       </div>
-      {/* A red flag needs assessing today whatever else improved this week, so
-          it sits above the drivers rather than among them. */}
+      {/* A red flag sits above the drivers rather than among them. It needs
+          assessing today only while it is the latest reading of a live series. */}
       {week.red_flags?.length > 0 && (
         <div className="mb-3 rounded-md bg-red-50 border border-red-200 px-2.5 py-1.5 text-xs text-red-800">
-          <span className="font-semibold">Red flag - assess today:</span> {week.red_flags.join(', ')}
+          <span className="font-semibold">{current ? 'Red flag - assess today:' : 'Red flag:'}</span> {week.red_flags.join(', ')}
         </div>
       )}
       <WeekAlert week={week} />
@@ -334,21 +371,7 @@ function WeekCard({ week, patientId, weekly, seriesDiagnosis, group, groupFocus,
       )}
       {!silent && week.drivers?.length > 0 && (
         <div className="space-y-2">
-          {week.drivers.map((d, idx) => (
-            <div key={idx} className="text-xs">
-              <div className="text-gray-700">
-                <span className="font-medium">{d.label}:</span> {d.value}
-              </div>
-              {/* What the reading means for this patient - the part a reader
-                  needs most, so it is not the faintest text on the card. */}
-              {d.explanation && (
-                <div className="mt-1 border-l-2 border-ns-navy/25 pl-2 leading-snug text-gray-600">
-                  {d.explanation}
-                </div>
-              )}
-              <SourceTag source={d.source} className="mt-0.5" />
-            </div>
-          ))}
+          {week.drivers.map((d, idx) => <DriverRow key={`${idx}|${d.label}|${d.value}`} driver={d} />)}
         </div>
       )}
 
@@ -516,6 +539,12 @@ export default function WeeklyTrendPanel({ patientId, compact = false, onLoaded 
   const weekly = trend.series_kind === 'weekly';
   const weeksToShow = compact ? trend.weeks.slice(-3) : trend.weeks;
   const live = Boolean(weekly && trend.live?.active);
+  // The last week with readings: what a call today would be about.
+  const lastRead = trend.weeks.filter((w) => w.observed !== false).at(-1)?.week_number;
+  // Red-flag advice must not sit on a calm banner, even after a silent week.
+  const flaggedNow = live && !trend.monitoring_ended
+    && trend.weeks.some((w) => w.week_number === lastRead && w.red_flags?.length > 0);
+  const banner = flaggedNow ? trendStatusConfig('action_required') : cfg;
   // Saying a figure is simulated is for SOURCE_ROLES only (roles.js); a display
   // courtesy - the API still sends discharge_baseline.source.
   const showSources = can(SOURCE_ROLES);
@@ -652,7 +681,7 @@ export default function WeeklyTrendPanel({ patientId, compact = false, onLoaded 
       )}
 
       {/* Recommended action banner */}
-      <div className={`border rounded-lg px-3 py-2.5 mb-4 text-sm ${cfg.soft} ${cfg.text}`}>
+      <div className={`border rounded-lg px-3 py-2.5 mb-4 text-sm ${trend.monitoring_ended ? 'bg-gray-50 border-gray-200 text-gray-700' : `${banner.soft} ${banner.text}`}`}>
         {trend.recommended_action}
       </div>
 
@@ -661,7 +690,7 @@ export default function WeeklyTrendPanel({ patientId, compact = false, onLoaded 
         <div className="grid grid-cols-3 sm:grid-cols-4 gap-3 mb-5">
           <div className="bg-gray-50 border border-gray-100 rounded-lg p-3">
             <div className="text-xs text-gray-500">{weekly ? 'Weeks Monitored' : 'Admissions Scored'}</div>
-            <div className="text-lg font-bold text-gray-800">{trend.weeks_tracked}</div>
+            <div className="text-lg font-bold text-gray-800">{weekly ? Math.max(0, trend.weeks_tracked - 1) : trend.weeks_tracked}</div>
           </div>
           <div className="bg-gray-50 border border-gray-100 rounded-lg p-3">
             <div className="text-xs text-gray-500">{weekly ? 'At Discharge' : 'First Admission'}</div>
@@ -717,7 +746,7 @@ export default function WeeklyTrendPanel({ patientId, compact = false, onLoaded 
       <div className={`grid gap-3 ${compact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'}`}>
         {weeksToShow.slice().reverse().map((week, i) => (
           <WeekCard key={week.week_number} week={week} patientId={patientId} weekly={weekly}
-                    newest={i === 0} live={live}
+                    newest={i === 0} live={live} current={live && week.week_number === lastRead}
                     seriesDiagnosis={trend.primary_diagnosis}
                     group={trend.clinical_group?.label}
                     groupFocus={trend.signal_plan?.focus} />

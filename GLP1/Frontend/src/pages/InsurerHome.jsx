@@ -43,7 +43,7 @@ export default function InsurerHome() {
         <div className="grid gap-3 grid-cols-2 lg:grid-cols-5">
           <Tile icon={Users} label="Members" value={stats.members.toLocaleString()} color="#1B4F8A" />
           <Tile icon={Activity} label="Taking it as prescribed" value={`${Math.round((stats.adherent / (stats.members || 1)) * 100)}%`}
-                sub={`${stats.adherent.toLocaleString()} members`} color="#2E7D32" />
+                sub={`${stats.adherent.toLocaleString()} member${stats.adherent === 1 ? '' : 's'}`} color="#2E7D32" />
           <Tile icon={AlertTriangle} label="Critical risk" value={stats.high_risk.toLocaleString()}
                 sub={`${Math.round(data.high_risk_line * 100)}% or more chance of stopping`} color="#C62828" />
           <Tile icon={Wallet} label="Annual drug spend" value={usd(stats.annual_spend)} color="#2E6DB4" />
@@ -103,7 +103,7 @@ export default function InsurerHome() {
               <li key={h.hospital_id || 'none'} className="px-5 py-3">
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="text-sm font-medium text-gray-800">{h.hospital}</span>
-                  <span className="text-xs text-gray-500">{h.members.toLocaleString()} members</span>
+                  <span className="text-xs text-gray-500">{h.members.toLocaleString()} member{h.members === 1 ? '' : 's'}</span>
                 </div>
                 <div className="mt-1 flex flex-wrap gap-x-4 text-xs text-gray-500">
                   <span><span style={{ color: '#C62828' }} className="font-semibold">{h.high_risk.toLocaleString()}</span> critical</span>
@@ -161,7 +161,7 @@ export default function InsurerHome() {
                   {g.label}
                 </div>
                 <div className="mt-0.5 text-xs text-gray-500">
-                  {g.members.toLocaleString()} members · {Math.round((g.adherence || 0) * 100)}% taking it as prescribed
+                  {g.members.toLocaleString()} member{g.members === 1 ? '' : 's'} · {Math.round((g.adherence || 0) * 100)}% taking it as prescribed
                 </div>
               </div>
               <div className="sm:text-right">

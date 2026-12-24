@@ -87,8 +87,8 @@ export default function ScorePanel({ overview }) {
 
       {result && (
         <Card title={result.history
-          ? `${result.rows.length.toLocaleString()} patients scored with ${result.model.name}`
-          : `${result.rows.length.toLocaleString()} rows scored with ${result.model.name}`}
+          ? `${result.rows.length.toLocaleString()} patient${result.rows.length === 1 ? '' : 's'} scored with ${result.model.name}`
+          : `${result.rows.length.toLocaleString()} row${result.rows.length === 1 ? '' : 's'} scored with ${result.model.name}`}
           right={<button type="button" onClick={exportCsv}
             className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50">
             <Download size={15} /> Download CSV</button>}>

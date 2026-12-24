@@ -108,7 +108,7 @@ export default function InsurerHome() {
               <li key={h.hospital_id || 'none'} className="px-5 py-3">
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="text-sm font-medium text-gray-900">{h.hospital}</span>
-                  <span className="text-xs text-gray-500">{h.members.toLocaleString()} members</span>
+                  <span className="text-xs text-gray-500">{h.members.toLocaleString()} member{h.members === 1 ? '' : 's'}</span>
                 </div>
                 <div className="mt-1 flex flex-wrap gap-x-4 text-xs text-gray-500">
                   <span><span className="font-semibold text-risk-high">{h.high_risk.toLocaleString()}</span> high risk</span>

@@ -52,6 +52,12 @@ def _float(value, default=0.0) -> float:
         return default
 
 
+def _last_read_week(weeks: list) -> int:
+    """The latest of these weeks that has readings; 0 is the discharge."""
+    return next((int(w.get("week") or 0) for w in reversed(weeks)
+                 if int(w.get("week") or 0) == 0 or w.get("observed") is not False), 0)
+
+
 def assess(weeks: list, today=None):
     """One patient's weeks, oldest first -> the watchlist entry, or None.
     `today` (the hospital's date) also counts silence by the calendar."""
@@ -90,7 +96,12 @@ def assess(weeks: list, today=None):
 
     reasons = [f"Red flag: {f}" for f in flags]
     if rose:
-        reasons.append(f"Risk up {delta:.1f} points in a week")
+        # Weeks nobody reported can lie between the two readings.
+        since = _last_read_week(weeks[:-1])
+        gap_weeks = int(latest.get("week") or 0) - since
+        reasons.append(f"Risk up {delta:.1f} points "
+                       + ("in a week" if gap_weeks <= 1
+                          else f"since {'discharge' if since == 0 else f'week {since}'}"))
     if band_up:
         reasons.append(f"Moved from {band_before} to {band}")
     return {

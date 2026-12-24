@@ -270,7 +270,7 @@ def prepare(db, hospital: str, today=None, write: bool = False, doctor: str = No
                               # Alerts are stamped on the server's local clock (doctor_service._now).
                               "prepared_local": datetime.now().strftime("%Y-%m-%d %H:%M:%S")})
     if write:
-        _refresh(db, [p for _, p, _, _ in plan])
+        _refresh(db, [p for _, p, _, _ in plan], today)
     return plan
 
 
@@ -342,12 +342,12 @@ def _move(db, pid: str, days: int) -> None:
         db[WEEKLY].update_one({"_id": doc["_id"]}, {"$set": {"week_date": _shift(doc.get("week_date"), days)}})
 
 
-def _refresh(db, pids: list) -> None:
+def _refresh(db, pids: list, today=None) -> None:
     from api.db_utils import get_latest_batch_date
     from api.worklist_summary import refresh
     batch = get_latest_batch_date(db, "patient_worklist")
     if pids and batch:
-        refresh(db, batch, pids)
+        refresh(db, batch, pids, today)
 
 
 # ------------------------------------------------------------ the more patients (--count)
@@ -827,7 +827,7 @@ def prepare_bulk(db, hospital: str, count: int, today=None, write: bool = False,
                        ("discharge_plans", plans_made)):
         for i in range(0, len(docs), 1000):
             db[name].insert_many(docs[i:i + 1000])
-    _refresh(db, pids)
+    _refresh(db, pids, today)
     return plan, report
 
 

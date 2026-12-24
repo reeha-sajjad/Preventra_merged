@@ -53,6 +53,7 @@ See api/mimic_scoring._split_driver.
 from __future__ import annotations
 
 import hashlib
+import re
 from datetime import date, datetime, timedelta
 
 import numpy as np
@@ -1282,6 +1283,7 @@ def week_sources(patient_id: str, origin: str = "programme",
 #
 # Thresholds are standard early-warning cut-offs (NEWS2 red-score values and the
 # usual sepsis screen). Like the weights, they are written here to be argued with.
+# An opening wound is here because its own advice is to be seen today (_rule_wound).
 
 RED_FLAGS = {
     "spo2":          (lambda v: v < 90, "oxygen saturation below 90%"),
@@ -1289,6 +1291,7 @@ RED_FLAGS = {
     "heart_rate":    (lambda v: v >= 130, "heart rate 130 or over"),
     "temperature_c": (lambda v: v >= 39.0, "temperature 39 C or over"),
     "new_confusion": (lambda v: v == "yes", "new confusion"),
+    "wound_status":  (lambda v: v == "opening", "wound opening"),
 }
 RED_FLAG_MIN_POINTS = 10.0
 
@@ -1306,6 +1309,49 @@ def red_flags(obs: dict) -> list:
         except TypeError:
             continue
     return out
+
+
+# Readings, beyond the red flags, whose explanation tells the reader to act
+# today. The trend page opens these rows by itself (api/main.py). Display only:
+# nothing here scores, flags or alerts.
+#
+# It goes by the reading, never by which phrasing the week happened to get: if
+# any wording of a reading says "today", every week with that reading counts.
+# tests/units/test_urgent_readings.py fails when a wording and this table disagree.
+#
+# signal -> (test, the groups whose wording says so; None for every group)
+URGENT_READINGS = {
+    "temperature_c":     (lambda v: v >= 38.0, None),
+    "wound_status":      (lambda v: v in ("discharge", "red"), None),
+    "antibiotic_course": (lambda v: v == "stopped_early", None),
+    "adherence_pct":     (lambda v: v < 50, ("sepsis_infection",)),
+    "heart_rate":        (lambda v: v >= 110, ("oncology",)),
+}
+
+
+def reading_is_urgent(signal: str, value, group: str = "general") -> bool:
+    """Whether the advice for this reading is to act today. Every red flag is."""
+    if value is None:
+        return False
+    if red_flags({signal: value}):
+        return True
+    test, groups = URGENT_READINGS.get(signal, (None, None))
+    if test is None or (groups is not None and group not in groups):
+        return False
+    try:
+        return bool(test(value))
+    except TypeError:
+        return False
+
+
+def reading_from_text(text):
+    """A reading back from how a driver shows it ("88%", "38.4 C", "stopped
+    early"), for a stored week that kept no raw readings."""
+    text = str(text or "").strip()
+    number = re.match(r"[-+]?\d+(?:\.\d+)?", text)
+    if number:
+        return float(number.group())
+    return text.replace(" ", "_") or None
 
 
 def weights_for(groups) -> dict:
@@ -1497,6 +1543,12 @@ def contact_gap(weeks: list, today=None) -> dict:
     while the patient is inside the MONITORING_DAYS window, is silence too.
     A discharge with no readings since counts from the discharge itself.
 
+    Neither is overdue once the MONITORING_DAYS window is over: silence then is
+    the end of monitoring, and a stored silent week from years ago is a record,
+    not a call to make today. weeks_without_contact still counts it. Without
+    `today`, or without any date to place the discharge, nobody can say the
+    window is over, so stored silence stays overdue.
+
     Returns {"weeks_without_contact": n, "last_contact_week": k,
     "last_contact_band": band, "last_contact_date": "YYYY-MM-DD" or None,
     "days_without_contact": d or None, "overdue": bool}. n is 0 when the
@@ -1515,29 +1567,30 @@ def contact_gap(weeks: list, today=None) -> dict:
 
     last_date = _as_date((last or {}).get("week_date"))
     late_days = None
-    now = _as_date(today)
-    if now is not None and last_date is not None:
-        discharged = _discharge_date(weeks)
-        inside = discharged is not None and (now - discharged).days <= MONITORING_DAYS
+    now, discharged = _as_date(today), _discharge_date(weeks)
+    dated = now is not None and discharged is not None
+    over = dated and (now - discharged).days > MONITORING_DAYS
+    if dated and not over and last_date is not None:
         elapsed = (now - last_date).days
-        if inside and elapsed > CONTACT_DUE_DAYS:
+        if elapsed > CONTACT_DUE_DAYS:
             late_days = elapsed
     return {"weeks_without_contact": max(silent, (late_days or 0) // 7),
             "last_contact_week": int((last or {}).get("week_number", 0) or 0),
             "last_contact_band": band,
             "last_contact_date": last_date.isoformat() if last_date else None,
             "days_without_contact": late_days,
-            "overdue": (silent > 0 or late_days is not None) and open_signs}
+            "overdue": (silent > 0 or late_days is not None) and open_signs and not over}
 
 
 def contact_gap_text(gap: dict) -> str:
     """How long a patient has gone without readings, for an overdue contact:
     "No readings for 12 days since week 2" - in days when the calendar showed
-    it, in weeks when stored silent weeks did."""
+    it, in weeks ("for a week", "for 2 weeks") when stored silent weeks did."""
     since = gap["last_contact_week"]
     if gap.get("days_without_contact") is not None:
-        n, unit = gap["days_without_contact"], "day"
+        n = gap["days_without_contact"]
+        span = f"{n} day{'s' if n != 1 else ''}"
     else:
-        n, unit = gap["weeks_without_contact"], "week"
-    return (f"No readings for {n} {unit}{'s' if n != 1 else ''} since "
-            + ("discharge" if since == 0 else f"week {since}"))
+        n = gap["weeks_without_contact"]
+        span = "a week" if n == 1 else f"{n} weeks"
+    return f"No readings for {span} since " + ("discharge" if since == 0 else f"week {since}")

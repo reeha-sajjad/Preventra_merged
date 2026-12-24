@@ -115,7 +115,7 @@ export default function ForecastPanel({ patientId }) {
           </h3>
           <p className={`text-sm mt-1 ${tone.text} font-medium`}>
             {crossing
-              ? `On track to reach ${crossing.to_band} risk in about ${crossing.lead_time_days} days`
+              ? `On track to reach ${crossing.to_band} risk in about ${crossing.lead_time_days} day${crossing.lead_time_days === 1 ? '' : 's'}`
               : forecast.severity === 'none'
                 ? 'No warning signs this week'
                 : `${forecast.triggers.length} warning sign${forecast.triggers.length === 1 ? '' : 's'} this week`}
@@ -133,7 +133,10 @@ export default function ForecastPanel({ patientId }) {
           <Figure
             label="Per week"
             value={`${forecast.velocity_per_week > 0 ? '+' : ''}${forecast.velocity_per_week}`}
-            sub={forecast.acceleration > 0 ? 'accelerating' : 'steady'}
+            // 1.5 is VELOCITY_NOISE_BAND (models/early_warning.py): below it, noise.
+            sub={forecast.triggers.some((t) => t.code === 'accelerating') ? 'accelerating'
+              : forecast.velocity_per_week > 1.5 ? 'rising'
+              : forecast.velocity_per_week < -1.5 ? 'falling' : 'steady'}
           />
           <Figure
             label={`In ${forecast.horizon_weeks} wks`}

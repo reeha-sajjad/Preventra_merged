@@ -84,7 +84,7 @@ Token storage differs per surface, on purpose:
 |---|---|---|
 | Portal | `portal_token` | `sessionStorage` |
 | Readmissions FE | `shared_auth_token` | `sessionStorage` |
-| GLP-1 FE | `glp1_token` / `glp1_user` | `localStorage` |
+| GLP-1 FE | `glp1_token` / `glp1_user` / `glp1_token_at` | `sessionStorage` per tab; `localStorage` keeps the latest sign-in (read only when no open GLP-1 tab answers) and `preventra.glp1.signedOutAt` |
 
 ---
 
@@ -115,7 +115,7 @@ Accounts are deliberately held apart from either product's data. `user_admin.py`
 | Which menu items a role gets | `frontend/src/roles.js` | `Frontend/src/context/RoleContext.jsx` |
 | User Management screen | `frontend/src/components/shared/UserManagement.jsx` | `Frontend/src/components/shared/UserManagement.jsx` |
 | Loading sequence | `frontend/src/hooks/useAppLoader.js` + `components/LoadingScreen.jsx` | `Frontend/src/hooks/useAppLoader.js` + `components/shared/LoadingScreen.jsx` |
-| Sign-out (overlay, `/auth/logout`, relay receiver) | `frontend/src/api/auth.js` + `api/signingOut.js` + `styles/preventra-tokens.css` | `Frontend/src/context/AuthContext.jsx` + `context/signingOut.js` + `styles/preventra-tokens.css` |
+| Sign-out (overlay, `/auth/logout`, relay receiver) | `frontend/src/api/auth.js` + `api/signingOut.js` + `styles/preventra-tokens.css` | `Frontend/src/context/AuthContext.jsx` + `context/tabSession.js` + `context/signingOut.js` + `styles/preventra-tokens.css` |
 | Role labels / hints | `roles.js`, `AppSwitcher.jsx` | `RoleContext.jsx` — **and `Portal/index.html`** |
 
 The Portal is the third copy of `ROLE_LABELS`, `ROLE_HINTS` and `HOSPITAL_ROLES`.

@@ -3,13 +3,12 @@ import { useModelInfo } from '../hooks/useModelInfo';
 import { ProgressBar } from '../components/shared';
 import { useRole } from '../context/RoleContext';
 import { useAuth } from '../context/AuthContext';
+// Stable, module-level: UserManagement reloads whenever this function changes.
+import { getToken } from '../context/tabSession';
 import { AUTH_BASE } from '../data/api';
 import UserManagement from '../components/shared/UserManagement';
 import PageState from '../components/shared/PageState';
 import { AccountCard, PasswordCard } from '../components/settings/AccountCards';
-
-// Stable, module-level: UserManagement reloads whenever this function changes.
-const getToken = () => localStorage.getItem('glp1_token');
 
 // Talha's goal for each metric when the model was trained (Model/model.ipynb).
 const METRIC_TARGET = 0.75;

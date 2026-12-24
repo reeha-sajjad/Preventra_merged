@@ -184,34 +184,28 @@ function DiagnosisCell({ row, highlight }) {
 // ---------------------------------------------------------------------------
 // Change since discharge
 // ---------------------------------------------------------------------------
-// `since` is the smaller form under the table's risk bar, which says what the
-// change is measured from.
-function DeltaCell({ delta, since = false }) {
+// On the phone card only; the table shows the discharge score itself (RiskCell).
+function DeltaCell({ delta }) {
   if (delta === null || delta === undefined) {
     return <span className="text-xs text-gray-300">—</span>;
   }
   const rounded = parseFloat(delta);
-  const size = since ? 'text-xs font-medium' : 'text-sm font-bold';
-  const arrow = since ? 12 : 14;
-  const suffix = since ? ' since discharge' : '';
   if (rounded > 0.4) {
     return (
-      <span className={`inline-flex items-center ${size} text-risk-high`}>
-        <ArrowUp size={arrow} className="mr-0.5" />+{rounded.toFixed(1)}{suffix}
+      <span className="inline-flex items-center text-sm font-bold text-risk-high">
+        <ArrowUp size={14} className="mr-0.5" />+{rounded.toFixed(1)}
       </span>
     );
   }
   if (rounded < -0.4) {
     return (
-      <span className={`inline-flex items-center ${size} text-risk-low`}>
-        <ArrowDown size={arrow} className="mr-0.5" />{rounded.toFixed(1)}{suffix}
+      <span className="inline-flex items-center text-sm font-bold text-risk-low">
+        <ArrowDown size={14} className="mr-0.5" />{rounded.toFixed(1)}
       </span>
     );
   }
   return (
-    <span className={`${since ? 'text-xs' : 'text-sm'} font-medium text-gray-500`}>
-      {since && rounded > 0 ? '+' : ''}{rounded.toFixed(1)}{suffix}
-    </span>
+    <span className="text-sm font-medium text-gray-500">{rounded.toFixed(1)}</span>
   );
 }
 
@@ -276,7 +270,7 @@ const scoreHistory = (row) => {
   return `Latest score after ${weeks} week${weeks === 1 ? '' : 's'} of monitoring`;
 };
 
-// The current score on a 0-100 bar, with its band and how it has moved.
+// The current score on a 0-100 bar, with its band and what it was at discharge.
 function RiskCell({ row, ticks }) {
   const score = parseFloat(row.risk_score);
   const known = Number.isFinite(score);
@@ -300,9 +294,7 @@ function RiskCell({ row, ticks }) {
       </div>
       <div className="mt-1 flex items-center gap-2">
         <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${band.pill}`}>{band.label}</span>
-        {!monitored ? <span className="text-xs text-gray-500">At discharge</span>
-          : row.trend_delta != null ? <DeltaCell delta={row.trend_delta} since />
-          : <span className="text-xs text-gray-500">was {was}% at discharge</span>}
+        <span className="text-xs text-gray-500">{monitored ? `${was}% at discharge` : 'At discharge'}</span>
       </div>
     </div>
   );
@@ -373,13 +365,14 @@ export default function PatientWorklist({ onSelectPatient, refreshKey = 0 }) {
   const [assigning, setAssigning] = useState(null);       // patient ids in the dialog
   const [reloadKey, setReloadKey] = useState(0);
 
-  // The band column is gone; a saved ?sort=band- link means the same order by score.
-  const sort = (searchParams.get('sort') || 'score-desc').replace(/^band-/, 'score-');
+  // The band column and the "Since Discharge" sort are gone; a saved ?sort=band- or
+  // ?sort=delta- link sorts by the current score, so the headers can show the order.
+  const sort = (searchParams.get('sort') || 'score-desc').replace(/^(band|delta)-/, 'score-');
   // The server turns these two into score-desc for redacted roles, so the
   // headers say the same.
   const headerSort = redacted && /^(diagnosis|driver)-/.test(sort) ? 'score-desc' : sort;
-  // "Since Discharge" sorts from inside the Current Risk header.
-  const sortedColumn = headerSort.split('-')[0].replace('delta', 'score');
+  // "At Discharge" (the discharge score) sorts from inside the Current Risk header.
+  const sortedColumn = headerSort.split('-')[0].replace('baseline', 'score');
 
   const insurer = can(INSURER_ROLES);
   const offeredColumns = COLUMNS
@@ -700,7 +693,7 @@ export default function PatientWorklist({ onSelectPatient, refreshKey = 0 }) {
                   {c.key === 'score' ? (
                     <div className="flex flex-col items-start gap-1">
                       <SortButton label={c.label} column="score" sort={headerSort} onSort={handleSort} />
-                      <SortButton label="Since Discharge" column="delta" sort={headerSort}
+                      <SortButton label="At Discharge" column="baseline" sort={headerSort}
                         onSort={handleSort} small />
                     </div>
                   ) : c.sortable ? (

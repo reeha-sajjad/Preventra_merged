@@ -367,10 +367,13 @@ def create_alert(db, patient_id: str, forecast_result: dict,
     return alert, True
 
 
-def scan_cohort(db, forecast_fn, limit: Optional[int] = None,
-                progress=None, patient_ids: Optional[list] = None) -> dict:
+def scan_cohort(db, forecast_fn, patient_ids: list, limit: Optional[int] = None,
+                progress=None) -> dict:
     """
-    Run the forecast across every monitored patient and raise what it finds.
+    Run the forecast across these patients and raise what it finds.
+
+    The list is required: who is still being monitored is decided once, in
+    forecasting.raise_alerts, and a missing list must not mean everybody.
 
     `forecast_fn(patient_id) -> (forecast, patient_meta, assigned_doctor_id)` is
     injected rather than imported so this module stays free of the query layer
@@ -383,8 +386,6 @@ def scan_cohort(db, forecast_fn, limit: Optional[int] = None,
     """
     from pymongo import InsertOne, UpdateOne
 
-    if patient_ids is None:
-        patient_ids = db["weekly_monitoring"].distinct("patient_id")
     if limit:
         patient_ids = patient_ids[:limit]
 

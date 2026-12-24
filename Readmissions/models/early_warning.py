@@ -222,7 +222,7 @@ def _universal_flags(obs: dict, prev: Optional[dict]) -> list:
         flags.append(_flag(
             "disengagement", "engagement", "high",
             "Patient has disengaged from the discharge plan",
-            f"Adherence {adherence if adherence is not None else 'unknown'}%, "
+            f"Adherence {'unknown' if adherence is None else f'{adherence:g}%'}, "
             f"refill {refill or 'unknown'}, follow-up {followup or 'unknown'}.",
             "Missed medication, missed refills and missed follow-up occurring together "
             "describe a patient who is no longer on the plan, not three separate "
@@ -238,6 +238,32 @@ def _universal_flags(obs: dict, prev: Optional[dict]) -> list:
                 "A sudden drop is a different event from chronically poor adherence. "
                 "Something changed this week - a side effect, a cost, a new confusion."))
     return flags
+
+
+# Stored wound reading (ingestion/schema.Readings) -> severity, title. "clean" raises nothing.
+_WOUND_FLAGS = {
+    "opening": ("critical", "Wound opening"),
+    "discharge": ("critical", "Discharge from the wound"),
+    "red": ("high", "Redness around the wound"),
+}
+
+# Stored ankle swelling -> severity, title, rationale. "none" raises nothing.
+_SWELLING_FLAGS = {
+    "marked": ("high", "Marked ankle swelling",
+               "Swelling this marked is visible fluid retention. Read it with the weight: "
+               "the two rising together point to congestion."),
+    "mild": ("moderate", "Mild ankle swelling",
+             "Peripheral oedema corroborates a fluid trend but is a late and "
+             "unreliable signal on its own."),
+}
+
+# Stored sputum change -> severity, title, detail. "none" raises nothing.
+_SPUTUM_FLAGS = {
+    "both": ("high", "More sputum, and a change in colour",
+             "Sputum: more than usual and changed colour."),
+    "purulent": ("high", "Change in sputum colour", "Sputum: changed colour."),
+    "volume": ("moderate", "More sputum than usual", "Sputum: more than usual."),
+}
 
 
 def _group_flags(group: str, obs: dict, prev: Optional[dict]) -> list:
@@ -274,13 +300,12 @@ def _group_flags(group: str, obs: dict, prev: Optional[dict]) -> list:
                 f"{obs['orthopnoea_pillows']:g} pillows.",
                 "Orthopnoea is congestion the patient can feel, and usually appears "
                 "after the weight has already moved."))
-        if obs.get("ankle_swelling") in ("worse", "new"):
+        swelling = obs.get("ankle_swelling")
+        if swelling in _SWELLING_FLAGS:
+            severity, title, rationale = _SWELLING_FLAGS[swelling]
             flags.append(_flag(
-                "hf_oedema", "symptoms", "moderate",
-                f"Ankle swelling reported as {obs['ankle_swelling']}",
-                f"Ankle swelling: {obs['ankle_swelling']}.",
-                "Peripheral oedema corroborates a fluid trend but is a late and "
-                "unreliable signal on its own."))
+                "hf_oedema", "symptoms", severity, title,
+                f"Ankle swelling: {swelling}.", rationale))
 
     elif group == "renal":
         if weight is not None and sbp is not None and weight >= 2.0 and sbp >= 160:
@@ -310,14 +335,14 @@ def _group_flags(group: str, obs: dict, prev: Optional[dict]) -> list:
             flags.append(_flag(
                 "resp_rescue_overuse", "symptoms", "high",
                 "Heavy reliance on rescue inhaler",
-                f"{obs['rescue_inhaler_uses']:g} uses per day.",
+                f"{obs['rescue_inhaler_uses']:g} uses this week.",
                 "Escalating reliever use is the standard marker of losing control, "
                 "and it rises before saturation falls."))
-        if obs.get("sputum_change") in ("purulent", "increased"):
+        sputum = obs.get("sputum_change")
+        if sputum in _SPUTUM_FLAGS:
+            severity, title, detail = _SPUTUM_FLAGS[sputum]
             flags.append(_flag(
-                "resp_sputum", "symptoms", "high",
-                f"Sputum reported as {obs['sputum_change']}",
-                f"Sputum change: {obs['sputum_change']}.",
+                "resp_sputum", "symptoms", severity, title, detail,
                 "A change in sputum colour or volume is a recognised exacerbation "
                 "criterion and often the first thing the patient notices."))
 
@@ -329,18 +354,19 @@ def _group_flags(group: str, obs: dict, prev: Optional[dict]) -> list:
                 f"Temperature {temp:.1f} °C.",
                 "Recurrent fever after treatment for sepsis is treated as relapse "
                 "until proven otherwise."))
-        if obs.get("new_confusion"):
+        # Stored as "yes" or "no" (ingestion/schema.Readings), and "no" is truthy.
+        if obs.get("new_confusion") in ("yes", True):
             flags.append(_flag(
                 "sepsis_confusion", "symptoms", "critical",
                 "New confusion reported",
                 "New confusion since last week.",
                 "New confusion is part of every sepsis screening tool and can be the "
                 "only sign in older patients, who often do not mount a fever."))
-        if obs.get("antibiotic_course") in ("stopped early", "incomplete"):
+        if obs.get("antibiotic_course") == "stopped_early":
             flags.append(_flag(
                 "sepsis_course_incomplete", "engagement", "high",
                 "Antibiotic course not completed",
-                f"Antibiotic course: {obs['antibiotic_course']}.",
+                "Antibiotic course: stopped early.",
                 "An unfinished course after a serious infection is a direct and "
                 "avoidable route back to hospital."))
 
@@ -389,11 +415,12 @@ def _group_flags(group: str, obs: dict, prev: Optional[dict]) -> list:
                 "Gaps in it translate fairly directly into recurrence risk."))
 
     elif group == "surgical_injury":
-        if obs.get("wound_status") in ("infected", "discharging", "dehiscence"):
+        wound = obs.get("wound_status")
+        if wound in _WOUND_FLAGS:
+            severity, title = _WOUND_FLAGS[wound]
             flags.append(_flag(
-                "surg_wound", "symptoms", "critical",
-                f"Wound reported as {obs['wound_status']}",
-                f"Wound status: {obs['wound_status']}.",
+                "surg_wound", "symptoms", severity, title,
+                f"Wound: {wound}.",
                 "Surgical site infection is the leading cause of readmission after "
                 "an operation and worsens quickly without review."))
         if temp is not None and temp >= 38.0:
@@ -488,11 +515,21 @@ def forecast(weeks: list, group: str = "general",
     previous = observed[-2] if len(observed) >= 2 else None
     obs = current.get("monitoring") or {}
     prev_obs = (previous or {}).get("monitoring") or {}
+    weight_prev = prev_obs
+    # A week nobody reported repeats the last readings. They still stand, but
+    # they are one reading, not two weeks in a row of it: nothing changed "this
+    # week", and a steady weight gain is judged on the last two weeks actually
+    # read.
+    if int(current.get("week_number", 0) or 0) > 0 and current.get("observed") is False:
+        read = [w for w in observed
+                if int(w.get("week_number", 0) or 0) == 0 or w.get("observed") is not False]
+        prev_obs = {}
+        weight_prev = (read[-2].get("monitoring") or {}) if len(read) >= 2 else {}
 
     current_score = float(current["risk_score"])
     current_week = int(current.get("week_number", len(observed) - 1))
 
-    triggers = _universal_flags(obs, prev_obs) + _group_flags(group, obs, prev_obs)
+    triggers = _universal_flags(obs, prev_obs) + _group_flags(group, obs, weight_prev)
     triggers += _red_flag_trigger(obs, triggers)
 
     # ---- trajectory --------------------------------------------------------
@@ -539,7 +576,7 @@ def forecast(weeks: list, group: str = "general",
             "projected_band_crossing", "trajectory",
             "high" if band_crossing["to_band"] == "High" else "moderate",
             f"On track to reach {band_crossing['to_band']} risk in about "
-            f"{band_crossing['lead_time_days']} days",
+            f"{band_crossing['lead_time_days']} day{'' if band_crossing['lead_time_days'] == 1 else 's'}",
             f"Rising {velocity:+.1f} points per week from {current_score:.1f}; "
             f"projected {projected_score:.1f} by week {current_week + horizon_weeks}.",
             "The score has not crossed yet. Acting now is the entire point of "

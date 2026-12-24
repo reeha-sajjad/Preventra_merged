@@ -69,11 +69,11 @@ export default function HospitalStrip() {
               `≥${Math.round(data.high_risk_threshold * 100)}% predicted risk`, '#EF6C00', '/patients?min_risk=75')}
               {hasStaff && data.staff ? (<>
         {tile(Stethoscope, 'Doctors', data.staff.doctors.toLocaleString(),
-              data.no_doctor ? `${data.no_doctor.toLocaleString()} patients without a doctor` : 'All patients assigned',
+              data.no_doctor ? `${data.no_doctor.toLocaleString()} patient${data.no_doctor === 1 ? '' : 's'} without a doctor` : 'All patients assigned',
               data.no_doctor ? '#EF6C00' : '#2E7D32',
               data.no_doctor ? '/patients?unassigned=doctor' : '/staff')}
         {tile(HeartPulse, 'Hospital nurses', data.staff.nurses.toLocaleString(),
-              data.no_nurse ? `${data.no_nurse.toLocaleString()} patients without a hospital nurse` : 'All patients assigned',
+              data.no_nurse ? `${data.no_nurse.toLocaleString()} patient${data.no_nurse === 1 ? '' : 's'} without a hospital nurse` : 'All patients assigned',
               data.no_nurse ? '#EF6C00' : '#2E7D32',
               data.no_nurse ? '/patients?unassigned=nurse' : '/staff')}
       </>) : (<>

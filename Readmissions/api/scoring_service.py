@@ -578,7 +578,8 @@ def _alerts_for(db, patient_ids: list) -> Optional[dict]:
     Raise the alerts these new weeks call for, as soon as they are scored. The
     forecast scan used to run only when a superadmin pressed it, so a red flag
     that arrived by upload sat on the patient's card with nobody told. A failed
-    check is logged and the nightly sweep tries again; it never fails scoring.
+    check is logged and never fails scoring; the nightly sweep tries again for
+    patients still being monitored.
     """
     if not patient_ids:
         return None

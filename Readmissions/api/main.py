@@ -56,12 +56,13 @@ from api.chatbot_queries import _patient_id_filter
 from api.ai_insights import generate_roi_rationale, generate_week_narrative
 from models import early_warning, mood_screen
 from models.patient_ids import hash_key
-from api.forecasting import ForecastContext, mimic_scoring_bands  # noqa: E402
+from api.forecasting import ForecastContext, mimic_scoring_bands, raise_alerts  # noqa: E402
 from models.monitoring_rules import (CONTACT_DUE_DAYS, MONITORING_DAYS, _discharge_date,
                                      RED_FLAGS, CARRIED_FORWARD_SOURCE, CARRY, DISEASE_NEUTRAL,
                                      LABEL_TO_SIGNAL, MODEL_SOURCE, SIGNAL_RULES,
                                      contact_gap, contact_gap_text, score_week, signal_plan,
-                                     signals_for, source_for, variant_for, week_sources)
+                                     signals_for, source_for, variant_for, week_sources,
+                                     reading_from_text, reading_is_urgent)
 from ingestion import scheduler as hospital_clock
 from models.discharge_baseline import (derive_baseline, describe as describe_baseline,
                                        relative_observations)
@@ -898,7 +899,8 @@ def get_patients(request: Request,
                  sort: str = Query("score-desc", description="<column>-asc|desc"),
                  doctor: Optional[str] = Query(None, description="registry doctor_id"),
                  nurse: Optional[str] = Query(None, description="nurse account id"),
-                 unassigned: Optional[str] = Query(None, description="doctor | nurse")):
+                 unassigned: Optional[str] = Query(None, description="doctor | nurse | case_manager"),
+                 case_manager: Optional[str] = Query(None, description='case manager account id, or "me"')):
     """
     The patient worklist.
 
@@ -921,8 +923,10 @@ def get_patients(request: Request,
     # below - keyed by the query - can never hand one account another's total.
     query: dict = {"batch_date": batch_date, **access.scope_query(_scope(request))}
     # The Staff page's drill-down and the Overview's "no doctor" link.
+    if case_manager == "me":
+        case_manager = str(request.state.user["_id"])
     care = hospital.care_filter(db, _scope(request), doctor=doctor, nurse=nurse,
-                                unassigned=unassigned)
+                                unassigned=unassigned, case_manager=case_manager)
     if care is not None:
         query["$and"] = query.get("$and", []) + [{"patient_id": {"$in": access.id_variants(care)}}]
     # A hospital admin or insurer sees the overview layer here. Filtering or
@@ -1423,7 +1427,7 @@ def _origin_of(doc: dict) -> str:
     return "patient_reported" if doc.get("reported_by") else str(doc.get("source", ""))
 
 
-def _drivers_with_sources(doc: dict, patient_id: str) -> list:
+def _drivers_with_sources(doc: dict, patient_id: str, group: str = "general") -> list:
     """
     Parse a weekly document's drivers and attribute each to the feed it came
     from.
@@ -1432,11 +1436,17 @@ def _drivers_with_sources(doc: dict, patient_id: str) -> list:
     patient and signal, so a document written before this existed still gets
     the same answer as one written after, and no migration was needed. They are
     also placeholders - see models/monitoring_rules.SIGNAL_FEEDS.
+
+    `urgent` says the advice is to act today (monitoring_rules.reading_is_urgent),
+    worked out here for the same reason.
     """
     origin = _origin_of(doc)
     from_model = doc.get("week_number") == 0 or doc.get("scored_by") == "model"
     observed = bool(doc.get("observed", True))
 
+    group = doc.get("clinical_group") or group
+    readings, flagged = doc.get("monitoring"), doc.get("red_flags") or []
+    readings = readings if isinstance(readings, dict) else {}
     drivers = _extract_drivers_from_row(doc)
     for d in drivers:
         signal = LABEL_TO_SIGNAL.get(d["label"])
@@ -1448,6 +1458,13 @@ def _drivers_with_sources(doc: dict, patient_id: str) -> list:
             d["source"] = dict(CARRIED_FORWARD_SOURCE)
         else:
             d["source"] = source_for(signal, patient_id, origin)
+        # A held week's readings are old ones: nothing to act on today. A model's
+        # inputs are not readings, even under a weekly signal's label.
+        reading = readings.get(signal)
+        if reading is None:
+            reading = reading_from_text(d["value"])
+        d["urgent"] = observed and not from_model and signal is not None and (
+            signal in flagged or reading_is_urgent(signal, reading, group))
     return drivers
 
 
@@ -1497,6 +1514,11 @@ def _weekly_trend_response(patient_id: str, docs: list) -> dict:
     # and says so. Measuring each card from the one before it made a silent
     # fortnight read as "+0.0, +0.0, +36.1 in 7 days". Real check-ins that skip
     # a week have no document for it, so the gap comes from the dates too.
+    #
+    # Silence after warning signs: the score is only held, and nobody knows how
+    # the patient has gone since (models/monitoring_rules.contact_gap).
+    today = hospital_clock.today()
+    contact = contact_gap(docs, today)
     weeks, last = [], None          # last: (score, week number, days after discharge)
     for i, doc in enumerate(docs):
         try:
@@ -1519,8 +1541,10 @@ def _weekly_trend_response(patient_id: str, docs: list) -> dict:
             held = last[1] if last else 0
             interval = ("no readings this week - score held from "
                         + ("discharge" if held == 0 else f"week {held}"))
-        elif gap_days in (None, 7) or (since_week is not None and since_week == wk - 1 and gap_days <= 8):
+        elif gap_days is None:
             interval = "7 days later"
+        elif since_week == wk - 1:
+            interval = f"{gap_days} day{'' if gap_days == 1 else 's'} later"
         elif since_week == 0:
             interval = f"{gap_days} days after discharge - the first readings since"
         else:
@@ -1531,7 +1555,7 @@ def _weekly_trend_response(patient_id: str, docs: list) -> dict:
         # attributed to the model rather than to a home device.
         origin = _origin_of(doc)
         from_model = wk == 0 or doc.get("scored_by") == "model"
-        drivers = _drivers_with_sources(doc, patient_id)
+        drivers = _drivers_with_sources(doc, patient_id, group["group"])
 
         if from_model:
             sources = [{**MODEL_SOURCE, "signals": ["94 discharge-time features"]}]
@@ -1560,8 +1584,11 @@ def _weekly_trend_response(patient_id: str, docs: list) -> dict:
             "days_since_prev": None if wk == 0 else (gap_days or 7),
             "interval_label": interval,
             "observed": observed,
-            # A silent week after warning signs: someone should be calling.
-            "contact_overdue": (not observed) and contact_gap(docs[:i + 1])["overdue"],
+            # A silent week after warning signs, with nothing heard since:
+            # someone should be calling. A silent week that later readings
+            # followed, or one from a window that is over, asks for nothing.
+            "contact_overdue": ((not observed) and contact["overdue"]
+                                and wk > contact["last_contact_week"]),
             # Which week's readings a silent week is still showing.
             "held_from_week": (last[1] if last else 0) if (wk > 0 and not observed) else None,
             "rapid_return": False,
@@ -1586,18 +1613,32 @@ def _weekly_trend_response(patient_id: str, docs: list) -> dict:
     # trend says.
     if docs and docs[-1].get("red_flags"):
         status = "action_required"
-    # So does silence after warning signs: the score is only held, and nobody
-    # knows how the patient has gone since (models/monitoring_rules.contact_gap).
-    contact = contact_gap(docs, hospital_clock.today())
     action = _WEEKLY_STATUS_ACTIONS[status]
-    flagged = [RED_FLAGS[k][1] for k in ((docs[-1].get("red_flags") or []) if docs else []) if k in RED_FLAGS]
+    if status == "action_required" and weeks[-1]["delta_since_week"] is not None:
+        # The rise is over the weeks nobody reported, not one of them.
+        action = action.replace("within a single monitoring week", "since the last readings")
+    # The last week with readings: week 0, or one not marked silent.
+    read = next((d for d in reversed(docs)
+                 if int(d.get("week_number", 0) or 0) == 0 or d.get("observed") is not False), None)
+    flagged, read_flags = ([RED_FLAGS[k][1] for k in ((d or {}).get("red_flags") or []) if k in RED_FLAGS]
+                           for d in (docs[-1] if docs else None, read))
+    # Monitoring ends after the 30-day window. A red flag in the last readings or
+    # the latest week holds that off for the days a last check-in may be late:
+    # "no action is due" beside a days-old red flag would be unsafe.
+    discharged = _discharge_date(docs)
+    elapsed = (today - discharged).days if discharged else None
+    grace = CONTACT_DUE_DAYS if flagged or read_flags else 0
+    ended = elapsed is not None and elapsed > MONITORING_DAYS + grace
+    if not ended and elapsed is not None and elapsed > MONITORING_DAYS:
+        # A silent week since does not answer the flag.
+        flagged = flagged or read_flags
     if flagged:
         # The general "action required" advice is about a sharp one-week rise;
         # a red flag is a different reason and needs its own words.
         action = (f"Red flag in the latest readings ({', '.join(flagged)}). Assess the patient today, "
                   "whatever the trend shows: contact them, review symptoms and medicines, and decide "
                   "whether they need to be seen now rather than at the next review.")
-    if contact["overdue"]:
+    if contact["overdue"]:             # so does silence after warning signs
         status = "action_required"
         action = (contact_gap_text(contact)
                   + f", when this patient was {contact['last_contact_band'] or 'flagged'}. Contact the "
@@ -1605,12 +1646,11 @@ def _weekly_trend_response(patient_id: str, docs: list) -> dict:
                   "how they have gone are a reason to escalate, not to wait.")
     first, latest = (scores[0], scores[-1]) if scores else (0.0, 0.0)
 
-    # Whether the patient is still inside the monitoring window (plus the days
-    # a last check-in is allowed to be late). The chart pulses its latest point
-    # only while this is true; afterwards the latest point is just the last one.
-    today = hospital_clock.today()
-    discharged = _discharge_date(docs)
-    elapsed = (today - discharged).days if discharged else None
+    # Once monitoring has ended nothing in it is a warning for today. The status
+    # stays the worklist's; only the advice changes.
+    if ended:
+        action = (f"Monitoring ended on {(discharged + timedelta(days=MONITORING_DAYS)).isoformat()}. "
+                  "These readings are a record; no action is due from them.")
 
     return {
         "patient_id": patient_id,
@@ -1629,7 +1669,8 @@ def _weekly_trend_response(patient_id: str, docs: list) -> dict:
         "recommended_action": action,
         "contact": contact,
         "live": {"as_of": today.isoformat(), "days_since_discharge": elapsed,
-                 "active": elapsed is not None and 0 <= elapsed <= MONITORING_DAYS + CONTACT_DUE_DAYS},
+                 "active": elapsed is not None and elapsed >= 0 and not ended},
+        "monitoring_ended": ended,
         "weeks_tracked": len(weeks),
         "first_score": first,
         "latest_score": latest,
@@ -3892,10 +3933,8 @@ def _run_forecast_scan_task(scan_id: str, limit: Optional[int]) -> None:
 
     try:
         run["current_step"] = "loading"
-        ctx = ForecastContext(db)
-        run["cohort"] = len(ctx.weeks)
-        result = doctor_service.scan_cohort(db, ctx.for_patient, limit=limit,
-                                            progress=progress)
+        # The nightly sweep's own function, so both cover the same patients.
+        result = raise_alerts(db, limit=limit, progress=progress)
         run.update(result)
         run["status"] = "Completed"
         run["current_step"] = "done"
@@ -3911,12 +3950,12 @@ def _run_forecast_scan_task(scan_id: str, limit: Optional[int]) -> None:
 @app.post("/api/forecast/scan")
 def run_forecast_scan(payload: ScanRequest, request: Request):
     """
-    Sweep the monitored cohort and raise alerts for anything high or critical.
+    Sweep the patients still being monitored, as the nightly sweep does, and
+    raise alerts for anything high or critical.
 
-    Returns immediately with a scan id. Reading 20,000 weekly documents off a
-    small Atlas tier takes over a minute before any forecasting starts, which is
-    past the point where an HTTP client gives up - so the sweep runs on a thread
-    and the caller polls /api/forecast/scan/{scan_id}.
+    Returns immediately with a scan id. Reading the weekly documents of every
+    monitored patient can take longer than an HTTP client waits - so the sweep
+    runs on a thread and the caller polls /api/forecast/scan/{scan_id}.
 
     Safe to run repeatedly: one alert per patient per monitoring week, updated
     rather than duplicated, and reopened only if the severity has worsened.

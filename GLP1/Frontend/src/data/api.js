@@ -1,4 +1,5 @@
 import { endSession } from "../context/AuthContext";
+import { getToken, ACTING_HOSPITAL_KEY } from "../context/tabSession";
 
 const BASE = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 
@@ -9,14 +10,13 @@ const BASE = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 // at VITE_API_URL.
 export const AUTH_BASE = (import.meta.env.VITE_AUTH_URL ?? "http://localhost:8001").replace(/\/$/, "");
 
-// Read straight from storage rather than from React state: this module is
-// imported by hooks that run before any provider mounts, and AuthContext
-// persists the token here on every sign-in and on the portal hand-off.
-const TOKEN_KEY = "glp1_token";
+// The token sent is this tab's own sign-in (context/tabSession.js), read per
+// request rather than from React state: this module is imported by hooks that
+// run before any provider mounts.
 
 // The superadmin's hospital picker. The choice rides on every request as a
 // header; the backend ignores it for everyone else. Per tab, like a session.
-const HOSPITAL_KEY = "glp1_acting_hospital";
+const HOSPITAL_KEY = ACTING_HOSPITAL_KEY;
 
 export function getActingHospital() {
   try { return sessionStorage.getItem(HOSPITAL_KEY) || ""; } catch { return ""; }
@@ -31,7 +31,7 @@ export function setActingHospital(hospitalId) {
 
 /** Every /api route needs a bearer token signed by the auth service. */
 function authHeaders(extra = {}) {
-  const token = localStorage.getItem(TOKEN_KEY);
+  const token = getToken();
   const hospital = getActingHospital();
   return {
     ...extra,

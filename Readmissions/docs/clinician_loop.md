@@ -9,7 +9,8 @@ band, who it tells, and what comes back.
 |---|---|
 | `models/early_warning.py` | The forecast. Pure functions, no database |
 | `api/doctor_service.py` | Registry, routing, alert lifecycle |
-| `api/main.py` | HTTP surface and the bulk-loading `ForecastContext` |
+| `api/forecasting.py` | The bulk-loading `ForecastContext`, and `raise_alerts`, which every sweep goes through |
+| `api/main.py` | HTTP surface |
 | `frontend/src/pages/DoctorConsole.jsx` | The clinician's inbox |
 | `frontend/src/components/dashboard/ForecastPanel.jsx` | The forecast on a patient's page |
 | `tests/units/test_early_warning.py` | 47 tests |
@@ -187,6 +188,12 @@ seven copies of the same warning by Sunday.
 - Same week, **worse** severity → reopened, and the doctor is notified again
 - Same week, but already answered → left alone; a reply is not undone by a sweep
 - A new monitoring week → a genuinely new alert
+
+**A sweep covers patients still being monitored**: discharged in the last 39 days
+(the 30-day window plus 9 days' grace, `worklist_summary.in_window`). The nightly
+sweep and the superadmin's button share that limit. Alerts already open for a
+patient whose monitoring has ended stay open and unchanged, and readings that
+arrive late are still checked for the patient they belong to.
 
 `create_alert` returns `(alert, created)` so the sweep can report the difference
 without a second query.

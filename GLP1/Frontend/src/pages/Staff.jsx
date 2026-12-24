@@ -95,21 +95,21 @@ export default function Staff() {
         <div className="flex flex-wrap gap-2 text-xs font-semibold">
                   {data.no_doctor > 0 ? (
           <Link to="/patients?unassigned=doctor" className="px-3 py-1.5 rounded-full" style={{ background: '#FFF3E0', color: '#EF6C00' }}>
-            {data.no_doctor.toLocaleString()} patients without a doctor
+            {data.no_doctor.toLocaleString()} patient{data.no_doctor === 1 ? '' : 's'} without a doctor
           </Link>
         ) : (
           <span className="px-3 py-1.5 rounded-full" style={{ background: '#E8F5E9', color: '#2E7D32' }}>Every patient has a doctor</span>
         )}
         {(data.case_managers || []).length > 0 && (data.no_case_manager > 0 ? (
           <Link to="/patients?unassigned=case_manager" className="px-3 py-1.5 rounded-full" style={{ background: '#FFF3E0', color: '#EF6C00' }}>
-            {data.no_case_manager.toLocaleString()} patients without a case manager
+            {data.no_case_manager.toLocaleString()} patient{data.no_case_manager === 1 ? '' : 's'} without a case manager
           </Link>
         ) : (
           <span className="px-3 py-1.5 rounded-full" style={{ background: '#E8F5E9', color: '#2E7D32' }}>Every patient has a case manager</span>
         ))}
         {data.no_nurse > 0 ? (
           <Link to="/patients?unassigned=nurse" className="px-3 py-1.5 rounded-full" style={{ background: '#FFF3E0', color: '#EF6C00' }}>
-            {data.no_nurse.toLocaleString()} patients without a hospital nurse
+            {data.no_nurse.toLocaleString()} patient{data.no_nurse === 1 ? '' : 's'} without a hospital nurse
           </Link>
         ) : (
           <span className="px-3 py-1.5 rounded-full" style={{ background: '#E8F5E9', color: '#2E7D32' }}>Every patient has a hospital nurse</span>

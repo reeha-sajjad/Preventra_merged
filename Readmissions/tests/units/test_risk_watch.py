@@ -91,9 +91,21 @@ def test_silence_after_a_medium_week_is_on_the_list_but_not_after_a_low_one():
               {"week": 2, "score": 34.2, "band": "Medium", "observed": False}]
     entry = assess(medium)
     assert entry["severity"] == "rising" and entry["delta"] == 0.0
-    assert entry["reasons"] == ["No readings for 1 week since week 1 while Medium - contact the patient"]
+    assert entry["reasons"] == ["No readings for a week since week 1 while Medium - contact the patient"]
     low = [{**w, "band": "Low"} for w in medium]
     assert assess(low) is None
+
+
+def test_a_rise_over_a_silent_fortnight_is_not_a_rise_in_a_week():
+    from api.risk_watch import assess
+    weeks = [{"week": 0, "score": 25.0, "band": "Medium"}, {"week": 1, "score": 30.0, "band": "Medium"},
+             {"week": 2, "score": 30.0, "band": "Medium", "observed": False},
+             {"week": 3, "score": 38.0, "band": "Medium"}]
+    assert assess(weeks)["reasons"] == ["Risk up 8.0 points since week 1"]
+    assert assess(weeks[:2])["reasons"] == ["Risk up 5.0 points in a week"]
+    # Real check-ins that skip a week leave no document for it at all.
+    assert assess([weeks[0], weeks[1], weeks[3]])["reasons"] == ["Risk up 8.0 points since week 1"]
+    assert assess([weeks[0], {**weeks[3], "week": 2}])["reasons"] == ["Risk up 13.0 points since discharge"]
 
 
 def test_a_patient_outside_the_scope_cannot_be_marked(main, world, weeks):

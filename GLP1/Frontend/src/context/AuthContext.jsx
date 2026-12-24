@@ -1,16 +1,14 @@
 import { createContext, useContext, useState, useCallback } from 'react';
 import { api, AUTH_BASE } from '../data/api';
 import { startLeaving, showSigningOut, pause, endOnServer, SIGN_OUT_MIN_MS } from './signingOut';
+import { PORTAL_URL, getToken, getTabUser, signInHere, replaceTabToken, signOutAllTabs,
+         dropRefusedToken, signOutFromRelay } from './tabSession';
 
 const AuthContext = createContext(null);
 
-const TOKEN_KEY = 'glp1_token';
-const USER_KEY  = 'glp1_user';
-
 // Portal is a different origin — leaving the app entirely requires a real
 // browser navigation, not a React Router route change.
-export const PORTAL_URL =
-  import.meta.env.VITE_PORTAL_URL ?? 'https://portal-frontend-production-815a.up.railway.app';
+export { PORTAL_URL };
 
 const READMISSIONS_URL =
   (import.meta.env.VITE_READMISSIONS_URL ?? 'https://readmission-frontend-production.up.railway.app').replace(/\/$/, '');
@@ -23,6 +21,7 @@ const READMISSIONS_URL =
  * endSession() below and does not relay.) Clears this app's token, then forwards
  * the rest of the chain to the next app, or returns to the portal when the
  * chain is empty. Shows the "Signing out" screen meanwhile rather than a blank page.
+ * Every open GLP-1 tab follows this sign-out.
  *
  * Returns true when it has taken over navigation, so main.jsx skips rendering.
  * That matters: `location.replace()` does not stop this document, and rendering
@@ -36,8 +35,7 @@ export function receiveSignout() {
   if (!params.get('signout')) return false;
 
   history.replaceState(null, '', window.location.pathname + window.location.search);
-  localStorage.removeItem(TOKEN_KEY);
-  localStorage.removeItem(USER_KEY);
+  signOutFromRelay();
 
   const [nextKey, ...rest] = (params.get('chain') || '').split(',').filter(Boolean);
   const nextUrl = nextKey === 'readmissions' ? READMISSIONS_URL : null;
@@ -66,9 +64,8 @@ export function receiveSignout() {
  */
 export function endSession({ refused = false } = {}) {
   if (!startLeaving()) return;
-  const token = localStorage.getItem(TOKEN_KEY);
-  localStorage.removeItem(TOKEN_KEY);
-  localStorage.removeItem(USER_KEY);
+  // Log out: every GLP-1 tab signs out with this one. A 401: only this tab's sign-in is dead.
+  const token = refused ? dropRefusedToken() : signOutAllTabs();
   const leave = (viaRelay = false) => window.location.replace(
     `${String(PORTAL_URL).replace(/\/$/, '')}/#signout=1${viaRelay ? '&chain=readmissions' : ''}`);
   if (refused) { leave(); return; }
@@ -77,64 +74,12 @@ export function endSession({ refused = false } = {}) {
     .then(([, ended]) => leave(!ended), () => leave(true));
 }
 
-function readIncomingToken() {
-  const hash = window.location.hash || '';
-  if (!hash.includes('token=')) return null;
-
-  const token = new URLSearchParams(hash.replace(/^#/, '')).get('token');
-  if (!token) return null;
-
-  history.replaceState(null, '', window.location.pathname + window.location.search);
-  return token;
-}
-
-function decodeClaims(token) {
-  try {
-    return JSON.parse(atob(token.split('.')[1]));
-  } catch {
-    return null;
-  }
-}
-
-const _incomingToken = readIncomingToken();
-
 export function AuthProvider({ children }) {
-  const [token, setToken] = useState(() => {
-    if (_incomingToken) return _incomingToken;
-    return localStorage.getItem(TOKEN_KEY);
-  });
-
-  const [user, setUser] = useState(() => {
-    if (_incomingToken) {
-      const claims = decodeClaims(_incomingToken);
-      if (claims) {
-        const incomingUser = {
-          id:          claims.sub,
-          email:       claims.email,
-          role:        claims.role,
-          status:      claims.status,
-          hospital_id: claims.hospital_id,
-          must_change_password: !!claims.must_change_password,
-          app_access:  claims.app_access || [],
-        };
-        localStorage.setItem(TOKEN_KEY, _incomingToken);
-        localStorage.setItem(USER_KEY, JSON.stringify(incomingUser));
-        return incomingUser;
-      }
-    }
-    const raw = localStorage.getItem(USER_KEY);
-    if (!raw) return null;
-    try {
-      return JSON.parse(raw);
-    } catch {
-      localStorage.removeItem(USER_KEY);
-      return null;
-    }
-  });
+  const [token, setToken] = useState(() => getToken());
+  const [user, setUser] = useState(() => getTabUser());
 
   const _persist = (accessToken, userObj) => {
-    localStorage.setItem(TOKEN_KEY, accessToken);
-    localStorage.setItem(USER_KEY, JSON.stringify(userObj));
+    signInHere(accessToken, userObj);
     setToken(accessToken);
     setUser(userObj);
   };
@@ -164,7 +109,7 @@ export function AuthProvider({ children }) {
   // A fresh token for the same sign-in (after a password change): same
   // person, same session, same expiry.
   const replaceToken = useCallback((accessToken) => {
-    localStorage.setItem(TOKEN_KEY, accessToken);
+    replaceTabToken(accessToken);
     setToken(accessToken);
   }, []);
 

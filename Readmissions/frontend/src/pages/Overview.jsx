@@ -98,11 +98,11 @@ export default function Overview() {
               {data.staff ? (<>
         <Tile icon={Stethoscope} label="Doctors" tone={data.no_doctor ? 'amber' : 'green'}
           value={data.staff.doctors.toLocaleString()}
-          sub={data.no_doctor ? `${data.no_doctor.toLocaleString()} patients without a doctor` : 'All patients assigned'}
+          sub={data.no_doctor ? `${data.no_doctor.toLocaleString()} patient${data.no_doctor === 1 ? '' : 's'} without a doctor` : 'All patients assigned'}
           to="/staff" />
         <Tile icon={HeartPulse} label="Hospital nurses" tone={data.no_nurse ? 'amber' : 'green'}
           value={data.staff.nurses.toLocaleString()}
-          sub={data.no_nurse ? `${data.no_nurse.toLocaleString()} patients without a nurse` : 'All patients assigned'}
+          sub={data.no_nurse ? `${data.no_nurse.toLocaleString()} patient${data.no_nurse === 1 ? '' : 's'} without a nurse` : 'All patients assigned'}
           to="/staff" />
       </>) : (<>
         <Tile icon={Stethoscope} label="No doctor assigned" tone={data.no_doctor ? 'amber' : 'green'}
