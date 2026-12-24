@@ -131,18 +131,29 @@ def _flag(code, stream, severity, title, detail, rationale) -> dict:
             "title": title, "detail": detail, "rationale": rationale}
 
 
+# The reading each critical check already names, so its red flag is not listed
+# a second time. A critical check missing here names no red-flag reading.
+_NAMES_READING = {
+    "hypotension": "sbp", "stroke_hypertension": "sbp", "renal_overload_hypertensive": "sbp",
+    "severe_hypoxia": "spo2", "resp_desaturation": "spo2",
+    "sepsis_fever_return": "temperature_c", "onc_neutropenic_fever": "temperature_c",
+    "sepsis_confusion": "new_confusion", "surg_wound": "wound_status",
+}
+
+
 def _red_flag_trigger(obs: dict, triggers: list) -> list:
     """
     A reading the weekly check calls a red flag - "assess today" on the
     patient's card (models/monitoring_rules.RED_FLAGS) - is a same-day alert
     here too. The two disagreed: a saturation of 89% was a red flag on the card
     and only "moderate" here, so no alert was raised for the week it appeared.
-    Added only when nothing already makes the week critical, so the same
-    reading is not listed twice.
+    Every red flag is named, except one a critical check above already names:
+    a wound alert used to hide a systolic of 185 in the same week.
     """
     from models.monitoring_rules import RED_FLAGS, red_flags
-    flagged = red_flags(obs)
-    if not flagged or any(t["severity"] == "critical" for t in triggers):
+    named = {_NAMES_READING.get(t["code"]) for t in triggers if t["severity"] == "critical"}
+    flagged = [k for k in red_flags(obs) if k not in named]
+    if not flagged:
         return []
     labels = [RED_FLAGS[k][1] for k in flagged]
     return [_flag(
@@ -474,22 +485,48 @@ def _group_flags(group: str, obs: dict, prev: Optional[dict]) -> list:
     return flags
 
 
+# Checks in different conditions that report the same finding. A patient with
+# two of these conditions is told once, at the higher severity; on a tie, in the
+# words of the condition their plan follows.
+_SAME_FINDING = {
+    "renal_severe_hypertension": "high blood pressure", "stroke_hypertension": "high blood pressure",
+    "cardiac_hypertension": "high blood pressure",
+    "sepsis_fever_return": "fever", "onc_neutropenic_fever": "fever", "surg_fever": "fever",
+    "dm_adherence": "low adherence", "mh_adherence": "low adherence", "stroke_adherence": "low adherence",
+}
+
+
+def _condition_flags(groups, obs: dict, prev: Optional[dict]) -> list:
+    """Every condition's checks, plan condition first, each finding once."""
+    kept: dict = {}
+    for group in groups:
+        for flag in _group_flags(group, obs, prev):
+            finding = _SAME_FINDING.get(flag["code"], flag["code"])
+            if (finding not in kept or SEVERITY_ORDER.index(flag["severity"])
+                    > SEVERITY_ORDER.index(kept[finding]["severity"])):
+                kept[finding] = flag
+    return list(kept.values())
+
+
 # ---------------------------------------------------------------------------
 # The forecast
 # ---------------------------------------------------------------------------
 
 def forecast(weeks: list, group: str = "general",
              horizon_weeks: int = DEFAULT_HORIZON_WEEKS,
-             bands: Optional[dict] = None) -> dict:
+             bands: Optional[dict] = None,
+             groups: Optional[list] = None) -> dict:
     """
     Project a patient's risk forward and check this week against condition-specific
     red flags.
 
     weeks         weekly monitoring documents, ascending by week_number. Each needs
                   `risk_score` and `week_number`; `monitoring` carries observations.
-    group         the patient's clinical group from models/icd_groups
+    group         the condition the patient's plan follows, from models/icd_groups
+                  (routing, mood note)
     horizon_weeks how far ahead to project
     bands         band thresholds; defaults to the product bands
+    groups        every condition the patient has; all of them are checked
 
     Returns a dict that is always safe to render. When there is too little history
     to project, `status` is "insufficient_history" and the red flags are still
@@ -529,7 +566,8 @@ def forecast(weeks: list, group: str = "general",
     current_score = float(current["risk_score"])
     current_week = int(current.get("week_number", len(observed) - 1))
 
-    triggers = _universal_flags(obs, prev_obs) + _group_flags(group, obs, weight_prev)
+    triggers = _universal_flags(obs, prev_obs) + _condition_flags(
+        dict.fromkeys([group, *(groups or [])]), obs, weight_prev)
     triggers += _red_flag_trigger(obs, triggers)
 
     # ---- trajectory --------------------------------------------------------

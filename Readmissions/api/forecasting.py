@@ -23,7 +23,7 @@ _BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _patient_group(row: dict) -> str:
-    """The clinical group a forecast should be judged against."""
+    """The condition the patient's plan follows: routes the alert. Every condition is checked."""
     groups = row.get("clinical_groups") or []
     if groups:
         return groups[0]
@@ -98,7 +98,8 @@ class ForecastContext:
         row = self.rows.get(key) or {}
         care = self.care.get(key) or {}
         result = early_warning.forecast(
-            self.weeks.get(key, []), group=_patient_group(row), bands=self.bands)
+            self.weeks.get(key, []), group=_patient_group(row), bands=self.bands,
+            groups=row.get("clinical_groups"))
         meta = {
             "group_label": row.get("group_label"),
             "primary_diagnosis": row.get("primary_diagnosis"),

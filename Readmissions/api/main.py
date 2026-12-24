@@ -1438,7 +1438,8 @@ def _drivers_with_sources(doc: dict, patient_id: str, group: str = "general") ->
     also placeholders - see models/monitoring_rules.SIGNAL_FEEDS.
 
     `urgent` says the advice is to act today (monitoring_rules.reading_is_urgent),
-    worked out here for the same reason.
+    worked out here for the same reason. After the 30 days _weekly_trend_response
+    clears it again, except on an open red flag.
     """
     origin = _origin_of(doc)
     from_model = doc.get("week_number") == 0 or doc.get("scored_by") == "model"
@@ -1651,6 +1652,12 @@ def _weekly_trend_response(patient_id: str, docs: list) -> dict:
     if ended:
         action = (f"Monitoring ended on {(discharged + timedelta(days=MONITORING_DAYS)).isoformat()}. "
                   "These readings are a record; no action is due from them.")
+    if elapsed is not None and elapsed > MONITORING_DAYS:
+        # No advice opens by itself any more, except a red flag still open.
+        for doc, w in zip(docs, weeks):
+            still_open = (doc.get("red_flags") or []) if not ended and (doc is docs[-1] or doc is read) else []
+            for d in w["drivers"]:
+                d["urgent"] = d["urgent"] and LABEL_TO_SIGNAL.get(d["label"]) in still_open
 
     return {
         "patient_id": patient_id,

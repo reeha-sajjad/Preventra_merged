@@ -485,7 +485,7 @@ function AlertCard({ alert, doctorId, routedTo, actions, urgencies, onOpenPatien
         </div>
 
         <ul className="mt-3 space-y-1.5">
-          {(forecast.triggers || []).slice(0, 4).map((t) => (
+          {(forecast.triggers || []).filter((t, i) => i < 4 || t.severity === 'critical').map((t) => (
             <li key={t.code} className="text-sm text-gray-700 flex gap-2">
               <span className={`mt-1.5 h-1.5 w-1.5 rounded-full shrink-0 ${
                 t.severity === 'critical' ? 'bg-risk-high' : 'bg-orange-400'}`} />
@@ -729,7 +729,7 @@ function ScanProgress({ scan, onDismiss }) {
         </>
       ) : running ? (
         <p className="text-xs text-gray-500 mt-2">
-          Loading the weekly series. This takes a minute or two over the full cohort.
+          Loading the weekly series. Checking patients still being monitored…
         </p>
       ) : scan.status === 'Failed' ? (
         <p className="text-sm text-risk-high mt-2">{scan.error}</p>
