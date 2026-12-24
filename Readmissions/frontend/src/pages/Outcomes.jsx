@@ -466,7 +466,7 @@ function judge(value, t) {
 }
 
 // A key figure: label (with an optional hover note), value, one caption, and its target.
-function Kpi({ label, note, value, sub, target, status, tone = 'gray', to }) {
+function Kpi({ label, note, value, sub, target, status, tone = 'gray', to, meter }) {
   const ink = tone === 'red' ? '#c62828' : tone === 'amber' ? '#b45309' : '#0e1b2a';
   const body = (
     <>
@@ -477,6 +477,12 @@ function Kpi({ label, note, value, sub, target, status, tone = 'gray', to }) {
         <span className="font-display text-[24px] font-semibold leading-none" style={{ color: ink }}>{value}</span>
         {status && <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ background: status.bg, color: status.ink }}>{status.text}</span>}
       </div>
+      {meter && meter.value !== null && meter.value !== undefined && (
+        <div className="relative mt-3 h-1.5 rounded-full bg-[#e3eaed]" aria-hidden="true">
+          <div className="h-full rounded-full" style={{ width: `${Math.min(100, meter.value)}%`, background: status && status.text === 'On target' ? '#2e7d32' : '#1b4f8a' }} />
+          {meter.target !== undefined && <div className="absolute -top-[3px] h-3 w-[2px] rounded bg-[#0e1b2a]" style={{ left: `calc(${Math.min(100, meter.target)}% - 1px)` }} />}
+        </div>
+      )}
       {(sub || target) && (
         <div className="mt-2 text-[12px] leading-snug text-[#5a6b78]">
           {sub}{sub && target ? ' · ' : ''}{target && <span>target {target}</span>}
@@ -526,26 +532,41 @@ function CareTab({ data }) {
   const reviewedPct = pctNum(a.answered, a.raised);
   return (
     <>
-      <p className="m-0 text-right text-[12px] text-[#5a6b78]">Targets shown are placeholders until the hospital sets its own.</p>
-
       <div id="care-discharge" className="scroll-mt-4">
       <Section title="Discharge planning" sub={`${p.discharges.toLocaleString()} discharges in this period`}
         source={`Discharge checklists and social-needs answers recorded in Preventra by the care team; some items tick themselves once a caretaker or pharmacy is on file. Discharges come from the patient list.${sim(p.simulated, 'checklists were')}`}>
-        <div className="grid gap-3 lg:grid-cols-[1fr_1fr_1fr_1.15fr]">
-          <Kpi label="Plan complete" value={planPct === null ? '—' : `${planPct}%`} sub={`${p.complete} of ${p.discharges.toLocaleString()}`}
-            target={`${T.planComplete.min}%`} status={judge(planPct, T.planComplete)} />
-          <Kpi label="Follow-up booked" value={bookedPct === null ? '—' : `${bookedPct}%`} sub="on the discharge plan"
-            target={`${T.followupBooked.min}%`} status={judge(bookedPct, T.followupBooked)} />
-          <Kpi label="Social needs screened" value={screenedPct === null ? '—' : `${screenedPct}%`} sub={`${p.with_needs} with a need`}
-            target={`${T.needsScreened.min}%`} status={judge(screenedPct, T.needsScreened)} />
-          <section className="rounded-[10px] border border-[#eef2f4] p-4">
-            <h3 className="m-0 text-[12px] font-semibold uppercase tracking-[.06em] text-[#5a6b78]">Needs identified</h3>
-            {p.needs.length ? (
-              <ul className="m-0 mt-3 list-none space-y-2.5 p-0">
-                {p.needs.map((n) => <Bar key={n.key} label={n.label} count={n.count} total={p.screened} tone="bg-amber-600/70" />)}
-              </ul>
-            ) : <p className="m-0 mt-2 text-sm text-[#5a6b78]">{p.screened ? 'None found.' : 'No one screened yet.'}</p>}
-          </section>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Kpi label="Plan complete" value={planPct === null ? '—' : `${planPct}%`} sub={`${p.complete} of ${p.discharges.toLocaleString()} discharges`}
+            target={`${T.planComplete.min}%`} status={judge(planPct, T.planComplete)} meter={{ value: planPct, target: T.planComplete.min }} />
+          <Kpi label="Follow-up booked" value={bookedPct === null ? '—' : `${bookedPct}%`} sub={`${p.followup_booked} of ${p.discharges.toLocaleString()} discharges`}
+            target={`${T.followupBooked.min}%`} status={judge(bookedPct, T.followupBooked)} meter={{ value: bookedPct, target: T.followupBooked.min }} />
+          <Kpi label="Social needs screened" value={screenedPct === null ? '—' : `${screenedPct}%`} sub={`${p.screened} of ${p.discharges.toLocaleString()} discharges`}
+            target={`${T.needsScreened.min}%`} status={judge(screenedPct, T.needsScreened)} meter={{ value: screenedPct, target: T.needsScreened.min }} />
+        </div>
+        <div className="rounded-[10px] border border-[#eef2f4] px-4 py-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <h3 className="m-0 text-[12px] font-semibold uppercase tracking-[.06em] text-[#5a6b78]">Needs found at screening</h3>
+            {p.screened > 0 && (
+              <span className="text-[13px] text-[#1d3046]">
+                <strong>{p.with_needs}</strong> of {p.screened} screened patients had at least one need · a patient can have more than one
+              </span>
+            )}
+          </div>
+          {p.needs.length ? (
+            <ul className="m-0 mt-3 grid list-none gap-x-8 gap-y-3 p-0 sm:grid-cols-2">
+              {p.needs.map((n) => (
+                <li key={n.key}>
+                  <div className="flex justify-between gap-3 text-sm">
+                    <span className="text-[#1d3046]">{n.label}</span>
+                    <span className="tabular-nums text-[#5a6b78]"><strong className="font-semibold text-[#0e1b2a]">{n.count}</strong> of {p.screened}</span>
+                  </div>
+                  <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[#edf2f4]">
+                    <div className="h-full rounded-full bg-amber-600/70" style={{ width: `${p.screened ? Math.round((100 * n.count) / p.screened) : 0}%` }} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="m-0 mt-2 text-sm text-[#5a6b78]">{p.screened ? 'None found.' : 'No one screened yet.'}</p>}
         </div>
       </Section>
       </div>
@@ -589,22 +610,34 @@ function CareTab({ data }) {
       <div id="care-followups" className="scroll-mt-4">
       <Section title="Follow-ups"
         source={`Follow-up requests made in Preventra - by a doctor or nurse, from a reply to an alert, by a pharmacy or by the patient - and how a case manager closed them.${sim(f.simulated, 'of them were')}`}>
-        <div className="grid gap-3 lg:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2">
           <Kpi label="Requested" value={f.requested.toLocaleString()}
-            sub={`${f.done.toLocaleString()} completed${f.median_days_to_done === null ? '' : ` · median ${plural(f.median_days_to_done, 'day')}`}`}
+            sub={`${f.done.toLocaleString()} completed${f.median_days_to_done === null ? '' : ` · median ${plural(f.median_days_to_done, 'day')} to complete`}`}
             to="/follow-ups" />
           <Kpi label="Overdue now" note="Open more than 7 days." value={f.overdue.toLocaleString()} tone={f.overdue ? 'red' : 'gray'}
             sub={f.overdue ? 'open more than 7 days' : 'none waiting'} target="0" status={judge(f.overdue, T.overdueFollowups)}
             to="/follow-ups?view=overdue" />
-          <section className="rounded-[10px] border border-[#eef2f4] p-4">
-            <h3 className="m-0 text-[12px] font-semibold uppercase tracking-[.06em] text-[#5a6b78]">How they ended</h3>
-            {f.done ? (
-              <ul className="m-0 mt-3 list-none space-y-2.5 p-0">
-                {f.outcomes.map((o) => <Bar key={o.key} label={o.label} count={o.count} total={f.done}
-                  tone={o.key === 'unreachable' ? 'bg-red-600/70' : 'bg-[#1b4f8a]'} />)}
-              </ul>
-            ) : <p className="m-0 mt-2 text-sm text-[#5a6b78]">None completed in this period.</p>}
-          </section>
+        </div>
+        <div className="rounded-[10px] border border-[#eef2f4] px-4 py-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <h3 className="m-0 text-[12px] font-semibold uppercase tracking-[.06em] text-[#5a6b78]">How completed follow-ups ended</h3>
+            {f.done > 0 && <span className="text-[13px] text-[#1d3046]"><strong>{f.done}</strong> completed</span>}
+          </div>
+          {f.done ? (
+            <ul className="m-0 mt-3 grid list-none gap-x-8 gap-y-3 p-0 sm:grid-cols-3">
+              {f.outcomes.map((o) => (
+                <li key={o.key}>
+                  <div className="flex justify-between gap-3 text-sm">
+                    <span className="text-[#1d3046]">{o.label}</span>
+                    <span className="tabular-nums text-[#5a6b78]"><strong className="font-semibold text-[#0e1b2a]">{o.count}</strong> of {f.done}</span>
+                  </div>
+                  <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[#edf2f4]">
+                    <div className={`h-full rounded-full ${o.key === 'unreachable' ? 'bg-red-600/70' : 'bg-[#1b4f8a]'}`} style={{ width: `${Math.round((100 * o.count) / f.done)}%` }} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="m-0 mt-2 text-sm text-[#5a6b78]">None completed in this period.</p>}
         </div>
       </Section>
       </div>
@@ -654,8 +687,8 @@ const fixed = (v, d) => v.toLocaleString('en-US', { minimumFractionDigits: d, ma
 // while above it, so it never reads "0 of 3"; "under 0.1" below that.
 const readmissionsShown = (v, d = 0) => (v > 0 && v < 0.05 ? 'under 0.1' : fixed(v, v > 0 && v < 0.5 ? Math.max(d, 1) : d));
 
-// A short sum that reads left to right - blocks joined by × − = → - so the headline figures can be
-// checked in your head. Each item: { value, label, how, tone } or an operator string.
+// A short sum that reads left to right - blocks joined by − = - so a figure can be checked in your head.
+// Each item: { value, label, how, tone } or an operator string.
 function Equation({ items }) {
   return (
     <div className="flex flex-col items-stretch gap-2 md:flex-row">
@@ -672,8 +705,49 @@ function Equation({ items }) {
   );
 }
 
+// A headline figure in a flow card: large value, plain label, optional note. `hero` fills it blue.
+function Figure({ value, label, note, hero }) {
+  return (
+    <div className={`rounded-[10px] px-5 py-4 ${hero ? 'bg-[#1b4f8a] text-white' : 'bg-[#f7fafb]'}`}>
+      <div className={`whitespace-nowrap font-display text-[30px] font-semibold leading-none ${hero ? '' : 'text-[#0e1b2a]'}`}>{value}</div>
+      <div className={`mt-2 text-[13px] font-medium ${hero ? 'text-white' : 'text-[#1d3046]'}`}>{label}</div>
+      {note && <div className={`mt-1 text-[12px] leading-snug ${hero ? 'text-white/75' : 'text-[#5a6b78]'}`}>{note}</div>}
+    </div>
+  );
+}
+
+// A numbered walk-through: each step a value, what it is, and how it was reached.
+function Steps({ rows }) {
+  return (
+    <ol className="m-0 list-none divide-y divide-[#f0f4f8] p-0">
+      {rows.map((r, i) => (
+        <li key={r.label} className={`grid grid-cols-[28px_1fr_auto] items-center gap-4 py-3 ${r.total ? 'font-semibold' : ''}`}>
+          <span className={`grid h-7 w-7 place-items-center rounded-full text-[12px] font-semibold ${r.total ? 'bg-[#1b4f8a] text-white' : 'bg-[#edf2f4] text-[#1d3046]'}`}>{i + 1}</span>
+          <span className="min-w-0">
+            <span className="block text-[14px] text-[#0e1b2a]">{r.label}</span>
+            {r.how && <span className="block text-[12px] font-normal text-[#5a6b78]">{r.how}</span>}
+          </span>
+          <span className="whitespace-nowrap text-right font-display text-[18px] font-semibold tabular-nums text-[#0e1b2a]">{r.value}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+const dayMonth = (iso, days = 0) => {
+  const d = new Date(`${iso}T00:00:00`); d.setDate(d.getDate() + days);
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+};
+
 // Thousands of dollars, so a sum of them adds up on screen: $1,225K − $1,120K = $105K.
-const usdK = (v) => (v === null || v === undefined ? '—' : `${v < 0 ? '−' : ''}$${Math.round(Math.abs(v) / 1000).toLocaleString('en-US')}K`);
+// Money for business readers: $105K, $1.225M (never "$1,225K"). Kept to the nearest $1K so a
+// difference shown on screen ($1.225M − $1.12M = $105K) adds up.
+const usdK = (v) => {
+  if (v === null || v === undefined) return '—';
+  const a = Math.abs(v), sign = v < 0 ? '−' : '';
+  if (a >= 999_500) return `${sign}$${(Math.round(a / 1000) / 1000).toFixed(a >= 9_999_500 ? 2 : 3).replace(/\.?0+$/, '')}M`;
+  return `${sign}$${Math.round(a / 1000).toLocaleString('en-US')}K`;
+};
 
 /**
  * The projection's arithmetic (roi_model.projected_by_group and break_even_effect): the same sums
@@ -694,9 +768,11 @@ function projection(s, what, dc) {
   });
   const avoided = groups.reduce((t, g) => t + g.avoided, 0);
   const expectedTotal = groups.reduce((t, g) => t + g.expected, 0);
-  const gross = money ? groups.reduce((t, g) => t + g.gross, 0) : null;
+  // To the nearest $1K, as shown, so costs avoided − programme cost = net on screen exactly.
+  const toK = (v) => Math.round(v / 1000) * 1000;
+  const gross = money ? toK(groups.reduce((t, g) => t + g.gross, 0)) : null;
   const enrolled = n * p.high_share_of_discharges;
-  const delivery = money ? enrolled * dc : null;
+  const delivery = money ? toK(enrolled * dc) : null;
   const weighted = groups.reduce((t, g) => t + g.high_share_of_readmissions * (g.cost_usd || 0), 0);
   return {
     p, money, typed, n, effectPct, groups, avoided, expectedTotal, gross, enrolled, delivery,
@@ -723,100 +799,124 @@ function Savings({ s, what }) {
   const minGroup = m.min_group;
   const sourceName = (key) => s.sources.find((x) => x.key === key)?.source;
   const whole0 = (v) => (v > 0 && v < 1 ? oneDecimal(v) : Math.round(v).toLocaleString());
+  const highPct = Math.round(p.high_share_of_discharges * 100);
+  const enrolled = P ? Math.round(P.enrolled) : 0;
+  const expected = P ? Math.round(P.expectedTotal) : 0;
   return (
     <>
-      {P ? (
+      {P && P.groups.length > 0 && (
         <Section title="Projected annual savings"
-          sub={`One year at ${P.n.toLocaleString()} discharges, if high-risk patients have ${P.effectPct}% fewer readmissions. Change the assumptions below.`}
           source="Published averages (AHRQ HCUP 2016-2020 rates; Leppin 2014; Project RED 2009), this hospital’s discharge scores, and each readmission priced by the body system of the patient’s principal diagnosis (AHRQ HCUP 2020) where the code allows, otherwise the national average.">
-          {P.groups.length ? (
-            <>
-              <Equation items={money ? [
-                { value: whole0(P.avoided), label: 'readmissions prevented', how: `${P.effectPct}% of ${Math.round(P.expectedTotal).toLocaleString()} expected among ${Math.round(P.enrolled).toLocaleString()} high-risk patients` },
-                '×',
-                { value: P.avoided > 0 ? usd(P.gross / P.avoided) : '—', label: 'average cost of a readmission', how: 'priced by diagnosis' },
-                '=',
-                { value: usdK(P.gross), label: 'readmission costs avoided' },
-                '−',
-                { value: usdK(P.delivery), label: 'programme cost', how: `${Math.round(P.enrolled).toLocaleString()} patients × ${usd(dc)}` },
-                '=',
-                { value: usdK(P.net), label: P.net >= 0 ? 'net savings a year' : 'net cost a year', tone: 'result' },
-              ] : [
-                { value: Math.round(P.expectedTotal).toLocaleString(), label: 'readmissions expected', how: `among ${Math.round(P.enrolled).toLocaleString()} high-risk patients` },
-                '×',
-                { value: `${P.effectPct}%`, label: 'fewer readmissions' },
-                '=',
-                { value: whole0(P.avoided), label: 'readmissions prevented a year', tone: 'result' },
+          <p className="m-0 text-[15px] leading-relaxed text-[#1d3046]">
+            With <strong>{P.n.toLocaleString()} discharges a year</strong> and <strong>{P.effectPct}% fewer readmissions</strong> among
+            high-risk patients, the programme {money
+              ? <>{P.net >= 0 ? 'saves' : 'costs'} an estimated <strong>{usdK(Math.abs(P.net))} a year</strong> after its own costs.</>
+              : <>prevents an estimated <strong>{whole0(P.avoided)} readmissions a year</strong>.</>}
+            <span className="ml-2 rounded-full bg-[#edf2f4] px-2 py-0.5 align-middle text-[11px] font-semibold text-[#1d3046]">Projection</span>
+          </p>
+          <details className="group rounded-[10px] border border-[#eef2f4]">
+            <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-[13px] font-medium text-[#21836d] [&::-webkit-details-marker]:hidden">
+              <span aria-hidden="true" className="transition-transform group-open:rotate-90">▸</span> Adjust the assumptions
+              <span className="ml-auto text-[12px] font-normal text-[#5a6b78]">{P.effectPct}% fewer · {P.n.toLocaleString()} discharges{money ? ` · ${usd(dc)} per patient` : ''}</span>
+            </summary>
+            <div className="border-t border-[#f0f4f8] px-4 py-4">
+              <div className="grid gap-6 lg:grid-cols-3">
+                <div className="space-y-3">
+                  <RangeField id="effect-slider" label="Fewer readmissions"
+                    min={Math.round(er.min * 100)} max={Math.round(er.max * 100)} step={Math.round(er.step * 100)}
+                    value={P.effectPct} onChange={what.setEffectPct} list="effect-scenarios"
+                    display={`${P.effectPct}%`} valueText={`${P.effectPct}% fewer readmissions`}
+                    minLabel={`${Math.round(er.min * 100)}%`} maxLabel={`${Math.round(er.max * 100)}%`} />
+                  <datalist id="effect-scenarios">
+                    {p.scenarios.map((sc) => <option key={sc.key} value={Math.round(sc.effect * 100)} label={sc.label} />)}
+                  </datalist>
+                  <div role="group" aria-label="Published results" className="flex flex-wrap gap-2">
+                    {p.scenarios.map((sc) => {
+                      const scPct = Math.round(sc.effect * 100);
+                      const on = P.effectPct === scPct;
+                      return (
+                        <button key={sc.key} type="button" aria-pressed={on} onClick={() => what.setEffectPct(scPct)}
+                          className={`rounded-md px-2.5 py-1 text-xs font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-ns-navy/40 ${on ? 'bg-[#0e1b2a] text-white' : 'border border-[color:var(--p-line-strong)] text-[#1d3046] hover:bg-[#eef3f5]'}`}>
+                          {sc.label} · {scPct}%
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {showSources && (
+                    <ul className="space-y-0.5 text-xs text-[#5a6b78]">
+                      {p.scenarios.map((sc) => (
+                        <li key={sc.key}>{sc.label}, {Math.round(sc.effect * 100)}%: {sc.basis} ({sourceName(sc.source)})</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+                <RangeField id="annual-discharges-slider" label="Discharges a year"
+                  min={ar.min} max={ar.max} step={ar.step} value={Math.min(ar.max, P.n)} onChange={(v) => what.setAnnual(String(v))}
+                  display={P.n.toLocaleString()} valueText={`${P.n.toLocaleString()} discharges a year`}
+                  minLabel={ar.min.toLocaleString()} maxLabel={ar.max.toLocaleString()}
+                  hint={P.n > ar.max ? `The slider stops at ${ar.max.toLocaleString()}; type a larger number in the box.` : null}>
+                  <input id="annual-discharges" type="number" inputMode="numeric" min={ar.min} max={ar.input_max} step="100"
+                    value={P.typed} onChange={(e) => what.setAnnual(e.target.value)} aria-label="Discharges a year, typed"
+                    className="w-32 rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-ns-navy/40" />
+                </RangeField>
+                {money && dr && (
+                  <RangeField id="delivery-cost-slider" label="Programme cost per patient"
+                    min={dr.min} max={dr.max} step={dr.step} value={Math.min(dr.max, dc)} onChange={what.setDeliveryCost}
+                    display={usd(dc)} valueText={`${usd(dc)} per patient`}
+                    minLabel={usd(dr.min)} maxLabel={usd(dr.max)} hint={`Default ${usd(p.delivery_cost_usd)}.`} />
+                )}
+              </div>
+              <p className="sr-only" aria-live="polite">
+                {P.effectPct}% fewer readmissions: {whole0(P.avoided)} prevented a year{money ? `, net ${usdK(P.net)}` : ''}.
+              </p>
+            </div>
+          </details>
+          {money ? (
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Figure value={usdK(P.gross)} label="Readmission costs avoided" note={`${whole0(P.avoided)} readmissions prevented`} />
+              <Figure value={usdK(P.delivery)} label="Programme cost" note={`${enrolled.toLocaleString()} patients enrolled`} />
+              <Figure value={usdK(P.net)} label={P.net >= 0 ? 'Net savings a year' : 'Net cost a year'} note="costs avoided minus programme cost" hero />
+            </div>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Figure value={expected.toLocaleString()} label="Readmissions expected" note={`among ${enrolled.toLocaleString()} high-risk patients`} />
+              <Figure value={whole0(P.avoided)} label="Readmissions prevented a year" hero />
+            </div>
+          )}
+          <details className="group rounded-[10px] border border-[#eef2f4]">
+            <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-[13px] font-medium text-[#21836d] [&::-webkit-details-marker]:hidden">
+              <span aria-hidden="true" className="transition-transform group-open:rotate-90">▸</span> How this is calculated
+            </summary>
+            <div className="border-t border-[#f0f4f8] px-4 pb-2">
+              <Steps rows={[
+                { label: 'High-risk patients enrolled', how: `${highPct}% of ${P.n.toLocaleString()} discharges a year`, value: enrolled.toLocaleString() },
+                { label: 'Readmissions expected among them', how: 'at national 30-day readmission rates', value: expected.toLocaleString() },
+                { label: 'Readmissions prevented', how: `${P.effectPct}% of ${expected.toLocaleString()}`, value: whole0(P.avoided) },
+                ...(money ? [
+                  { label: 'Readmission costs avoided', how: `${whole0(P.avoided)} × ${P.avoided > 0 ? usd(P.gross / P.avoided) : '—'} average cost of a readmission`, value: usdK(P.gross) },
+                  { label: 'Programme cost', how: `${enrolled.toLocaleString()} patients × ${usd(dc)} each`, value: `− ${usdK(P.delivery)}` },
+                  { label: P.net >= 0 ? 'Net savings a year' : 'Net cost a year', how: `${usdK(P.gross)} − ${usdK(P.delivery)}`, value: usdK(P.net), total: true },
+                ] : []),
               ]} />
               {money && P.breakEven !== null && (
-                <p className="m-0 text-[13px] text-[#1d3046]">
+                <p className="m-0 pb-2 text-[12px] text-[#5a6b78]">
                   {P.breakEven === 0 ? 'Costs nothing to deliver, so it pays for itself at any reduction.'
                     : P.breakEven > er.max ? `Doesn’t pay for itself even at ${Math.round(er.max * 100)}% fewer readmissions.`
-                      : <>Pays for itself once readmissions fall by <strong>{Math.ceil(P.breakEven * 100)}%</strong> or more{P.net >= 0 ? '' : ` - at ${P.effectPct}% it costs more than it saves`}.</>}
+                      : `Break-even: the programme pays for itself once readmissions fall by ${Math.ceil(P.breakEven * 100)}% or more.`}
                 </p>
               )}
-            </>
-          ) : <p className="m-0 text-sm text-[#1d3046]">No high-risk discharges among this hospital’s scored discharges, so nothing is projected.</p>}
+            </div>
+          </details>
           {showSources && (
             <p className="m-0 text-xs text-[#5a6b78]">
               An estimate from published national averages, all payers{money ? `, in ${p.usd_price_year} dollars` : ''} - not this hospital’s own figures.
-              {' '}National readmission rate {(p.readmission_rate * 100).toFixed(1)} per 100 discharges; the High band holds {sharePct(p.high_share_of_readmissions)} of expected readmissions and {sharePct(p.high_share_of_discharges)} of discharges.
             </p>
           )}
         </Section>
-      ) : null}
-
-      {P && (
-        <Section title="Assumptions" sub="Move these to see how the savings change.">
-          <div className="grid gap-6 lg:grid-cols-3">
-            <div className="space-y-3">
-              <RangeField id="effect-slider" label="Fewer readmissions"
-                min={Math.round(er.min * 100)} max={Math.round(er.max * 100)} step={Math.round(er.step * 100)}
-                value={P.effectPct} onChange={what.setEffectPct} list="effect-scenarios"
-                display={`${P.effectPct}%`} valueText={`${P.effectPct}% fewer readmissions`}
-                minLabel={`${Math.round(er.min * 100)}%`} maxLabel={`${Math.round(er.max * 100)}%`} />
-              <datalist id="effect-scenarios">
-                {p.scenarios.map((sc) => <option key={sc.key} value={Math.round(sc.effect * 100)} label={sc.label} />)}
-              </datalist>
-              <div role="group" aria-label="Published results" className="flex flex-wrap gap-2">
-                {p.scenarios.map((sc) => {
-                  const scPct = Math.round(sc.effect * 100);
-                  const on = P.effectPct === scPct;
-                  return (
-                    <button key={sc.key} type="button" aria-pressed={on} onClick={() => what.setEffectPct(scPct)}
-                      className={`rounded-md px-2.5 py-1 text-xs font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-ns-navy/40 ${on ? 'bg-[#0e1b2a] text-white' : 'border border-[color:var(--p-line-strong)] text-[#1d3046] hover:bg-[#eef3f5]'}`}>
-                      {sc.label} · {scPct}%
-                    </button>
-                  );
-                })}
-              </div>
-              {showSources && (
-                <ul className="space-y-0.5 text-xs text-[#5a6b78]">
-                  {p.scenarios.map((sc) => (
-                    <li key={sc.key}>{sc.label}, {Math.round(sc.effect * 100)}%: {sc.basis} ({sourceName(sc.source)})</li>
-                  ))}
-                </ul>
-              )}
-            </div>
-            <RangeField id="annual-discharges-slider" label="Discharges a year"
-              min={ar.min} max={ar.max} step={ar.step} value={Math.min(ar.max, P.n)} onChange={(v) => what.setAnnual(String(v))}
-              display={P.n.toLocaleString()} valueText={`${P.n.toLocaleString()} discharges a year`}
-              minLabel={ar.min.toLocaleString()} maxLabel={ar.max.toLocaleString()}
-              hint={P.n > ar.max ? `The slider stops at ${ar.max.toLocaleString()}; type a larger number in the box.` : null}>
-              <input id="annual-discharges" type="number" inputMode="numeric" min={ar.min} max={ar.input_max} step="100"
-                value={P.typed} onChange={(e) => what.setAnnual(e.target.value)} aria-label="Discharges a year, typed"
-                className="w-32 rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-ns-navy/40" />
-            </RangeField>
-            {money && dr && (
-              <RangeField id="delivery-cost-slider" label="Programme cost per patient"
-                min={dr.min} max={dr.max} step={dr.step} value={Math.min(dr.max, dc)} onChange={what.setDeliveryCost}
-                display={usd(dc)} valueText={`${usd(dc)} per patient`}
-                minLabel={usd(dr.min)} maxLabel={usd(dr.max)} hint={`Default ${usd(p.delivery_cost_usd)}.`} />
-            )}
-          </div>
-          <p className="sr-only" aria-live="polite">
-            {P.effectPct}% fewer readmissions: {whole0(P.avoided)} prevented a year{money ? `, net ${usdK(P.net)}` : ''}.
-          </p>
+      )}
+      {P && !P.groups.length && (
+        <Section title="Projected annual savings">
+          <p className="m-0 text-sm text-[#1d3046]">No high-risk discharges among this hospital’s scored discharges, so nothing is projected.</p>
         </Section>
       )}
 
@@ -833,7 +933,7 @@ function Savings({ s, what }) {
         )}
         {!m.enough ? (
           <p className="m-0 text-[13px] text-[#1d3046]">
-            Appears once at least {minGroup} discharges have a known 30-day outcome. So far: {m.known.toLocaleString()}.
+            Appears once at least {minGroup} discharges have a finished 30-day outcome. So far: {m.known.toLocaleString()}.
           </p>
         ) : (
           <Equation items={[
@@ -1039,29 +1139,25 @@ function Readmissions({ r }) {
           )}
         </p>
       )}
-      {o.known > 0 ? (
-        <section aria-label="Main finding" className={`${CARD} flex flex-col gap-3 px-6 py-5`}>
-          <h2 className="m-0 font-display text-[16px] font-semibold text-[#0e1b2a]">30-day readmissions</h2>
-          <Equation items={[
-            { value: o.known.toLocaleString(), label: 'patients', how: 'with a known 30-day outcome' },
-            '→',
-            { value: o.readmitted.toLocaleString(), label: 'readmitted', how: `${whole(o.observed_rate)} of patients` },
-            'vs',
-            { value: range ? range.predicted.toLocaleString() : '—', label: 'predicted by the risk model', how: `${whole(o.expected_rate)} of patients` },
-            '=',
-            (() => {
-              const rel = o.expected_rate ? Math.round((1 - o.observed_rate / o.expected_rate) * 100) : 0;
-              const fewer = range ? range.predicted - o.readmitted : 0;
-              return { value: rel > 0 ? `${rel}% fewer` : rel < 0 ? `${-rel}% more` : 'Same',
-                label: 'readmissions than predicted', how: range ? `${Math.abs(fewer)} ${fewer >= 0 ? 'fewer' : 'more'} of ${range.predicted} predicted` : null, tone: 'result' };
-            })(),
-          ]} />
-          <p className="m-0 text-[12px] text-[#5a6b78]">
-            Covers every patient with a known outcome, whatever the period selected.{range ? ` Likely range for the prediction: ${range.low}–${range.high}.` : ''}
-          </p>
-        </section>
-      ) : (
-        <section className={`${CARD} px-6 py-5`}><p className="m-0 text-[13px] text-[#5a6b78]">No outcomes recorded yet.</p></section>
+      {o.known > 0 ? (() => {
+        const last = r.trend?.weekly?.[r.trend.weekly.length - 1];
+        // The patients the figure covers, by discharge date, when they are exactly the graph's month.
+        const window = last && last.known === o.known && r.trend.since && r.trend.until
+          ? `${dayMonth(r.trend.since, -30)} – ${dayMonth(r.trend.until, -30)}` : null;
+        const rel = o.expected_rate ? Math.round((1 - o.observed_rate / o.expected_rate) * 100) : 0;
+        return (
+          <section aria-label="Main finding" className={`${CARD} flex flex-col gap-4 px-6 py-5`}>
+            <h2 className="m-0 font-display text-[16px] font-semibold text-[#0e1b2a]">30-day readmissions</h2>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <Figure value={o.known.toLocaleString()} label="Patients discharged" note={window} />
+              <Figure value={whole(o.observed_rate)} label="Readmitted within 30 days" />
+              <Figure value={whole(o.expected_rate)} label="Predicted by the risk model" />
+              <Figure value={rel > 0 ? `${rel}% fewer` : rel < 0 ? `${-rel}% more` : 'As predicted'} label="Readmissions than predicted" hero />
+            </div>
+          </section>
+        );
+      })() : (
+        <section className={`${CARD} px-6 py-5`}><p className="m-0 text-[13px] text-[#5a6b78]">No finished 30-day outcomes yet.</p></section>
       )}
       {showSources && (
         <p className="text-xs text-[#5a6b78]">
@@ -1071,15 +1167,14 @@ function Readmissions({ r }) {
 
       <section className={`${CARD} px-6 py-5`}>
         <h2 className="m-0 font-display text-[16px] font-semibold text-[#0e1b2a]">By risk group</h2>
-        <p className="m-0 mt-1 text-[13px] text-[#5a6b78]">Risk group at discharge. The bar is the actual readmission rate; the dark line marks what the model predicted.</p>
+        <p className="m-0 mt-1 text-[13px] text-[#5a6b78]">Patients grouped by their risk at discharge.</p>
         <div className="mt-4 overflow-x-auto">
           <table className="min-w-full text-sm">
             <thead className={HEAD}>
               <tr>
                 <th scope="col" className="px-4 py-3">Risk group</th>
-                <th scope="col" className="px-4 py-3 text-right">Patients</th>
                 <th scope="col" className="px-4 py-3 text-right">Readmitted</th>
-                <th scope="col" className="w-[40%] px-4 py-3">Actual vs predicted</th>
+                <th scope="col" className="w-[50%] px-4 py-3">Actual vs predicted rate</th>
                 {showSources && <th scope="col" className="px-4 py-3 text-right">Actual ÷ predicted</th>}
               </tr>
             </thead>
@@ -1097,8 +1192,7 @@ function Readmissions({ r }) {
                         {b.band === 'All' ? 'All patients' : b.band}
                       </span>
                     </th>
-                    <td className={NUM}>{b.known.toLocaleString()}</td>
-                    <td className={NUM}>{b.readmitted.toLocaleString()}</td>
+                    <td className={NUM}>{b.readmitted.toLocaleString()} <span className="text-[#5a6b78]">of {b.known.toLocaleString()}</span></td>
                     <td className="px-4 py-3">
                       {b.known ? (
                         <div className="flex items-center gap-3">
@@ -1202,7 +1296,7 @@ function ReadmissionDetail({ d }) {
       )}
       <Section title="Readmissions by patient group" collapsible defaultOpen={false}
         source={`The known outcomes counted under Readmissions above${d.demo > 0 ? `, ${d.demo.toLocaleString()} of them demo outcomes generated by the demo setup script from each patient’s risk score` : ''}. ${WHO_SOURCE}`}
-        sub={`30-day readmission rate by group. Overall: ${rate(d.overall.observed_rate)}.`}>
+        sub={`30-day readmission rate by group. Overall: ${rate(d.overall.observed_rate)}. Groups of fewer than ${d.min_group ?? 11} patients are hidden for privacy, so a column may not add up to ${d.known.toLocaleString()}.`}>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {d.who.map((dim) => (
             <section key={dim.key} className="rounded-[10px] border border-[#eef2f4] p-4">
@@ -1293,7 +1387,7 @@ function ReadmissionDetail({ d }) {
                   <th scope="col" className="px-4 py-3">Warning sign</th>
                   <th scope="col" className="px-4 py-3 text-right">Readmitted</th>
                   <th scope="col" className="px-4 py-3 text-right">Not readmitted</th>
-                  <th scope="col" className="px-4 py-3 text-right">Readmitted ÷ not</th>
+                  <th scope="col" className="px-4 py-3 text-right" title="How many times more common the sign was among patients who came back">Times as common in readmitted</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#f0f4f8]">
