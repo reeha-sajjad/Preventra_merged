@@ -17,6 +17,10 @@ row's `discharge_date` (moved back by the `shift_days` that scripts/prepare_demo
 recorded for a demo patient); failing that, the latest admission - what the
 loader keeps. `current` marks the admission the worklist row stands for.
 
+While scripts/spread_discharges.py is applied, a patient it moved is also moved
+back by their spread days to match, and their stored `discharge_date` carries
+them. Finish a spread that stopped part-way before running this.
+
 PREVIEW BY DEFAULT: nothing is written without --yes. It reads the worklist, the
 matrix and the timeline, reports how patients were matched and whether the
 stored inputs reproduce each patient's stored score, and stops.
@@ -46,6 +50,7 @@ from pymongo import ASCENDING, UpdateMany, UpdateOne
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from models import patient_ids  # noqa: E402
 from models.mimic_calendar import SHIFT_DAYS as CALENDAR_SHIFT_DAYS  # noqa: E402
+from models.mimic_calendar import SPREAD_JOURNAL, spread_status  # noqa: E402
 
 _RESULTS = "data/mimic/model/results"
 DEFAULT_MATRIX = f"{_RESULTS}/phase1_matrix.parquet"
@@ -59,10 +64,22 @@ def _subject(pid) -> int | None:
     return patient_ids.subject_of(pid)
 
 
+def spread_days(db) -> dict:
+    """{patient_id: days} scripts/spread_discharges.py has moved them by; {} when it is not applied."""
+    status = spread_status(db)
+    if status in ("applying", "undoing"):
+        raise RuntimeError(f"scripts/spread_discharges.py stopped part-way ({status}): finish it before "
+                           "running this; nothing written")
+    if status != "applied":
+        return {}
+    return {str(e["pid"]): int(e["days"]) for e in db[SPREAD_JOURNAL].find({"undo": False}, {"pid": 1, "days": 1})}
+
+
 def plan(db, matrix: pd.DataFrame, timeline: pd.DataFrame, features: list, model=None) -> tuple:
     """(docs, report): the documents to store and how each patient was matched.
     Reads only."""
     from api.db_utils import get_latest_batch_date
+    spread = spread_days(db)
     batch = get_latest_batch_date(db, "patient_worklist")
     rows = list(db["patient_worklist"].find(
         {"batch_date": batch, "$or": [{"source": "mimic"}, {"patient_id": {"$regex": patient_ids.MONGO_PATTERN}}]},
@@ -95,7 +112,7 @@ def plan(db, matrix: pd.DataFrame, timeline: pd.DataFrame, features: list, model
         pick = None
         try:
             target = (datetime.strptime(str(r.get("discharge_date"))[:10], "%Y-%m-%d")
-                      - timedelta(days=shift.get(pid, 0))).strftime("%Y-%m-%d")
+                      - timedelta(days=shift.get(pid, 0) + spread.get(pid, 0))).strftime("%Y-%m-%d")
             hit = sub[sub["_disch"] == target]
             if len(hit):
                 pick, matched = hit.iloc[-1], "discharge_date"
@@ -104,8 +121,10 @@ def plan(db, matrix: pd.DataFrame, timeline: pd.DataFrame, features: list, model
         if pick is None:
             pick = sub.sort_values("n_prior_adm", na_position="first").iloc[-1]
         report["matched_on_discharge_date" if matched == "discharge_date" else "matched_on_latest"] += 1
-        docs.append({"patient_id": pid, "hadm_id": int(pick["hadm_id"]),
-                     "discharge_date": None if pd.isna(pick["_disch"]) else pick["_disch"],
+        disch = None if pd.isna(pick["_disch"]) else pick["_disch"]
+        if disch and spread.get(pid):
+            disch = (datetime.strptime(disch, "%Y-%m-%d") + timedelta(days=spread[pid])).strftime("%Y-%m-%d")
+        docs.append({"patient_id": pid, "hadm_id": int(pick["hadm_id"]), "discharge_date": disch,
                      "features": features_for_storage(pick[features]), "feature_set": fingerprint,
                      "model_version": MODEL_VERSION, "source": "mimic_matrix", "current": True,
                      "matched_on": matched, "hospital_id": hospital.get(pid) or None,

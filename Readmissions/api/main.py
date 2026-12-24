@@ -29,6 +29,7 @@ from api import user_admin
 from api import access
 from api import access_log
 from api import hospital
+from api import risk_history
 from api import risk_watch
 from api import followups
 from api import ingest
@@ -55,12 +56,13 @@ from api.chatbot_service import answer_turn
 from api.chatbot_queries import _patient_id_filter
 from api.ai_insights import generate_roi_rationale, generate_week_narrative
 from models import early_warning, mood_screen
+from models.driver_bullets import model_bullets, past_bullets, reading_bullets
 from models.patient_ids import hash_key
 from api.forecasting import ForecastContext, mimic_scoring_bands, raise_alerts  # noqa: E402
 from models.monitoring_rules import (CONTACT_DUE_DAYS, MONITORING_DAYS, _discharge_date,
                                      RED_FLAGS, CARRIED_FORWARD_SOURCE, CARRY, DISEASE_NEUTRAL,
                                      LABEL_TO_SIGNAL, MODEL_SOURCE, SIGNAL_RULES,
-                                     contact_gap, contact_gap_text, score_week, signal_plan,
+                                     contact_gap, contact_gap_text, next_reading, score_week, signal_plan,
                                      signals_for, source_for, variant_for, week_sources,
                                      reading_from_text, reading_is_urgent)
 from ingestion import scheduler as hospital_clock
@@ -1118,7 +1120,9 @@ def get_patient(patient_id: str, request: Request):
     if not row:
         raise HTTPException(status_code=404, detail="Patient not found")
 
-    drivers = _extract_drivers_from_row(row)
+    # The discharge model's drivers, with the short bullets the weekly card's
+    # discharge row shows (models/driver_bullets.py).
+    drivers = [{**d, "bullets": model_bullets(d["explanation"])} for d in _extract_drivers_from_row(row)]
 
     # Score history: the post-discharge weekly monitor - week 0 is the
     # discharge score, then one re-score per monitoring week. Only this
@@ -1440,6 +1444,8 @@ def _drivers_with_sources(doc: dict, patient_id: str, group: str = "general") ->
     `urgent` says the advice is to act today (monitoring_rules.reading_is_urgent),
     worked out here for the same reason. After the 30 days _weekly_trend_response
     clears it again, except on an open red flag.
+
+    `bullets` is derived the same way, so stored weeks get it without a write.
     """
     origin = _origin_of(doc)
     from_model = doc.get("week_number") == 0 or doc.get("scored_by") == "model"
@@ -1466,6 +1472,10 @@ def _drivers_with_sources(doc: dict, patient_id: str, group: str = "general") ->
             reading = reading_from_text(d["value"])
         d["urgent"] = observed and not from_model and signal is not None and (
             signal in flagged or reading_is_urgent(signal, reading, group))
+        # The same explanation in a few words, for the card (models/driver_bullets.py).
+        d["bullets"] = (model_bullets(d["explanation"]) if from_model or signal is None else
+                        reading_bullets(signal, reading, group, d["explanation"],
+                                        signal in flagged, doc.get("monitoring_groups")))
     return drivers
 
 
@@ -1653,11 +1663,14 @@ def _weekly_trend_response(patient_id: str, docs: list) -> dict:
         action = (f"Monitoring ended on {(discharged + timedelta(days=MONITORING_DAYS)).isoformat()}. "
                   "These readings are a record; no action is due from them.")
     if elapsed is not None and elapsed > MONITORING_DAYS:
-        # No advice opens by itself any more, except a red flag still open.
+        # No advice opens by itself any more, except a red flag still open. The
+        # rest stop saying to act the same day.
         for doc, w in zip(docs, weeks):
             still_open = (doc.get("red_flags") or []) if not ended and (doc is docs[-1] or doc is read) else []
             for d in w["drivers"]:
                 d["urgent"] = d["urgent"] and LABEL_TO_SIGNAL.get(d["label"]) in still_open
+                if not d["urgent"]:
+                    d["bullets"] = past_bullets(d["bullets"])
 
     return {
         "patient_id": patient_id,
@@ -1678,6 +1691,8 @@ def _weekly_trend_response(patient_id: str, docs: list) -> dict:
         "live": {"as_of": today.isoformat(), "days_since_discharge": elapsed,
                  "active": elapsed is not None and elapsed >= 0 and not ended},
         "monitoring_ended": ended,
+        # The reading still to come inside the window, or None (models/monitoring_rules).
+        "next_reading": next_reading(docs, today),
         "weeks_tracked": len(weeks),
         "first_score": first,
         "latest_score": latest,
@@ -1855,7 +1870,7 @@ def get_patient_trend(patient_id: str, request: Request):
             # Every driver in an admission series comes from the same place -
             # the model reading that stay's discharge record - so they are
             # attributed to it rather than to a monitoring feed.
-            "drivers": [{**d, "source": dict(MODEL_SOURCE)}
+            "drivers": [{**d, "source": dict(MODEL_SOURCE), "bullets": model_bullets(d["explanation"])}
                         for d in _extract_drivers_from_row(doc)],
             "sources": [{**MODEL_SOURCE, "signals": ["94 discharge-time features"]}],
         })
@@ -2130,37 +2145,8 @@ def get_summary(request: Request):
 
 @app.get("/api/summary/history")
 def get_summary_history(request: Request):
-    dates = _batch_dates()[-8:]
-    rows = _view(request)["patient_worklist"].aggregate([
-        {"$match": {"batch_date": {"$in": dates},
-                    "risk_band": {"$in": ["High", "high", "HIGH"]}}},
-        {"$group": {"_id": "$batch_date", "n": {"$sum": 1}}},
-    ])
-    high_by_date = {r["_id"]: r["n"] for r in rows}
-
-    history = []
-    for date_str in dates:
-        try:
-            dt = datetime.strptime(date_str, "%Y-%m-%d")
-            label = f"{dt.month}/{dt.day}"
-        except ValueError:
-            label = date_str
-        history.append({"week_label": label, "high_count": high_by_date.get(date_str, 0)})
-
-    # Pad to at least 2 points so charts render
-    if len(history) < 2:
-        base = history[0]["high_count"] if history else 20
-        today = datetime.today()
-        synthetic = [
-            {
-                "week_label": f"{(today - timedelta(weeks=7 - i)).month}/{(today - timedelta(weeks=7 - i)).day}",
-                "high_count": max(0, base - (7 - i) * 2 + (i % 3)),
-            }
-            for i in range(7)
-        ]
-        history = synthetic + history
-
-    return history
+    """High-risk patients being monitored on each of the last 12 weekly points."""
+    return risk_history.history(_view(request), hospital_clock.today())
 
 
 # ---------------------------------------------------------------------------

@@ -44,6 +44,7 @@ from datetime import date, datetime, timedelta, timezone
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from models import patient_ids  # noqa: E402
 from models.mimic_calendar import LATEST_DISCHARGE, SHIFT_DAYS, as_day, shift, unmoved  # noqa: E402
+from models.mimic_calendar import SPREAD_IN_PLACE, spread_status  # noqa: E402
 
 CALENDAR = "mimic_calendar"              # the marker: one document, _id "shift"
 JOURNAL = "mimic_calendar_journal"       # what was changed, so --undo and a resume know
@@ -287,6 +288,12 @@ def check(p: dict, today: date) -> list:
 
 
 # ------------------------------------------------------------ writing
+def _refuse_when_spread(db) -> None:
+    """scripts/spread_discharges.py works on top of this calendar and is undone before it."""
+    if spread_status(db) in SPREAD_IN_PLACE:
+        raise Refused("the discharges are spread out: run scripts/spread_discharges.py --undo --yes first")
+
+
 def _bulk(db, coll: str, ops: list) -> int:
     """Run the updates in chunks; how many found their document in the state they expected."""
     matched = 0
@@ -348,6 +355,7 @@ def apply(db, days: int = SHIFT_DAYS, today: date = None) -> dict:
     """Move every MIMIC date by `days`. Returns verify()'s summary. The journal is written
     before the first date moves, so a stop part-way is finished by running this again."""
     today = today or date.today()
+    _refuse_when_spread(db)
     marker = db[CALENDAR].find_one({"_id": "shift"}) or {}
     status = marker.get("status")
     if status == "applied":
@@ -413,6 +421,7 @@ def _strays(db, marker: dict) -> list:
 def undo(db, today: date = None) -> dict:
     """Put every moved date back. The demo must be put back first (its rows carry dates on
     whichever calendar they were prepared on)."""
+    _refuse_when_spread(db)
     marker = db[CALENDAR].find_one({"_id": "shift"}) or {}
     status = marker.get("status")
     if status not in ("applied", "undoing"):

@@ -3,6 +3,7 @@
 script is never pointed at a real database from here.
 """
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 import bson
@@ -109,6 +110,40 @@ def test_the_timeline_is_moved_by_the_same_days_as_the_database(db, frames, monk
 def test_a_demo_patient_moved_in_time_is_matched_by_the_original_date(db, frames):
     docs, _ = planned(db, frames)
     assert docs["MIMIC-2"]["hadm_id"] == 22 and docs["MIMIC-2"]["matched_on"] == "discharge_date"
+
+
+def spread(db, days, status="applied"):
+    """scripts/spread_discharges.py's marker and journal, and the list dates it moved."""
+    db["discharge_spread"].insert_one({"_id": "spread", "status": status})
+    for pid, by in days.items():
+        row = db["patient_worklist"].find_one({"patient_id": pid})
+        moved = (date.fromisoformat(row["discharge_date"]) + timedelta(days=by)).isoformat()
+        db["patient_worklist"].update_one({"_id": row["_id"]}, {"$set": {"discharge_date": moved}})
+        db["discharge_spread_journal"].insert_one({"coll": "patient_worklist", "pid": pid, "days": by, "undo": False})
+
+
+def test_a_spread_patient_is_matched_and_keeps_their_moved_date_twice_over(db, frames):
+    db["demo_prep"].delete_many({})
+    db["patient_worklist"].update_one({"patient_id": "MIMIC-2"}, {"$set": {"discharge_date": "2026-04-02"}})
+    spread(db, {"MIMIC-1": 100, "MIMIC-2": 40})
+    # MIMIC-2 has since been moved again by the demo, on top of the spread.
+    db["demo_prep"].insert_one({"patient_id": "MIMIC-2", "shift_days": 3})
+    db["patient_worklist"].update_one({"patient_id": "MIMIC-2"}, {"$set": {"discharge_date": "2026-05-15"}})
+    docs, report = planned(db, frames)
+    assert docs["MIMIC-1"]["hadm_id"] == 11 and docs["MIMIC-1"]["matched_on"] == "discharge_date"
+    assert docs["MIMIC-1"]["discharge_date"] == "2026-07-19"                 # 10 April + 100
+    assert docs["MIMIC-2"]["hadm_id"] == 22 and docs["MIMIC-2"]["matched_on"] == "discharge_date"
+    assert docs["MIMIC-2"]["discharge_date"] == "2026-05-12"                 # 2 April + 40
+    backfill.write(db, list(docs.values()))
+    again, _ = planned(db, frames)
+    assert backfill.write(db, list(again.values())) == {"inserted": 0, "updated": 0, "unchanged": 3}
+
+
+@pytest.mark.parametrize("status", ["applying", "undoing"])
+def test_a_spread_stopped_part_way_is_finished_first(db, frames, status):
+    spread(db, {}, status)
+    with pytest.raises(RuntimeError, match="finish it before running this"):
+        backfill.plan(db, *frames, FEATURES)
 
 
 def test_without_a_date_match_the_latest_admission_is_used(db, frames):

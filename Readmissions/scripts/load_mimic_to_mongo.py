@@ -69,6 +69,7 @@ from models.icd_groups import classify as classify_group  # noqa: E402
 from models.icd_groups import classify_all as classify_group_all  # noqa: E402
 from models import patient_ids  # noqa: E402
 from models.mimic_calendar import LATEST_DISCHARGE, SHIFT_DAYS  # noqa: E402
+from models.mimic_calendar import SPREAD_IN_PLACE, spread_status  # noqa: E402
 from models.mimic_drivers import (inner_estimator, load_bundle,  # noqa: E402
                                   preprocess_for_shap, top_drivers)
 
@@ -186,6 +187,13 @@ def band_of(score_pct: float, t: dict) -> str:
     if score_pct >= t["low_score_threshold"]:
         return "Medium"
     return "Low"
+
+
+def refuse_when_spread(db) -> None:
+    """A reload under scripts/spread_discharges.py would leave its journal describing rows that are gone."""
+    if spread_status(db) in SPREAD_IN_PLACE:
+        sys.exit("The discharges are spread out - run scripts/spread_discharges.py --undo --yes first; "
+                 "nothing written")
 
 
 # ---------------------------------------------------------------------------
@@ -394,6 +402,7 @@ def main():
     if any(db[c].find_one({"patient_id": {"$regex": "^MIMIC-"}}) for c in ("care_actions", "patient_worklist")):
         sys.exit("Stored ids still use the old prefix - run scripts/rename_patient_ids.py --yes first; "
                  "nothing written")
+    refuse_when_spread(db)
 
     print("\nwriting to MongoDB ...")
     db["patient_worklist"].delete_many({"source": "mimic"})

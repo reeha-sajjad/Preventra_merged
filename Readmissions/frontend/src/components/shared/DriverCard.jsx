@@ -1,7 +1,8 @@
 import React from 'react';
 import { Activity, Beaker, Pill, Stethoscope, AlertTriangle, FileText } from 'lucide-react';
+import BulletList from './BulletList';
 
-export default function DriverCard({ label, value, explanation, riskBand, category }) {
+export default function DriverCard({ label, value, explanation, bullets, riskBand, category }) {
   const normalizedBand = riskBand?.toLowerCase() || 'low';
   
   const borderColors = {
@@ -52,9 +53,14 @@ export default function DriverCard({ label, value, explanation, riskBand, catego
           <div className="font-semibold text-gray-800">
             {label}: {displayValue}
           </div>
-          <div className="text-sm text-gray-500 mt-1">
-            {explanation}
-          </div>
+          {/* Short bullets when the API sends them, else the full sentence. */}
+          {bullets?.length > 0 ? (
+            <BulletList items={bullets} className="mt-2 text-sm text-gray-900" />
+          ) : (
+            <div className="text-sm text-gray-500 mt-1">
+              {explanation}
+            </div>
+          )}
         </div>
       </div>
     </div>

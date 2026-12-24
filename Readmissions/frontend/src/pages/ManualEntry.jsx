@@ -6,6 +6,7 @@ import {
 } from '../api';
 import { can, ADD_PATIENT_ROLES, SOURCE_ROLES, SAVE_SCORE_ROLES } from '../roles';
 import RiskBadge from '../components/shared/RiskBadge';
+import BulletList from '../components/shared/BulletList';
 import InsurerPicker from '../components/insurance/InsurerPicker';
 import PharmacySelect from '../components/pharmacy/PharmacySelect';
 import ClinicalGate from '../components/shared/ClinicalGate';
@@ -457,7 +458,9 @@ function TypedPatient({ categoricals, canAdd, onUpload }) {
                 <span className="grid h-7 w-7 place-items-center rounded-full bg-[#fdecea] text-[13px] font-semibold text-[#c62828]">{i + 1}</span>
                 <div className="flex flex-col gap-[3px]">
                   <span className="text-[15px] font-semibold">{d.label}{d.value !== null && d.value !== undefined && d.value !== '' ? ` (${d.value})` : ''}</span>
-                  {d.explanation && <span className="text-[13px] text-[#5a6b78]">{d.explanation}</span>}
+                  {d.bullets?.length > 0
+                    ? <BulletList items={d.bullets} className="mt-1 text-sm" />
+                    : d.explanation && <span className="text-[13px] text-[#5a6b78]">{d.explanation}</span>}
                 </div>
               </div>
             ))}

@@ -460,6 +460,40 @@ def test_preparing_the_demo_after_the_move_picks_the_same_patients(db):
     shift.undo(db, AFTER)
 
 
+# ------------------------------------------------------------ under scripts/spread_discharges.py
+@pytest.mark.parametrize("status", ["applying", "applied", "undoing"])
+def test_the_calendar_is_neither_moved_nor_put_back_while_the_discharges_are_spread(plain, status):
+    before = snap(plain)
+    plain["discharge_spread"].insert_one({"_id": "spread", "status": status})
+    with pytest.raises(shift.Refused, match="spread_discharges.py --undo --yes"):
+        shift.apply(plain, D, AFTER)
+    plain["discharge_spread"].delete_many({})
+    shift.apply(plain, D, AFTER)
+    plain["discharge_spread"].insert_one({"_id": "spread", "status": status})
+    with pytest.raises(shift.Refused, match="spread_discharges.py --undo --yes"):
+        shift.undo(plain, AFTER)
+    assert plain["mimic_calendar"].find_one({"_id": "shift"})["status"] == "applied"
+    plain["discharge_spread"].update_one({"_id": "spread"}, {"$set": {"status": "undone"}})
+    shift.undo(plain, AFTER)
+    plain["discharge_spread"].delete_many({})
+    assert snap(plain) == before
+
+
+def test_the_loader_writes_nothing_while_the_discharges_are_spread():
+    import load_mimic_to_mongo as loader
+    db = mongomock.MongoClient()["neuroshield"]
+    loader.refuse_when_spread(db)
+    db["discharge_spread"].insert_one({"_id": "spread", "status": "undone"})
+    loader.refuse_when_spread(db)
+    for status in ("applying", "applied", "undoing"):
+        db["discharge_spread"].update_one({"_id": "spread"}, {"$set": {"status": status}})
+        with pytest.raises(SystemExit, match="nothing written"):
+            loader.refuse_when_spread(db)
+    # And main() asks before its first write.
+    source = Path(loader.__file__).read_text()
+    assert source.index("refuse_when_spread(db)\n\n    print") < source.index('db["patient_worklist"].delete_many')
+
+
 # ------------------------------------------------------------ the loader
 def test_the_loader_moves_its_dates_and_leaves_out_patients_past_may(tmp_path):
     import load_mimic_to_mongo as loader

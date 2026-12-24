@@ -54,6 +54,7 @@ def test_calculating_is_always_on(main, world, monkeypatch):  # noqa: F811
     row = scored.json()["rows"][0]
     assert (row["risk_score"], row["risk_band"], row["errors"]) == (44.4, "High", [])
     assert row["drivers"][0]["label"] == "Prior admissions"
+    assert (row["drivers"][0]["explanation"], row["drivers"][0]["bullets"]) == ("raises risk", ["Raises risk"])
     parsed = client.post("/api/manual-entry/parse",
                          files=csv_file(HEADER, "A1,2026-04-10,I50.9,Heart failure,71,F"))
     assert parsed.status_code == 200 and parsed.json()["rows"][0]["risk_score"] == 44.4

@@ -35,16 +35,23 @@ alerts, follow-ups, checklist ticks and outcomes made on these patients since -
 so every demo starts the same, wherever the last one ended. --undo puts it all
 back for good.
 
+--as-of YYYY-MM-DD sets up for a demo on a later day: the days above are counted
+back from that day, and nothing is dated after the day the script runs. Run it at
+most 3 days before (a preview may look further ahead).
+
     .venv/bin/python scripts/prepare_demo.py                  # what it would do
     .venv/bin/python scripts/prepare_demo.py --yes            # do it (before each demo)
     .venv/bin/python scripts/prepare_demo.py --case-manager casemanager@test.com --doctor doctor@test.com --yes
     .venv/bin/python scripts/prepare_demo.py --undo --yes     # put everything back
+    .venv/bin/python scripts/prepare_demo.py --as-of 2027-01-19 --count 500         # preview for that day
+    .venv/bin/python scripts/prepare_demo.py --as-of 2027-01-19 --count 500 --yes   # the day before it
 
 Default hospital: your-hospital-name (the production demo hospital). Writes to
 whichever database MONGO_URI / MONGO_DB point at.
 
 With --count N, N more demo patients move too (up to 500; 200 fills the Outcomes
-page): half still inside their 30 days, on track (the last reading under a week old), and half
+page): half still inside their 30 days, on track (the last reading under a week old; from
+100 live patients up, a few have gone quiet on purpose), and half
 past day 30 with a SIMULATED outcome. Each outcome is drawn so that observed lands 18% below
 expected (round(expected x 0.82)) - a demo scenario at the published average effect
 (Leppin 2014), built into the data, not a result - choosing who comes back by a fixed
@@ -54,31 +61,38 @@ after a week-1 reading that stays. The patients are spread over risk bands and
 conditions, and each outcome is labelled "Recorded by Demo data (simulated)" on the
 patient's page; Outcomes says how many are simulated. An alert about a week set
 aside goes with it; the rest stay. These ride the same put-back: a re-run or --undo
-returns them - so repeat --count N on every run that should keep them.
+returns them - so repeat --count N on every run that should keep them. Above 200,
+High patients are taken at one even rate (60 days' worth of the weeks the Overview
+graph shows) rather than as 30% of the run.
 
     .venv/bin/python scripts/prepare_demo.py --count 200 --yes   # the six, plus 200 more
 
-The --count patients also get SIMULATED, closed care-team activity, so the Acting on
+The --count patients also get SIMULATED care-team activity, so the Acting on
 alerts, Follow-ups and Discharge planning sections have something to count: one or two
 clinical alerts for most High patients (fewer for Medium and Low), each routed to the
 patient's own doctor and already answered or dismissed; a follow-up request a case
 manager finished (booked, not needed or unreachable); and a discharge checklist, mostly
-complete. Every one is labelled "Demo data (simulated)" and marked `simulated`, is dated
-inside the patient's own days, ends before today, and raises no bell. Outcomes counts
-them and says how many. Nothing here uses the clock, so a re-run writes the same records.
---undo removes them by the `simulated` mark.
+complete. All of these are closed. From 80 live patients up, a few follow-up requests are
+also left open (none overdue), so the Follow-ups queue is not empty. Every one is labelled
+"Demo data (simulated)" and marked `simulated`, is dated inside the patient's own days and
+before the day the script runs (a checklist may be that day), and the closed ones raise no
+bell. Outcomes counts them and says how many. Nothing here uses the clock, so a re-run
+writes the same records. --undo removes them by the `simulated` mark.
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
 import os
+import re
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from models import patient_ids  # noqa: E402
+from api.risk_history import SPAN_DAYS  # noqa: E402  - the days of discharges the Overview graph counts
 from api.roi_model import BASE_EFFECT as DEMO_EFFECT  # noqa: E402  - Leppin 2014 base case
+from models.mimic_calendar import spread_status  # noqa: E402
 
 STATE = "demo_prep"
 WEEKLY = "weekly_monitoring"
@@ -100,6 +114,8 @@ LEFTOVERS = ("checkins", "discharge_plans", "readmission_outcomes", "risk_watch_
 # --count: the more patients. Share of each discharge band (the Outcomes page needs all three).
 MAX_COUNT = 500
 BULK_MIX = (("High", 0.30), ("Medium", 0.35), ("Low", 0.35))
+HIGH_CAP_ABOVE = 200          # above this many, High is taken at an even rate instead of its share
+MAX_AHEAD = 3                 # --yes: how far before the demo day (--as-of) it may be run
 DEMO_BY = {"id": "scripts/prepare_demo.py", "name": "Demo data (simulated)", "role": "script"}
 # A patient with any of these is a real person's record: left alone.
 KEPT_OUT = ("readmission_outcomes", "checkins", "discharge_plans")
@@ -128,9 +144,24 @@ def _shift(value, days: int):
     return (when + timedelta(days=days)).isoformat() if when else value
 
 
+def _after(value, days: int, run) -> bool:
+    """Would this stored date, moved by `days`, fall after the day the script runs?"""
+    when = _as_date(value)
+    return bool(when) and when + timedelta(days=days) > run
+
+
 def _variants(pid):
     from api.access import id_variants
     return id_variants([pid])
+
+
+def target_line(db_name: str) -> str:
+    """Which database a run would touch: its name and host, never the address (it holds the password)."""
+    uri = os.environ.get("MONGO_URI", "mongodb://localhost:27017")
+    rest = uri.rsplit("@", 1)[1] if "@" in uri else uri.split("://", 1)[-1]
+    host = re.split(r"[/?]", rest, maxsplit=1)[0]
+    atlas = " - Atlas, the rollback copy, not the live site" if "mongodb.net" in host else ""
+    return f"database: {db_name}   host: {host}{atlas}"
 
 
 # ------------------------------------------------------------ choosing
@@ -225,12 +256,14 @@ def _demo_doctor(db, hospital: str, email: str) -> str:
 
 
 # ------------------------------------------------------------ doing and undoing
-def prepare(db, hospital: str, today=None, write: bool = False, doctor: str = None) -> list:
+def prepare(db, hospital: str, today=None, write: bool = False, doctor: str = None, run=None) -> list:
     """Move the chosen patients to around today, and with `doctor` (an email)
-    give them all to that doctor. Returns the plan:
-    [(scene, patient_id, new discharge date, shift in days)]."""
+    give them all to that doctor. `today` is the day the demo is for and `run` the
+    day this is run (the same unless --as-of): nothing is dated after `run`.
+    Returns the plan: [(scene, patient_id, new discharge date, shift in days)]."""
     from ingestion import scheduler
     today = today or scheduler.today()
+    run = run or today
     if write and db[STATE].count_documents({"hospital_id": hospital}):
         undo(db, hospital)
     doctor_id = _demo_doctor(db, hospital, doctor) if (write and doctor) else None
@@ -244,8 +277,10 @@ def prepare(db, hospital: str, today=None, write: bool = False, doctor: str = No
         plan.append((scene, pid, target.isoformat(), shift))
         if not write:
             continue
-        set_aside = list(db[WEEKLY].find({"patient_id": {"$in": _variants(pid)}, "week_number": {"$gt": keep}})
-                         if keep is not None else [])
+        # The weeks after the scene's last, and any that would be dated after the run.
+        set_aside = [d for d in db[WEEKLY].find({"patient_id": {"$in": _variants(pid)}})
+                     if (keep is not None and int(d.get("week_number", 0)) > keep)
+                     or _after(d.get("week_date"), shift, run)]
         if set_aside:
             db[WEEKLY].delete_many({"_id": {"$in": [d["_id"] for d in set_aside]}})
         alerts = list(db["clinical_alerts"].find({"patient_id": {"$in": _variants(pid)}}))
@@ -255,7 +290,7 @@ def prepare(db, hospital: str, today=None, write: bool = False, doctor: str = No
                 db[name].delete_many({"_id": {"$in": [d["_id"] for d in docs]}})
         _move(db, pid, shift)
         if scene in MOOD_SCENES and scene not in mooded:
-            _add_mood(db, hospital, pid, target)
+            _add_mood(db, hospital, pid, target, run)
             mooded.add(scene)
         before = (db["care_actions"].find_one({"patient_id": {"$in": _variants(pid)}},
                                               {"assigned_doctor_id": 1}) or {}).get("assigned_doctor_id")
@@ -274,7 +309,7 @@ def prepare(db, hospital: str, today=None, write: bool = False, doctor: str = No
     return plan
 
 
-def _add_mood(db, hospital: str, pid: str, target) -> None:
+def _add_mood(db, hospital: str, pid: str, target, run) -> None:
     """Simulated mood answers on the weeks this patient has, with check-in records
     for Outcomes -> Mental health (labelled simulated, never counted as check-ins sent).
     No alert is raised: the demo's alerts come from what the presenter does."""
@@ -291,7 +326,8 @@ def _add_mood(db, hospital: str, pid: str, target) -> None:
             continue
         db["checkins"].insert_one({
             "patient_id": str(pid), "discharge_date": target.isoformat(), "week_number": n,
-            "week_date": day.isoformat(), "at": datetime(day.year, day.month, day.day, 12, tzinfo=timezone.utc),
+            # Midday, or the start of the day for one taken on the day of the run: never ahead of the clock.
+            "week_date": day.isoformat(), "at": _utc(day, 0 if day == run else 12),
             "by_role": "patient", "by_user": "scripts/prepare_demo.py", "answered": [], "mood": mood,
             "red_flags": [], "hospital_id": hospital, "simulated": True})
 
@@ -367,11 +403,12 @@ def _readmit_day(pid) -> tuple:
     return week, 7 * week + 1 + int(_rank(pid, "day"), 16) % 6
 
 
-def _quiet(weeks: dict, days: int) -> bool:
+def _quiet(weeks: dict, days: int, lag: int = 1) -> bool:
     """Would a patient home `days` days, with readings only up to the last whole week, look gone quiet:
-    that last week was no reading, or it is more than the calendar allows ago."""
+    that last week was no reading, or it is more than the calendar allows ago. `lag` is the least
+    age of a reading: the days from the run to the demo day, and at least 1."""
     from models.monitoring_rules import CONTACT_DUE_DAYS
-    offset, observed = weeks[max(w for w in weeks if w <= (days - 1) // 7)]
+    offset, observed = weeks[max(w for w in weeks if w <= (days - lag) // 7)][:2]
     return not observed or days - offset > CONTACT_DUE_DAYS
 
 
@@ -397,14 +434,19 @@ def _draw_outcomes(past: list) -> dict:
     return {"expected": round(expected, 1), "quota": quota, "readmitted": target, "floor": floor}
 
 
-def choose_bulk(db, hospital: str, count: int, taken, today) -> tuple:
+def choose_bulk(db, hospital: str, count: int, taken, today, run=None) -> tuple:
     """(plan, report): `count` more dataset patients (PT-...) of this hospital, spread over risk
     bands and conditions, the same ones every time. Half live (inside the 30 days, home
     1-30 days), half past day 30 (home 31-60) with a drawn outcome. Plan entries are
     dicts. A patient with a login, a caretaker, a care-team record or a reading of their
     own is left alone, and so is one with no week-1 reading (a readmission needs a
-    reading before it to be compared). Reads only."""
+    reading before it to be compared). With `run` before `today` (--as-of), nothing is
+    dated after `run`: live patients are home at least that many days, and the others'
+    30 days are already over on it. Reads only."""
     from api.db_utils import get_latest_batch_date
+    from models.monitoring_rules import CONTACT_WATCH_BANDS
+    ahead = (today - (run or today)).days
+    lag = max(1, ahead)
     report = {"asked": count, "found": 0, "linked": 0, "kept_out": 0, "no_week1": 0, "draw": None,
               "activity": None, "by_band": {}, "by_group": {}}
     batch = get_latest_batch_date(db, "patient_worklist")
@@ -435,16 +477,16 @@ def choose_bulk(db, hospital: str, count: int, taken, today) -> tuple:
         {"batch_date": batch, "patient_id": {"$in": pids}},
         {"_id": 0, "patient_id": 1, "risk_band": 1, "risk_score": 1, "clinical_group": 1, "clinical_groups": 1,
          "discharge_date": 1})}
-    # Each patient's weeks 0-4 as {week: (days after the original discharge, whether it was a reading)}.
+    # Each patient's weeks 0-4 as {week: (days after the original discharge, whether it was a reading, band)}.
     weeks: dict = {}
     for w in db[WEEKLY].find({"patient_id": {"$in": pids}, "week_number": {"$in": list(range(5))}},
                              {"_id": 0, "patient_id": 1, "week_number": 1, "observed": 1, "week_date": 1,
-                              "reported_by": 1}):
+                              "reported_by": 1, "risk_band": 1}):
         pid, row = str(w["patient_id"]), rows.get(str(w["patient_id"]))
         start = _as_date(row.get("discharge_date")) if row else None
         if start and not w.get("reported_by") and _as_date(w.get("week_date")):
             weeks.setdefault(pid, {})[int(w["week_number"])] = (
-                (_as_date(w["week_date"]) - start).days, w.get("observed", True) is not False)
+                (_as_date(w["week_date"]) - start).days, w.get("observed", True) is not False, w.get("risk_band"))
     for pid, st in prepared.items():             # the weeks it set aside still have their original dates
         start = _as_date(rows[pid].get("discharge_date")) if pid in rows else None
         for w in st.get("set_aside") or []:
@@ -452,7 +494,8 @@ def choose_bulk(db, hospital: str, count: int, taken, today) -> tuple:
                     and _as_date(w.get("week_date")):
                 original = start - timedelta(days=int(st.get("shift_days") or 0))
                 weeks.setdefault(pid, {}).setdefault(int(w["week_number"]), (
-                    (_as_date(w["week_date"]) - original).days, w.get("observed", True) is not False))
+                    (_as_date(w["week_date"]) - original).days, w.get("observed", True) is not False,
+                    w.get("risk_band")))
     pool = []
     for pid in pids:
         if pid in busy:
@@ -472,43 +515,66 @@ def choose_bulk(db, hospital: str, count: int, taken, today) -> tuple:
     groups = {p: [g for g in (rows[p].get("clinical_groups") or [rows[p].get("clinical_group")])
                   if g and g != "general"] for p in pool}
 
+    quotas = {name: round(count * share) for name, share in BULK_MIX}
+    capped = count > HIGH_CAP_ABOVE
+    if capped:
+        # High is scarce: its share of a large run would be nearly all of them, sent home inside 60
+        # days, and the Overview graph would jump. Instead their discharges come at one even rate over
+        # the weeks that graph shows (scripts/spread_discharges.py places the rest), so these patients
+        # take 60 days' worth and Low takes the places freed.
+        quotas["High"] = min(quotas["High"], round(sum(1 for p in pool if band[p] == "High") * 60 / SPAN_DAYS))
+        quotas["Low"] = count - quotas["High"] - quotas["Medium"]
+
     # Each band its share, taking turns between that band's conditions.
     picked = []
-    for name, share in BULK_MIX:
+    for name, _ in BULK_MIX:
         lists = {}
         for p in pool:
             if band[p] == name:
                 lists.setdefault(group[p], []).append(p)
-        queues, quota, got = [lists[g] for g in sorted(lists)], round(count * share), 0
+        queues, quota, got = [lists[g] for g in sorted(lists)], quotas[name], 0
         while got < quota and any(queues):
             for q in queues:
                 if q and got < quota:
                     picked.append(q.pop(0))
                     got += 1
     chosen = set(picked)
-    picked += [p for p in pool if p not in chosen]          # a band ran short: whoever is next
+    # A band ran short: whoever is next, and under the cap High only when nobody else is left.
+    picked += sorted((p for p in pool if p not in chosen), key=lambda p: capped and band[p] == "High")
     picked = picked[:count]
     order = {name: i for i, (name, _) in enumerate(BULK_MIX)}
     picked.sort(key=lambda p: (order.get(band[p], len(order)), group[p], _rank(p)))
 
     plan = []
-    for half, first in ((picked[0::2], 1), (picked[1::2], 31)):
+    for half, live, first, last in ((picked[0::2], True, lag, 30), (picked[1::2], False, 31 + ahead, 60)):
         half = sorted(half, key=lambda p: _rank(p, "days"))
         for j, pid in enumerate(half):
-            days = first + (j * 30) // len(half)
+            days = first + (j * (last - first + 1)) // len(half)
             quiet = False
-            if first == 1:                      # still being monitored: not shown as gone quiet
-                near = sorted(range(1, 31), key=lambda d: (abs(d - days), d))
-                days = next((d for d in near if not _quiet(weeks[pid], d)), days)
-                quiet = _quiet(weeks[pid], days)
+            if live:                            # still being monitored: not shown as gone quiet
+                near = sorted(range(first, last + 1), key=lambda d: (abs(d - days), d))
+                days = next((d for d in near if not _quiet(weeks[pid], d, lag)), days)
+                quiet = _quiet(weeks[pid], days, lag)
             target = today - timedelta(days=days)
             shift = (target - _as_date(rows[pid]["discharge_date"])).days
             if pid in prepared:                              # the date as it was before this script moved it
                 shift += int(prepared[pid].get("shift_days") or 0)
             plan.append({"patient_id": pid, "band": band[pid], "group": group[pid], "groups": groups[pid],
                          "score": float(rows[pid].get("risk_score") or 0), "days": days, "target": target,
-                         "shift": shift, "live": first == 1, "quiet": quiet, "readmitted": None, "keep": (days - 1) // 7,
+                         "shift": shift, "live": live, "quiet": quiet, "readmitted": None, "keep": (days - lag) // 7,
                          "readmit_date": None})
+    # A few have gone quiet on purpose, so the call list is not empty: readings stop at a Medium or
+    # High week k, 10 to 17 days before the demo day - more than contact_gap allows on that day, and
+    # on the day of the run.
+    still = [e for e in plan if e["live"]]
+    wanted = min(6, len(still) // 50)
+    for e in sorted(still, key=lambda e: _rank(e["patient_id"], "quiet")):
+        if not wanted:
+            break
+        seen, k = weeks[e["patient_id"]], (e["days"] - 10 - lag) // 7
+        if k >= 1 and k in seen and seen[k][1] and seen[k][2] in CONTACT_WATCH_BANDS and e["days"] - seen[k][0] <= 17:
+            e["keep"], e["quiet"] = k, True
+            wanted -= 1
     past = [e for e in plan if not e["live"]]
     report["draw"] = _draw_outcomes(past)
     for e in past:
@@ -524,11 +590,12 @@ def choose_bulk(db, hospital: str, count: int, taken, today) -> tuple:
 
 
 # ------------------------------------------------------------ simulated care-team activity (--count)
-# Closed records, labelled "Demo data (simulated)", so the Outcomes page's alert, follow-up and discharge
+# Records labelled "Demo data (simulated)", so the Outcomes page's alert, follow-up and discharge
 # planning sections have something to count. Nothing here reads the clock: every time comes from a
-# patient's own discharge date, `today` and a fixed hash of their id, so a re-run writes the same
-# records. Every event ends on or before yesterday, and nothing is left open, so no bell rings and no
-# queue grows.
+# patient's own discharge date, the run date and a fixed hash of their id, so a re-run writes the same
+# records. Every event ends on or before the day before the run (a checklist may be dated that day).
+# Alerts and finished follow-ups are closed, so no bell rings for them; only _sim_open_followups
+# leaves a few requests waiting.
 def _pick(pid, salt: str, low: int, high: int) -> int:
     """A fixed whole number from low to high, the same for the same patient and salt."""
     return low + int(_rank(pid, salt)[:12], 16) % (high - low + 1)
@@ -640,7 +707,33 @@ def _sim_followups(plan: list, hospital: str, today) -> list:
     return out
 
 
-def _sim_plans(plan: list, hospital: str) -> tuple:
+def _sim_open_followups(plan: list, hospital: str, run, busy) -> list:
+    """A few follow-up requests still waiting, shaped as followups._insert writes them, for live High
+    or Medium patients home at least 6 days on the run date. `busy` patients are left out: a patient
+    has one unfinished request at a time (the unique index on active_patient)."""
+    live = [e for e in plan if e["live"]]
+    if not live:
+        return []
+    ahead = (live[0]["target"] + timedelta(days=live[0]["days"]) - run).days
+    ready = sorted((e for e in live if e["band"] in ("High", "Medium") and e["days"] >= 6 + ahead
+                    and e["patient_id"] not in busy), key=lambda e: _rank(e["patient_id"], "fu-open"))
+    out = []
+    for e in ready[:min(6, len(live) // 40)]:
+        pid = e["patient_id"]
+        # 1-4 days before the run, and fewer when that would be overdue (followups.OVERDUE_DAYS)
+        # by the demo day.
+        at = _utc(run - timedelta(days=_pick(pid, "fu-open-ago", 1, max(1, min(4, 6 - ahead)))), 10)
+        urgency = "urgent" if e["band"] == "High" else "routine"
+        out.append({
+            "patient_id": pid, "active_patient": pid, "hospital_id": hospital, "status": "open",
+            "urgency": urgency, "note": DEMO_BY["name"], "requested_by": DEMO_BY, "requested_at": at,
+            "notes": [], "source": "demo", "alert_id": None, "risk_at_request": e["score"],
+            "history": [{"action": "requested", "by": DEMO_BY, "at": at, "urgency": urgency, "source": "demo"}],
+            **SIM})
+    return out
+
+
+def _sim_plans(plan: list, hospital: str, run) -> tuple:
     """One discharge checklist per patient, written on their discharge day: social needs asked of 80%,
     and every item ticked except now and then one (the teach-back, else the booked follow-up), so most
     plans read complete (all but the ones with no social answers: that item ticks itself from them).
@@ -662,7 +755,7 @@ def _sim_plans(plan: list, hospital: str) -> tuple:
         gap = None
         if _uniform(pid, "plan-gap") < 0.25:
             gap = "teach_back" if "teach_back" in keys else "followup_booked"
-        at = _utc(day, 9)
+        at = _utc(day, 0 if day == run else 9)
         doc = {"patient_id": pid, "discharge_date": day.isoformat(), "hospital_id": hospital,
                "checklist": {k: {"done": True, "by": DEMO_BY, "at": at} for k in keys if k != gap},
                "created_at": at, "updated_at": at, **SIM}
@@ -673,7 +766,7 @@ def _sim_plans(plan: list, hospital: str) -> tuple:
     return out, complete
 
 
-def _sim_activity(db, plan: list, hospital: str, today) -> tuple:
+def _sim_activity(db, plan: list, hospital: str, run) -> tuple:
     """(alerts, followups, plans, counts) for the --count patients, built from the plan alone, so a
     preview reports the counts a real run would write."""
     from api.access import id_variants
@@ -682,15 +775,19 @@ def _sim_activity(db, plan: list, hospital: str, today) -> tuple:
         {"patient_id": {"$in": id_variants(pids)}}, {"patient_id": 1, "assigned_doctor_id": 1})}
     names = {d["doctor_id"]: d.get("name") for d in db["doctors"].find({}, {"doctor_id": 1, "name": 1})}
     doctors = {pid: (owner.get(pid), names.get(owner.get(pid))) for pid in pids}
-    alerts, followups = _sim_alerts(plan, today, doctors), _sim_followups(plan, hospital, today)
-    plans, complete = _sim_plans(plan, hospital)
+    alerts, followups = _sim_alerts(plan, run, doctors), _sim_followups(plan, hospital, run)
+    plans, complete = _sim_plans(plan, hospital, run)
+    # A request someone really has open; the simulated ones of a demo still set up go with its undo.
+    busy = {f["patient_id"] for f in followups} | {str(f["active_patient"]) for f in db["followups"].find(
+        {"active_patient": {"$in": id_variants(pids)}, "simulated": {"$ne": True}}, {"active_patient": 1})}
+    waiting = _sim_open_followups(plan, hospital, run, busy)
     counts = {"alerts": len(alerts), "answered": sum(1 for a in alerts if a["status"] == "responded"),
               "dismissed": sum(1 for a in alerts if a["status"] == "dismissed"),
               "followups": len(followups),
               "by_outcome": {k: sum(1 for f in followups if f["outcome"] == k)
                              for k in ("booked", "unreachable", "not_needed")},
-              "plans": len(plans), "complete": complete}
-    return alerts, followups, plans, counts
+              "open": len(waiting), "plans": len(plans), "complete": complete}
+    return alerts, followups + waiting, plans, counts
 
 
 def existing_outcomes(db, hospital: str) -> int:
@@ -738,19 +835,20 @@ def panel_check(db, hospital: str, today) -> dict:
             "not_readmitted": lr["not_readmitted"]["with_readings"]}
 
 
-def prepare_bulk(db, hospital: str, count: int, today=None, write: bool = False, taken=()) -> tuple:
+def prepare_bulk(db, hospital: str, count: int, today=None, write: bool = False, taken=(), run=None) -> tuple:
     """Move the `choose_bulk` patients to around today and give those past day 30 their
     drawn outcome. Returns (plan, report). The put-back record is written first, so a
-    crash part-way is put right by --undo or by running again."""
+    crash part-way is put right by --undo or by running again. `run` as in prepare."""
     from pymongo import UpdateOne
     from api import outcomes
     from ingestion import scheduler
     today = today or scheduler.today()
+    run = run or today
     if write and db[STATE].count_documents({"hospital_id": hospital, "scene": "bulk"}):
         raise RuntimeError("put the last run back first")
-    plan, report = choose_bulk(db, hospital, count, set(taken), today)
+    plan, report = choose_bulk(db, hospital, count, set(taken), today, run)
     if plan:                                        # built in a preview too, so the sheet can say what it will write
-        alerts_made, followups_made, plans_made, report["activity"] = _sim_activity(db, plan, hospital, today)
+        alerts_made, followups_made, plans_made, report["activity"] = _sim_activity(db, plan, hospital, run)
     if not write or not plan:
         return plan, report
     pids = [e["patient_id"] for e in plan]
@@ -774,6 +872,7 @@ def prepare_bulk(db, hospital: str, count: int, today=None, write: bool = False,
     now, local = datetime.now(timezone.utc), datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     states, gone = [], {WEEKLY: [], "clinical_alerts": [], "notifications": []}
     moves = {"patient_worklist": [], WEEKLY: []}
+    dated = [d for e in plan for d in (e["target"], e["readmit_date"]) if d]       # every new date that matters
     for e in plan:
         pid, keep = e["patient_id"], e["keep"]
         mine = weekly.get(pid, [])
@@ -799,9 +898,14 @@ def prepare_bulk(db, hospital: str, count: int, today=None, write: bool = False,
             dates = {k: _shift(r[k], e["shift"]) for k in ("admit_date", "discharge_date") if k in r}
             if dates:
                 moves["patient_worklist"].append(UpdateOne({"_id": r["_id"]}, {"$set": dates}))
+                dated.append(_as_date(dates.get("discharge_date")))
         for w in left:
-            moves[WEEKLY].append(UpdateOne({"_id": w["_id"]}, {"$set": {"week_date": _shift(w.get("week_date"),
-                                                                                             e["shift"])}}))
+            week_date = _shift(w.get("week_date"), e["shift"])
+            moves[WEEKLY].append(UpdateOne({"_id": w["_id"]}, {"$set": {"week_date": week_date}}))
+            dated.append(_as_date(week_date))
+    future = [d for d in dated if d and d > run]
+    if future:
+        raise RuntimeError(f"{len(future)} date(s) would be after {run}, the latest {max(future)}; nothing written")
     db[STATE].insert_many(states)
     for name, ids in gone.items():
         if ids:
@@ -971,6 +1075,7 @@ def bulk_sheet(db, scene_plan: list, plan: list, report: dict, panels: dict, exi
         lines.append(f"    simulated care-team activity: {act['alerts']} alerts ({act['answered']} answered, "
                      f"{act['dismissed']} dismissed - all closed, no bells), {act['followups']} follow-ups done "
                      f"({by['booked']} booked, {by['unreachable']} unreachable, {by['not_needed']} not needed), "
+                     f"{act['open']} follow-up requests left open, "
                      f"{act['plans']} discharge checklists ({act['complete']} complete) - labelled 'Demo data "
                      "(simulated)'; Outcomes counts them and says how many")
     if past:
@@ -1012,15 +1117,34 @@ def main() -> None:
     ap.add_argument("--count", type=int, default=0,
                     help=f"also move this many more demo patients, half with a simulated 30-day outcome "
                          f"(0-{MAX_COUNT}; 200 fills Outcomes)")
+    ap.add_argument("--as-of", type=date.fromisoformat,
+                    help=f"the day the demo is for, YYYY-MM-DD (default today; --yes at most {MAX_AHEAD} days before)")
     a = ap.parse_args()
     if not 0 <= a.count <= MAX_COUNT:
         print(f"--count must be between 0 and {MAX_COUNT}")
         sys.exit(1)
     from dotenv import load_dotenv
     load_dotenv()
+    from api.db_utils import get_db_name
+    print(target_line(get_db_name()))                  # first, before anything is read or written
     from api.main import db  # noqa: E402  - the same database the API uses
     from ingestion import scheduler
-    print(f"database: {db.name}   hospital: {a.hospital}")
+    print(f"hospital: {a.hospital}")
+    if a.yes and spread_status(db) in ("applying", "undoing"):
+        print("scripts/spread_discharges.py stopped part-way: finish that first - nothing was written")
+        sys.exit(1)
+    today = scheduler.today()
+    as_of, run = a.as_of or today, today
+    if not a.undo and as_of < today:
+        print(f"--as-of {as_of} is in the past - nothing was written")
+        sys.exit(1)
+    if not a.undo and (as_of - today).days > MAX_AHEAD:
+        if a.yes:
+            print(f"--as-of {as_of} is {(as_of - today).days} days away: run this at most {MAX_AHEAD} days "
+                  "before - nothing was written")
+            sys.exit(1)
+        run = as_of - timedelta(days=1)
+        print(f"(previewing as if run on {run})")
     bulk_now = db[STATE].count_documents({"hospital_id": a.hospital, "scene": "bulk"})
     if a.undo:
         if not a.yes:
@@ -1041,14 +1165,13 @@ def main() -> None:
     if a.count == 0 and bulk_now:
         print(f"(the demo set up now also has {bulk_now} more; --yes without --count puts them back - "
               "add --count N to keep them)")
-    today = scheduler.today()
-    plan = prepare(db, a.hospital, today, write=a.yes, doctor=a.doctor)
-    bulk, report = prepare_bulk(db, a.hospital, a.count, today, a.yes, {p for _, p, _, _ in plan})
+    plan = prepare(db, a.hospital, as_of, write=a.yes, doctor=a.doctor, run=run)
+    bulk, report = prepare_bulk(db, a.hospital, a.count, as_of, a.yes, {p for _, p, _, _ in plan}, run=run)
     if not plan and not bulk:
         print("no demo patients found in this hospital")
         return
     existing = existing_outcomes(db, a.hospital) if bulk else 0
-    panels = (panel_check(db, a.hospital, today) if a.yes else forecast_panels(bulk, existing)) if bulk else {}
+    panels = (panel_check(db, a.hospital, as_of) if a.yes else forecast_panels(bulk, existing)) if bulk else {}
     print(cheat_sheet(db, plan, a.case_manager, a.doctor))
     if bulk or report["asked"]:
         print("\n" + bulk_sheet(db, plan, bulk, report, panels, existing))

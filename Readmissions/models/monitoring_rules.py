@@ -55,6 +55,7 @@ from __future__ import annotations
 import hashlib
 import re
 from datetime import date, datetime, timedelta
+from typing import Optional
 
 import numpy as np
 
@@ -1580,6 +1581,35 @@ def contact_gap(weeks: list, today=None) -> dict:
             "last_contact_date": last_date.isoformat() if last_date else None,
             "days_without_contact": late_days,
             "overdue": (silent > 0 or late_days is not None) and open_signs and not over}
+
+
+def next_reading(weeks: list, today) -> Optional[dict]:
+    """
+    The weekly reading still to come, or None outside the MONITORING_DAYS window
+    or once the last week is in. `weeks` are one patient's weekly documents, as
+    for contact_gap; a silent week counts as had.
+
+    The week is numbered as the check-in form numbers it (days 1-7 are week 1),
+    so a week that has passed can no longer be filed and is listed as `missed`.
+    In the last days of the window, after the final week's date, that week is
+    `late`.
+
+    Returns {"week_number": n, "due": "YYYY-MM-DD", "missed": [weeks], "late": bool}.
+    """
+    discharged, now = _discharge_date(weeks), _as_date(today)
+    if discharged is None or now is None:
+        return None
+    elapsed = (now - discharged).days
+    if not 0 <= elapsed <= MONITORING_DAYS:
+        return None
+    last = max((int(w.get("week_number", 0) or 0) for w in weeks), default=0)
+    final = MONITORING_DAYS // 7
+    if last >= final:
+        return None
+    current = max(last + 1, -(-elapsed // 7))                   # elapsed / 7, rounded up
+    week = min(current, final)
+    return {"week_number": week, "due": (discharged + timedelta(days=7 * week)).isoformat(),
+            "missed": list(range(last + 1, week)), "late": current > final}
 
 
 def contact_gap_text(gap: dict) -> str:

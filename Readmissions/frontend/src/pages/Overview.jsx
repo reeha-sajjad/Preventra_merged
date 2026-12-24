@@ -32,8 +32,9 @@ function Skeleton() {
 }
 
 /**
- * High-risk patients in each weekly batch (moved here from the old Analytics page). The line is red
- * when the latest batch has more high-risk patients than the first one shown, green otherwise.
+ * High-risk patients being monitored on each of the last 12 weekly points (api/risk_history.py;
+ * moved here from the old Analytics page). The line is red when the latest point has more than the
+ * first one shown, green otherwise.
  */
 function HighRiskTrend() {
   const [history, setHistory] = useState(null);
@@ -55,11 +56,11 @@ function HighRiskTrend() {
   return (
     <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
       <h2 className="text-base font-semibold text-ns-navy">High-risk population trend</h2>
-      <p className="text-xs text-gray-500">High-risk patients in each weekly batch</p>
+      <p className="text-xs text-gray-500">High-risk patients being monitored each week</p>
       <div className="mt-4 h-48">
         {failed ? <p className="text-sm text-gray-500">The trend couldn’t load.</p>
           : !history ? <div className="h-full animate-pulse rounded-lg bg-gray-100" />
-          : history.length < 2 ? <p className="text-sm text-gray-500">A trend appears after two weekly batches.</p>
+          : history.length < 2 ? <p className="text-sm text-gray-500">A trend appears once patients are being monitored.</p>
           : (
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={history} margin={{ top: 8, right: 16, left: -18, bottom: 0 }}>

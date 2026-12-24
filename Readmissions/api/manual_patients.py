@@ -27,6 +27,7 @@ from typing import Optional
 from api import access, mimic_scoring
 from ingestion.scheduler import today as hospital_today
 from models import patient_ids
+from models.driver_bullets import model_bullets
 from models.icd_groups import classify, classify_all
 
 MAX_ROWS = 500
@@ -261,6 +262,7 @@ def score(record: dict, scorer=None) -> dict:
     raw = [scored.get(f"driver_{i}_raw", "") for i in (1, 2, 3)]
     drivers = ([mimic_scoring._split_driver(d) for d in raw if d]
                or list(scored.get("drivers") or []))
+    drivers = [{**d, "bullets": model_bullets(d.get("explanation"))} for d in drivers]
     return {"risk_score": scored["risk_score"], "risk_band": scored["risk_band"],
             "drivers": drivers, "driver_1": raw[0], "driver_2": raw[1], "driver_3": raw[2]}
 

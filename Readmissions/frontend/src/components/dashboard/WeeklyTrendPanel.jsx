@@ -96,6 +96,18 @@ const weekDate = (iso) => (iso
   ? new Date(`${String(iso).slice(0, 10)}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
   : '');
 
+const dayMonth = (iso) => new Date(`${String(iso).slice(0, 10)}T00:00:00`)
+  .toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+
+// The reading still to come, in one line (the API's next_reading).
+function nextReadingText({ week_number: week, due, missed, late }, today) {
+  const gone = missed?.length
+    ? ` · ${missed.length > 1 ? 'weeks' : 'week'} ${missed.join(', ').replace(/, (?=\d+$)/, ' and ')} not received`
+    : '';
+  if (late) return `Week ${week} reading was due ${dayMonth(due)}, not received${gone}`;
+  return `Week ${week} reading due ${due === today ? 'today' : dayMonth(due)}${gone}`;
+}
+
 // What one point is: which week, its date, the score and band, and whether it
 // was measured that week or held over.
 function TrendTooltip({ active, payload }) {
@@ -206,19 +218,21 @@ function MoodLines({ mood }) {
 }
 
 // One driving factor. The reading is always visible; what it means and where it
-// came from open on click, in body-size dark text so they read on a projector.
+// came from open on click, as short bullets in body-size dark text so they read on a projector.
 // A factor with no explanation has nothing to open, so it is a plain row.
 // Urgent advice (the API's `urgent`) starts open; after that the reader's own
 // click decides.
 function DriverRow({ driver }) {
   const [open, setOpen] = useState(Boolean(driver.urgent));
+  // The API's short bullets, or the full sentence from an API without them.
+  const points = driver.bullets?.length ? driver.bullets : [driver.explanation].filter(Boolean);
   const reading = (
     <span className="min-w-0 break-words">
       <span className="font-medium">{driver.label}:</span>{' '}
       <span className="font-semibold">{driver.value}</span>
     </span>
   );
-  if (!driver.explanation) {
+  if (points.length === 0) {
     return (
       <div className="rounded-md border border-gray-200 px-3 py-2 text-sm text-gray-900">
         <div>{reading}</div>
@@ -234,8 +248,8 @@ function DriverRow({ driver }) {
         <ChevronRight size={16} aria-hidden="true"
           className="shrink-0 text-gray-500 transition-transform group-open/driver:rotate-90 motion-reduce:transition-none" />
       </summary>
-      <div className="rounded-b-md border-t border-gray-200 bg-gray-50 px-3 py-2.5 text-sm leading-relaxed text-gray-800">
-        <p className="break-words">{driver.explanation}</p>
+      <div className="rounded-b-md border-t border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-900">
+        <BulletList items={points} className="break-words" />
         <SourceTag source={driver.source} large className="mt-2" />
       </div>
     </details>
@@ -431,8 +445,8 @@ function WeekCard({ week, patientId, weekly, seriesDiagnosis, group, groupFocus,
         )}
         {error && <p className="text-xs text-red-600">{error}</p>}
         {narrative && (
-          <div className="bg-blue-50/60 border border-blue-100 rounded-lg p-2.5 text-xs text-gray-700">
-            <div className="flex items-center space-x-1.5 font-semibold text-ns-navy mb-1.5">
+          <div className="bg-blue-50/60 border border-blue-100 rounded-lg p-2.5 text-sm text-gray-900">
+            <div className="flex items-center space-x-1.5 text-xs font-semibold text-ns-navy mb-1.5">
               <Sparkles size={13} />
               <span>Explanation</span>
             </div>
@@ -670,6 +684,13 @@ export default function WeeklyTrendPanel({ patientId, compact = false, onLoaded 
       <div className={`border rounded-lg px-3 py-2.5 mb-4 text-sm ${trend.monitoring_ended ? 'bg-gray-50 border-gray-200 text-gray-700' : `${banner.soft} ${banner.text}`}`}>
         {trend.recommended_action}
       </div>
+
+      {weekly && trend.next_reading && (
+        <div className="flex items-start gap-2 -mt-2 mb-4 text-sm text-gray-700">
+          <CalendarClock size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-gray-500" />
+          <span>{nextReadingText(trend.next_reading, trend.live?.as_of)}</span>
+        </div>
+      )}
 
       {/* Summary stats */}
       {!compact && (

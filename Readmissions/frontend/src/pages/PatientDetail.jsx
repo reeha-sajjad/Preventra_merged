@@ -250,6 +250,7 @@ export default function PatientDetail() {
                 label={driver.label}
                 value={driver.value}
                 explanation={driver.explanation}
+                bullets={driver.bullets}
                 category={driver.category}
                 riskBand={patient.risk_band}
               />

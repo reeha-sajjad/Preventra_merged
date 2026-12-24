@@ -112,12 +112,12 @@ def test_a_model_input_named_like_a_reading_is_never_urgent(service):
         assert all(d["urgent"] is False for d in drivers)
 
 
-def test_the_trend_adds_one_field_and_changes_no_other(service):
+def test_the_trend_adds_two_fields_and_changes_no_other(service):
     doc = {"patient_id": "P1", "week_number": 1, "week_date": "2020-06-16", "risk_score": 40, "risk_band": "High",
            "observed": True, "clinical_group": "surgical_injury", "monitoring": {"wound_status": "opening"},
            "red_flags": [], "driver_1": "Wound: opening (dehiscence is a same-day problem)"}
     week = service._weekly_trend_response("P1", [doc])["weeks"][0]
-    assert set(week["drivers"][0]) == {"category", "label", "value", "explanation", "source", "urgent"}
+    assert set(week["drivers"][0]) == {"category", "label", "value", "explanation", "source", "urgent", "bullets"}
     assert week["drivers"][0]["urgent"] is True and week["red_flags"] == []
 
 

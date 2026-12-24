@@ -810,3 +810,192 @@ def test_undo_refreshes_the_scenes_even_if_putting_back_the_rest_fails(crowd, mo
     with pytest.raises(RuntimeError, match="crash"):
         prepare_demo.undo(db, HID)
     assert refreshed == [SCENE_IDS]
+
+
+# ------------------------------------------------------------ --as-of: set up before the demo day
+HIGH_IN_HORDE = 100
+
+
+@pytest.fixture
+def horde(db):
+    """300 more dataset patients (100 High), enough for the High cap, the quiet ones and open follow-ups."""
+    for i in range(300):
+        pid, group = f"MIMIC-{80000 + i}", PLAN_GROUPS[i % 4]
+        band = "High" if i < HIGH_IN_HORDE else ("Medium", "Low")[i % 2]
+        disch = dt.date(2014, 6, 1) + dt.timedelta(days=i)
+        crowd_person(db, pid, band, group, [group], disch)
+        crowd_weeks(db, pid, band, group, disch)
+    return db
+
+
+def set_up_for(db, as_of, run, count=240):
+    scenes = prepare_demo.prepare(db, HID, as_of, write=True, run=run)
+    bulk, report = prepare_demo.prepare_bulk(db, HID, count, as_of, True, {p for _, p, _, _ in scenes}, run=run)
+    return scenes, bulk, report
+
+
+@pytest.mark.parametrize("ahead", [1, 3])
+def test_nothing_is_dated_after_the_day_of_the_run(horde, ahead):
+    db = horde
+    run, as_of = TODAY, TODAY + dt.timedelta(days=ahead)
+    before, rows_before = snapshot(db, ("summary_refreshed",)), dates(db)
+    scenes, bulk, _ = set_up_for(db, as_of, run)
+    moved = [p for _, p, _, _ in scenes] + [e["patient_id"] for e in bulk]
+    mine = {"patient_id": {"$in": moved}}
+    for row in db["patient_worklist"].find(mine):
+        assert day_of(row["discharge_date"]) <= run
+    assert max(day_of(w["week_date"]) for w in db["weekly_monitoring"].find(mine)) <= run
+    for c in db["checkins"].find(mine):
+        assert day_of(c["week_date"]) <= run and c["at"].replace(tzinfo=None) <= dt.datetime.combine(
+            run, dt.time(12))
+        assert c["at"].hour == (0 if day_of(c["week_date"]) == run else 12)
+    day_before = run - dt.timedelta(days=1)
+    for a in db["clinical_alerts"].find({"simulated": True}):
+        response = a["response"] or {}
+        for stamp in (a["created_at"], a["acknowledged_at"], response.get("responded_at") or a["dismissed_at"]):
+            assert day_of(stamp) <= day_before
+    for f in db["followups"].find():
+        assert day_of(f["requested_at"]) <= day_before and (f["status"] == "open" or day_of(f["done_at"]) <= day_before)
+    for plan_doc in db["discharge_plans"].find():
+        assert day_of(plan_doc["created_at"]) <= run
+        assert plan_doc["created_at"].hour == (0 if day_of(plan_doc["created_at"]) == run else 9)
+    for o in db["readmission_outcomes"].find({"demo": True}):
+        assert day_of(o["discharge_date"]) <= run and (o["readmit_date"] is None or day_of(o["readmit_date"]) <= run)
+    # The past patients' 30 days are over on the day of the run; the live ones' are not on the demo day.
+    for e in bulk:
+        if e["live"]:
+            assert max(1, ahead) <= (as_of - e["target"]).days <= 30
+        else:
+            assert (run - e["target"]).days > 30 and (as_of - e["target"]).days <= 60
+    first = snapshot(db, ("_id", "recorded_at", "prepared_at", "prepared_local", "summary_refreshed"))
+    set_up_for(db, as_of, run)                                          # a re-run gives the same result
+    assert snapshot(db, ("_id", "recorded_at", "prepared_at", "prepared_local", "summary_refreshed")) == first
+    prepare_demo.undo(db, HID)
+    after = snapshot(db, ("summary_refreshed",))
+    for name in ("weekly_monitoring", "clinical_alerts", "notifications"):
+        assert after[name] == before[name]
+    assert dates(db) == rows_before and db["followups"].count_documents({}) == 0
+    assert db["readmission_outcomes"].count_documents({}) == 0 and db["checkins"].count_documents({}) == 0
+
+
+def test_a_date_after_the_run_stops_the_more_patients_before_any_write(crowd):
+    db = crowd
+    for i in range(90):                  # a sixth week, which would land in the future on a patient past day 30
+        pid = f"MIMIC-{9000 + i}"
+        disch = dt.date(2014, 6, 1) + dt.timedelta(days=i)
+        db["weekly_monitoring"].insert_one({"patient_id": pid, "week_number": 10, "observed": True,
+                                            "week_date": (disch + dt.timedelta(days=70)).isoformat()})
+    taken = {p for _, p in prepare_demo.choose(db, HID)}
+    before = snapshot(db)
+    with pytest.raises(RuntimeError, match="nothing written"):
+        prepare_demo.prepare_bulk(db, HID, 60, TODAY, True, taken)
+    assert snapshot(db) == before
+
+
+def test_the_high_cap_applies_only_above_200(horde):
+    db = horde
+    taken = {p for _, p in prepare_demo.choose(db, HID)}
+    _, report = prepare_demo.choose_bulk(db, HID, 200, taken, TODAY)
+    assert report["by_band"] == {"High": 60, "Medium": 70, "Low": 70}                  # the usual shares
+    plan, report = prepare_demo.choose_bulk(db, HID, 240, taken, TODAY)
+    cap = round(HIGH_IN_HORDE * 60 / prepare_demo.SPAN_DAYS)                            # 56, under 30% of 240
+    assert cap < round(240 * 0.30)
+    assert report["by_band"] == {"High": cap, "Medium": 84, "Low": 240 - cap - 84}
+    # Half of them live, half past: High discharges at one rate over days 1-60.
+    high = [e for e in plan if e["band"] == "High"]
+    assert abs(sum(e["live"] for e in high) - sum(not e["live"] for e in high)) <= 1
+
+
+@pytest.mark.parametrize("ahead", [0, 1, 3])
+def test_a_few_live_patients_have_gone_quiet_on_the_run_and_on_the_demo_day(horde, ahead):
+    db = horde
+    as_of = TODAY + dt.timedelta(days=ahead)
+    _, bulk, _ = set_up_for(db, as_of, TODAY)
+    live = [e for e in bulk if e["live"]]
+    quiet = [e for e in live if e["quiet"]]
+    assert len(live) == 120 and len(quiet) == 2                                        # min(6, live // 50)
+    for e in quiet:
+        weeks = series(db, e["patient_id"])
+        assert weeks[-1]["risk_band"] in ("Medium", "High") and weeks[-1]["observed"]
+        for day in (TODAY, as_of):
+            assert contact_gap(weeks, day)["overdue"]
+        assert contact_gap(weeks, as_of)["days_without_contact"] <= 17
+    for e in live:
+        if not e["quiet"]:
+            assert not contact_gap(series(db, e["patient_id"]), as_of)["overdue"]
+
+
+@pytest.mark.parametrize("ahead", [1, 3])
+def test_a_few_follow_ups_are_left_open_none_overdue_and_undo_takes_them(horde, ahead):
+    from api import followups
+    db = horde
+    as_of = TODAY + dt.timedelta(days=ahead)
+    taken = {p for _, p in prepare_demo.choose(db, HID)}
+    plan, _ = prepare_demo.choose_bulk(db, HID, 240, taken, as_of, TODAY)
+    first = prepare_demo._sim_open_followups(plan, HID, TODAY, set())
+    assert len(first) == 3                                                             # min(6, live // 40)
+    # Someone already has a request open for one of them: that patient is passed over.
+    asked = first[0]["patient_id"]
+    mine = {"patient_id": asked, "active_patient": asked, "hospital_id": HID, "status": "open", "urgency": "routine",
+            "note": "", "requested_by": {"id": "u", "name": "Dr A"}, "requested_at": dt.datetime(2014, 1, 1)}
+    db["followups"].insert_one(dict(mine))
+    _, bulk, report = set_up_for(db, as_of, TODAY)
+    opened = list(db["followups"].find({"status": "open", "simulated": True}))
+    assert len(opened) == report["activity"]["open"] == 3
+    assert asked not in {f["patient_id"] for f in opened} and db["followups"].count_documents({"patient_id": asked, "status": "open"}) == 1
+    by = {e["patient_id"]: e for e in bulk}
+    done = {f["patient_id"] for f in db["followups"].find({"status": "done"})}
+    demo_day_end = dt.datetime.combine(as_of, dt.time(23, 59), tzinfo=dt.timezone.utc)
+    for f in opened:
+        e = by[f["patient_id"]]
+        assert e["live"] and e["band"] in ("High", "Medium") and f["patient_id"] not in done
+        assert (TODAY - e["target"]).days >= 6 and e["target"] < f["requested_at"].date() < TODAY
+        assert f["active_patient"] == f["patient_id"] and f["urgency"] == ("urgent" if e["band"] == "High" else "routine")
+        assert f["simulated"] and f["demo"] and f["source"] == "demo" and f["alert_id"] is None
+        assert f["note"] == f["requested_by"]["name"] == "Demo data (simulated)"
+        assert [h["action"] for h in f["history"]] == ["requested"] and f["notes"] == []
+        assert not followups.is_overdue(f, demo_day_end)
+        assert followups.public(f)["status"] == "open"
+    sheet = prepare_demo.bulk_sheet(db, [], bulk, report, {}, 0)
+    assert "3 follow-up requests left open" in sheet
+    # Taken during the demo, it still goes; the real request stays.
+    db["followups"].update_one({"_id": opened[0]["_id"]}, {"$set": {"status": "in_progress", "taken_by": {"id": "u"}}})
+    prepare_demo.undo(db, HID)
+    assert [f["patient_id"] for f in db["followups"].find()] == [asked]
+
+
+def test_the_command_line_limits_how_far_ahead_the_demo_day_may_be(crowd, monkeypatch, capsys):
+    from ingestion import scheduler
+    db = crowd
+    monkeypatch.setattr(scheduler, "today", lambda: TODAY)
+    day = lambda n: (TODAY + dt.timedelta(days=n)).isoformat()  # noqa: E731
+    out = run_cli(monkeypatch, capsys, db, "--as-of", day(-1))
+    assert out.startswith("exit 1") and "in the past" in out
+    out = run_cli(monkeypatch, capsys, db, "--as-of", day(4), "--yes")
+    assert out.startswith("exit 1") and "at most 3 days before" in out
+    out = run_cli(monkeypatch, capsys, db, "--as-of", day(10))
+    assert f"(previewing as if run on {day(9)})" in out and "nothing written" in out
+    assert db[prepare_demo.STATE].count_documents({}) == 0
+    for status in ("applying", "undoing"):
+        db["discharge_spread"].replace_one({"_id": "spread"}, {"_id": "spread", "status": status}, upsert=True)
+        out = run_cli(monkeypatch, capsys, db, "--yes")
+        assert out.startswith("exit 1") and "finish that first" in out
+    assert db[prepare_demo.STATE].count_documents({}) == 0
+    db["discharge_spread"].update_one({"_id": "spread"}, {"$set": {"status": "applied"}})
+    out = run_cli(monkeypatch, capsys, db, "--as-of", day(3), "--yes")
+    assert "ready for the demo." in out
+    assert db["patient_worklist"].find_one({"patient_id": "MIMIC-1"})["discharge_date"] == day(0)   # home 3 days then
+
+
+@pytest.mark.parametrize("uri, host, atlas", [
+    ("mongodb+srv://demo-user:s3cr3t-pw@cluster0.ab1.mongodb.net/?retryWrites=true", "cluster0.ab1.mongodb.net", True),
+    ("mongodb://demo-user:s3cr3t%40pw@proxy.rlwy.net:5433/neuroshield", "proxy.rlwy.net:5433", False),
+    ("mongodb://demo-user:s3cr3t@p/w?x@host.internal:27017", "host.internal:27017", False),
+    ("mongodb://localhost:27017", "localhost:27017", False),
+])
+def test_the_target_line_never_shows_the_login(monkeypatch, uri, host, atlas):
+    monkeypatch.setenv("MONGO_URI", uri)
+    line = prepare_demo.target_line("neuroshield")
+    assert line.startswith(f"database: neuroshield   host: {host}")
+    assert ("rollback copy, not the live site" in line) is atlas
+    assert "demo-user" not in line and "s3cr3t" not in line
