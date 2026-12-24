@@ -12,6 +12,7 @@ import ClinicalGate from '../components/shared/ClinicalGate';
 import {
   MimicPatientForm, IdentityFields, emptyForm, emptyIdentity, identityPayload,
   ALL_FIELD_KEYS, CATEGORICAL_FIELDS, ENCOUNTER_FLAGS, MEDICATION_FLAGS, COMORBIDITIES,
+  IDENTITY_KEYS, STAY_FIELDS, UTILISATION_FIELDS, MEDICATION_COUNT_FIELDS, LAB_FIELDS,
 } from '../components/shared/PatientFormFields';
 import {
   Loader2, AlertCircle, CheckCircle, Info, Download, Upload,
@@ -116,6 +117,14 @@ function ErrorBox({ title, children }) {
 // Type the details in
 // ---------------------------------------------------------------------------
 const STEPS = ['Patient', 'This stay', 'History', 'Tests (optional)'];
+// The form fields each of steps 1-3 shows (PatientFormFields' MimicPatientForm `step` parts).
+const STEP_FIELDS = [
+  null,
+  ['anchor_age', ...CATEGORICAL_FIELDS.map((f) => f.key), ...STAY_FIELDS.map((f) => f.key), 'disch_home', 'disch_snf', 'disch_ama'],
+  [...UTILISATION_FIELDS, ...ENCOUNTER_FLAGS, ...MEDICATION_COUNT_FIELDS, ...MEDICATION_FLAGS, ...COMORBIDITIES].map((f) => f.key),
+  LAB_FIELDS.map((f) => f.key),
+];
+const hasValue = (v) => v !== null && v !== undefined && v !== '';
 
 function TypedPatient({ categoricals, canAdd, onUpload }) {
   const [form, setForm] = useState(blankForm);
@@ -126,8 +135,7 @@ function TypedPatient({ categoricals, canAdd, onUpload }) {
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState(null);
   const [added, setAdded] = useState(null);
-  const [step, setStep] = useState(0);
-  const [visited, setVisited] = useState(() => new Set([0]));   // steps opened, for the ✓ marks              // 0 Patient, 1 This stay, 2 History, 3 Tests
+  const [step, setStep] = useState(0);              // 0 Patient, 1 This stay, 2 History, 3 Tests
 
   // The patient the reference names, when it is one on the caller's list.
   // { status: loading | found | missing | reason | dismissed | error, id, data?, reasons?, message? }
@@ -327,13 +335,13 @@ function TypedPatient({ categoricals, canAdd, onUpload }) {
   const PRIMARY = 'flex h-12 w-full items-center justify-center gap-2 rounded-[10px] border-0 bg-[#0e1b2a] text-[15px] font-semibold text-white hover:bg-[#1d3046] disabled:cursor-not-allowed disabled:opacity-60';
   const SECONDARY = 'flex h-12 w-full items-center justify-center gap-2 rounded-[10px] border border-[#789aa2] bg-white text-[15px] font-medium text-[#0e1b2a] hover:bg-[#f3f7f8]';
   const last = STEPS.length - 1;
-  const goTo = (n) => { setStep(n); setVisited((v) => new Set(v).add(n)); window.scrollTo?.({ top: 0, behavior: 'smooth' }); };
+  const goTo = (n) => { setStep(n); window.scrollTo?.({ top: 0, behavior: 'smooth' }); };
   const submit = (e) => {
     if (step < last) { e.preventDefault(); goTo(step + 1); return; }
     calculate(e);
   };
   const review = () => { setResult(null); setAdded(null); setAddError(null); goTo(1); };
-  const startOver = () => { reset(); setVisited(new Set([0])); goTo(0); };
+  const startOver = () => { reset(); goTo(0); };
 
   if (result) {
     return (
@@ -412,7 +420,11 @@ function TypedPatient({ categoricals, canAdd, onUpload }) {
       <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
       <ol className="m-0 flex min-w-0 flex-1 list-none items-center gap-3 p-0" aria-label="Steps">
         {STEPS.map((label, i) => {
-          const done = i !== step && visited.has(i);
+          // ✓ only for a step with something filled in - never for one merely opened or skipped.
+          const filled = i === 0
+            ? IDENTITY_KEYS.some((k) => hasValue(identity[k])) || hasValue(payer?.insurer) || hasValue(pharmacyId)
+            : STEP_FIELDS[i].some((k) => hasValue(form[k]));
+          const done = i !== step && filled;
           const here = i === step;
           return (
             <li key={label} className="flex flex-1 items-center gap-2.5" aria-current={here ? 'step' : undefined}>
@@ -430,7 +442,7 @@ function TypedPatient({ categoricals, canAdd, onUpload }) {
         })}
       </ol>
       <button type="button" onClick={onUpload}
-        className="border-0 bg-transparent p-0 text-[13px] font-medium text-[#21836d] underline">Upload a CSV file</button>
+        className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border-0 bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700"><Upload size={15} aria-hidden="true" />Upload a CSV file</button>
       </div>
 
       {step === 0 && (
@@ -543,10 +555,10 @@ function UploadedPatients({ canAdd }) {
         </p>
         <div className="flex flex-wrap gap-3">
           <button type="button" onClick={downloadTemplate}
-            className="px-4 py-2 text-sm font-semibold border border-gray-300 rounded-lg text-gray-800 hover:bg-gray-50 flex items-center space-x-2">
-            <Download size={16} /><span>Download template</span>
+            className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50">
+            <Download size={15} /><span>Download template</span>
           </button>
-          <label className="px-4 py-2 text-sm font-semibold bg-ns-navy text-white rounded-lg hover:bg-blue-900 cursor-pointer flex items-center space-x-2">
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border-0 bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700">
             <Upload size={16} /><span>{busy ? 'Reading...' : 'Choose a CSV file'}</span>
             <input type="file" accept=".csv,text/csv" onChange={choose} disabled={busy} className="sr-only" />
           </label>
@@ -667,7 +679,7 @@ export default function ManualEntry() {
             <>
               <div className="flex justify-end">
                 <button type="button" onClick={() => setTab('type')}
-                  className="border-0 bg-transparent p-0 text-[13px] font-medium text-[#21836d] underline">Score one patient</button>
+                  className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50">Score one patient</button>
               </div>
               <UploadedPatients canAdd={canAdd} />
             </>
