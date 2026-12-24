@@ -23,7 +23,7 @@ import { can, SOURCE_ROLES } from '../roles';
  */
 const hours = (h) => (h === null || h === undefined ? '—' : h < 1 ? `${Math.round(h * 60)} min` : h < 48 ? `${h} h` : `${Math.round(h / 24)} days`);
 const pct = (n, d) => (d ? `${Math.round((100 * n) / d)}%` : '—');
-const rate = (r) => (r === null || r === undefined ? '—' : `${r}%`);
+const rate = (r) => (r === null || r === undefined ? '—' : `${Math.round(r)}%`);   // whole numbers on this page
 const whole = (r) => (r === null || r === undefined ? '—' : `${Math.round(r)}%`);   // headline rates, no decimals
 const plural = (n, word) => `${(n ?? 0).toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 const shown = (n) => (n === null || n === undefined ? 'fewer than 11' : n.toLocaleString());
@@ -164,7 +164,6 @@ export default function Outcomes() {
     ['care', 'Alerts & follow-ups'],
     ['readmissions', 'Readmissions'],
     ...(!data || data.savings ? [['savings', 'Savings']] : []),
-    ...(!data || data.mental_health ? [['mental', 'Mental health']] : []),
   ];
   const current = tabs.some(([k]) => k === tab) ? tab : 'summary';
 
@@ -208,7 +207,12 @@ function Body({ data, what, tab, setTab }) {
   return (
     <>
       {tab === 'summary' && <Summary data={data} onOpen={setTab} what={what} />}
-      {tab === 'care' && <CareTab data={data} />}
+      {tab === 'care' && (
+        <>
+          <CareTab data={data} />
+          {data.mental_health && <MentalHealth m={data.mental_health} days={data.days} />}
+        </>
+      )}
       {tab === 'readmissions' && (
         <>
           <Readmissions r={r} />
@@ -216,7 +220,6 @@ function Body({ data, what, tab, setTab }) {
         </>
       )}
       {tab === 'savings' && data.savings && <Savings s={data.savings} what={what} />}
-      {tab === 'mental' && data.mental_health && <MentalHealth m={data.mental_health} days={data.days} />}
     </>
   );
 }
@@ -259,7 +262,7 @@ function TrendChart({ trend }) {
   const [open, setOpen] = useState(true);
   const pts = trend?.weekly || [];
   const withData = pts.filter((p) => p.known > 0);
-  const title = 'Readmission rate, past month';
+  const title = 'Readmission rate';
   const fmt = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   const span = trend?.since && trend?.until ? `${fmt(trend.since)} – ${fmt(trend.until)}` : null;
   if (withData.length < 2) {
@@ -291,6 +294,9 @@ function TrendChart({ trend }) {
         {span && <span className="text-[13px]" style={{ color: MUTED }}>{span}</span>}
         <span className="ml-auto text-[13px] font-medium text-[#21836d]">{open ? 'Hide' : 'Show'}</span>
       </button>
+      <p className="m-0 mt-1 pl-[22px] text-[13px]" style={{ color: MUTED }}>
+        Running readmission rate for patients whose 30 days after discharge ended in this period.
+      </p>
       {open && (
         <div className="mt-4">
           <div className="flex flex-wrap items-center gap-5 pl-[22px] text-[12px]" style={{ color: MUTED }}>
@@ -330,7 +336,7 @@ function TrendChart({ trend }) {
             )}
           </svg>
           <p className="m-0 mt-2 pl-[22px] text-[12px]" style={{ color: MUTED }}>
-            Running rate for patients whose 30 days after discharge ended in this period. Actual: readmitted within 30 days. Predicted: the risk model’s forecast at discharge.
+            Actual: readmitted within 30 days. Predicted: the risk model’s forecast at discharge.
           </p>
         </div>
       )}

@@ -126,7 +126,8 @@ function TypedPatient({ categoricals, canAdd, onUpload }) {
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState(null);
   const [added, setAdded] = useState(null);
-  const [step, setStep] = useState(0);              // 0 Patient, 1 This stay, 2 History, 3 Tests
+  const [step, setStep] = useState(0);
+  const [visited, setVisited] = useState(() => new Set([0]));   // steps opened, for the ✓ marks              // 0 Patient, 1 This stay, 2 History, 3 Tests
 
   // The patient the reference names, when it is one on the caller's list.
   // { status: loading | found | missing | reason | dismissed | error, id, data?, reasons?, message? }
@@ -326,13 +327,13 @@ function TypedPatient({ categoricals, canAdd, onUpload }) {
   const PRIMARY = 'flex h-12 w-full items-center justify-center gap-2 rounded-[10px] border-0 bg-[#0e1b2a] text-[15px] font-semibold text-white hover:bg-[#1d3046] disabled:cursor-not-allowed disabled:opacity-60';
   const SECONDARY = 'flex h-12 w-full items-center justify-center gap-2 rounded-[10px] border border-[#789aa2] bg-white text-[15px] font-medium text-[#0e1b2a] hover:bg-[#f3f7f8]';
   const last = STEPS.length - 1;
-  const goTo = (n) => { setStep(n); window.scrollTo?.({ top: 0, behavior: 'smooth' }); };
+  const goTo = (n) => { setStep(n); setVisited((v) => new Set(v).add(n)); window.scrollTo?.({ top: 0, behavior: 'smooth' }); };
   const submit = (e) => {
     if (step < last) { e.preventDefault(); goTo(step + 1); return; }
     calculate(e);
   };
   const review = () => { setResult(null); setAdded(null); setAddError(null); goTo(1); };
-  const startOver = () => { reset(); goTo(0); };
+  const startOver = () => { reset(); setVisited(new Set([0])); goTo(0); };
 
   if (result) {
     return (
@@ -411,12 +412,12 @@ function TypedPatient({ categoricals, canAdd, onUpload }) {
       <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
       <ol className="m-0 flex min-w-0 flex-1 list-none items-center gap-3 p-0" aria-label="Steps">
         {STEPS.map((label, i) => {
-          const done = i < step;
+          const done = i !== step && visited.has(i);
           const here = i === step;
           return (
             <li key={label} className="flex flex-1 items-center gap-2.5" aria-current={here ? 'step' : undefined}>
-              <button type="button" onClick={() => i < step && goTo(i)} disabled={i > step}
-                className="flex items-center gap-2 border-0 bg-transparent p-0 disabled:cursor-default">
+              <button type="button" onClick={() => i !== step && goTo(i)}
+                className="flex cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent p-0 hover:opacity-80">
                 <span className={`grid h-6 w-6 place-items-center rounded-full text-[12px] font-semibold ${
                   done ? 'bg-[#21836d] text-white' : here ? 'bg-[#0e1b2a] text-white' : 'border border-[#dfe7e9] bg-white text-[#5a6b78]'}`}>
                   {done ? '✓' : i + 1}
@@ -429,7 +430,7 @@ function TypedPatient({ categoricals, canAdd, onUpload }) {
         })}
       </ol>
       <button type="button" onClick={onUpload}
-        className="border-0 bg-transparent p-0 text-[13px] font-medium text-[#21836d] underline">Upload a spreadsheet instead</button>
+        className="border-0 bg-transparent p-0 text-[13px] font-medium text-[#21836d] underline">Upload a CSV file</button>
       </div>
 
       {step === 0 && (
@@ -666,7 +667,7 @@ export default function ManualEntry() {
             <>
               <div className="flex justify-end">
                 <button type="button" onClick={() => setTab('type')}
-                  className="border-0 bg-transparent p-0 text-[13px] font-medium text-[#21836d] underline">Check one patient instead</button>
+                  className="border-0 bg-transparent p-0 text-[13px] font-medium text-[#21836d] underline">Score one patient</button>
               </div>
               <UploadedPatients canAdd={canAdd} />
             </>

@@ -71,7 +71,7 @@ export default function Sidebar({ open = false, onClose = () => {} }) {
       ? [{ name: 'Follow-ups', path: '/follow-ups', icon: <CalendarClock size={20} />, badge: waiting, group: 'Overview' }] : []),
     ...(can(CONSOLE_ROLES) ? [{ name: 'Clinician Console', path: '/doctor', icon: <Stethoscope size={20} />, group: 'Overview' }] : []),
     ...(can(SCORE_ROLES)
-      ? [{ name: 'Check risk', path: '/manual-entry', icon: <UserPlus size={20} />, group: 'Overview' }]
+      ? [{ name: 'Score a patient', path: '/manual-entry', icon: <UserPlus size={20} />, group: 'Overview' }]
       : []),
     // Analytics is the Outcomes page (/outcomes); the old charts page was folded into it and the Overview.
     ...(can(OUTCOME_ROLES) ? [{ name: 'Analytics', path: '/outcomes', icon: <BarChart size={20} />, group: 'Analytics' }] : []),
