@@ -2,9 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   MANUAL_ENTRY_ENABLED, getManualEntrySchema, getManualTemplate, scoreManualRecords, parseManualFile,
-  addManualRecords, lookupManualPatient, getPatientSummary, isReasonRequired,
+  addManualRecords, lookupManualPatient, getPatientSummary, isReasonRequired, commitPatientUpdate,
 } from '../api';
-import { can, ADD_PATIENT_ROLES, SOURCE_ROLES } from '../roles';
+import { can, ADD_PATIENT_ROLES, SOURCE_ROLES, SAVE_SCORE_ROLES } from '../roles';
 import RiskBadge from '../components/shared/RiskBadge';
 import InsurerPicker from '../components/insurance/InsurerPicker';
 import PharmacySelect from '../components/pharmacy/PharmacySelect';
@@ -136,6 +136,10 @@ function TypedPatient({ categoricals, canAdd, onUpload }) {
   const [addError, setAddError] = useState(null);
   const [added, setAdded] = useState(null);
   const [step, setStep] = useState(0);              // 0 Patient, 1 This stay, 2 History, 3 Tests
+  const [all, setAll] = useState(false);            // every step on one page (Review details)
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(null);         // { old_score, new_score, alert_created } once saved
+  const [saveError, setSaveError] = useState(null);
 
   // The patient the reference names, when it is one on the caller's list.
   // { status: loading | found | missing | reason | dismissed | error, id, data?, reasons?, message? }
@@ -238,6 +242,8 @@ function TypedPatient({ categoricals, canAdd, onUpload }) {
     setResult(null);
     setAdded(null);
     setAddError(null);
+    setSaved(null);
+    setSaveError(null);
     try {
       // Pressing Calculate leaves the reference box, which starts a lookup. Wait for it: a
       // filled form (or a reason to give) is for the person to look at first, not to score.
@@ -286,6 +292,25 @@ function TypedPatient({ categoricals, canAdd, onUpload }) {
     setError(null);
     setAdded(null);
     setAddError(null);
+    setSaved(null);
+    setSaveError(null);
+    setAll(false);
+  };
+
+  // A doctor or nurse saves the changed details as the patient's new score. The server scores the
+  // inputs itself (api/patient_rescore.commit_edit): no score is sent.
+  const canSave = can(SAVE_SCORE_ROLES);
+  const save = async () => {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const raw = { ...supplied(form), ...(identity.discharge_date ? { discharge_date: identity.discharge_date } : {}) };
+      setSaved(await commitPatientUpdate(result.linked.id, { raw_inputs: raw }));
+    } catch (err) {
+      setSaveError(err.message || 'The new score could not be saved.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const missing = result ? missingForAdd(result.sent) : [];
@@ -337,10 +362,10 @@ function TypedPatient({ categoricals, canAdd, onUpload }) {
   const last = STEPS.length - 1;
   const goTo = (n) => { setStep(n); window.scrollTo?.({ top: 0, behavior: 'smooth' }); };
   const submit = (e) => {
-    if (step < last) { e.preventDefault(); goTo(step + 1); return; }
+    if (!all && step < last) { e.preventDefault(); goTo(step + 1); return; }
     calculate(e);
   };
-  const review = () => { setResult(null); setAdded(null); setAddError(null); goTo(1); };
+  const review = () => { setResult(null); setAdded(null); setAddError(null); setAll(true); goTo(0); };
   const startOver = () => { reset(); goTo(0); };
 
   if (result) {
@@ -377,11 +402,12 @@ function TypedPatient({ categoricals, canAdd, onUpload }) {
           </div>
           <div className="flex flex-wrap items-center gap-x-6 gap-y-1 border-t border-[#f0f4f8] pt-3.5 text-[13px] text-[#5a6b78]">
             <span>
-              {scoreGap !== null && scoreGap >= 0.05
+              {saved ? `Saved to ${result.linked.id}’s record.`
+                : scoreGap !== null && scoreGap >= 0.05
                 ? (['none', 'feed'].includes(result.linked.basis)
                   ? 'Their full details aren’t held here, so this can differ from their list score.'
                   : result.linked.changed ? 'Differs from their list score because of the details you changed.' : 'Their list score used older details.')
-                : result.linked ? `Not saved. ${result.linked.id}'s score on your list is unchanged.` : 'Not saved yet.'}
+                : result.linked ? `Preview only: ${result.linked.id}’s score on your list stays as it is.` : 'Preview only: nothing is saved yet.'}
             </span>
             <button type="button" onClick={review} className="ml-auto border-0 bg-transparent p-0 text-[13px] font-medium text-[#21836d] underline">Review details</button>
           </div>
@@ -391,8 +417,34 @@ function TypedPatient({ categoricals, canAdd, onUpload }) {
           <h2 className="m-0 mb-1 font-display text-[16px] font-semibold">What to do next</h2>
           {result.onList ? (
             <>
-              <p className="m-0 text-[13px] text-[#5a6b78]">{result.onList} is already on your list. To save a new score, open them and use Re-evaluate.</p>
-              <Link to={`/patients/${encodeURIComponent(result.onList)}`} className={`${PRIMARY} no-underline`}>Open their record</Link>
+              {saved ? (
+                <p className="m-0 flex items-start gap-1.5 text-[13px] font-medium text-green-800">
+                  <CheckCircle size={14} className="mt-0.5 shrink-0" />
+                  <span>
+                    Saved. {result.onList}’s score is now {Number(saved.new_score).toFixed(1)}% (was {Number(saved.old_score).toFixed(1)}%).
+                    {saved.alert_created ? ' Their care team has been alerted to the rise.' : ''}
+                  </span>
+                </p>
+              ) : result.linked && canSave ? (
+                <>
+                  <p className="m-0 text-[13px] text-[#5a6b78]">
+                    {result.linked.changed
+                      ? `You changed ${result.onList}’s details. Save this as their new score so the care team works from it.`
+                      : `${result.onList} is already on your list. Change their details to save a new score.`}
+                  </p>
+                  {result.linked.changed && (
+                    <button type="button" onClick={save} disabled={saving} className={PRIMARY}>
+                      {saving ? <><Loader2 size={16} className="animate-spin" />Saving...</> : 'Save as their new score'}
+                    </button>
+                  )}
+                  {saveError && <p className="m-0 text-[13px] text-red-700">{saveError}</p>}
+                </>
+              ) : (
+                <p className="m-0 text-[13px] text-[#5a6b78]">
+                  {result.onList} is already on your list. Only their doctor or nurse can save a changed score.
+                </p>
+              )}
+              <Link to={`/patients/${encodeURIComponent(result.onList)}`} className={`${saved || !(result.linked && canSave && result.linked.changed) ? PRIMARY : SECONDARY} no-underline`}>Open their record</Link>
             </>
           ) : added ? (
             <>
@@ -424,11 +476,11 @@ function TypedPatient({ categoricals, canAdd, onUpload }) {
           const filled = i === 0
             ? IDENTITY_KEYS.some((k) => hasValue(identity[k])) || hasValue(payer?.insurer) || hasValue(pharmacyId)
             : STEP_FIELDS[i].some((k) => hasValue(form[k]));
-          const done = i !== step && filled;
-          const here = i === step;
+          const done = (all || i !== step) && filled;
+          const here = !all && i === step;
           return (
             <li key={label} className="flex flex-1 items-center gap-2.5" aria-current={here ? 'step' : undefined}>
-              <button type="button" onClick={() => i !== step && goTo(i)}
+              <button type="button" onClick={() => { if (all) { setAll(false); goTo(i); } else if (i !== step) goTo(i); }}
                 className="flex cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent p-0 hover:opacity-80">
                 <span className={`grid h-6 w-6 place-items-center rounded-full text-[12px] font-semibold ${
                   done ? 'bg-[#21836d] text-white' : here ? 'bg-[#0e1b2a] text-white' : 'border border-[#dfe7e9] bg-white text-[#5a6b78]'}`}>
@@ -445,12 +497,22 @@ function TypedPatient({ categoricals, canAdd, onUpload }) {
         className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border-0 bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700"><Upload size={15} aria-hidden="true" />Upload a CSV file</button>
       </div>
 
-      {step === 0 && (
+      {all && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#dfe7e9] bg-white px-6 py-4">
+          <div>
+            <h2 className="m-0 font-display text-[16px] font-semibold">All details</h2>
+            <p className="m-0 mt-0.5 text-[13px] text-[#5a6b78]">Everything on one page. Change anything, then calculate again.</p>
+          </div>
+          <button type="button" onClick={() => { setAll(false); goTo(0); }}
+            className="rounded-md border border-[#789aa2] bg-white px-3 py-1.5 text-sm font-medium text-[#0e1b2a] hover:bg-[#f3f7f8]">Go step by step</button>
+        </div>
+      )}
+      {(all || step === 0) && (
         <IdentityFields identity={identity} set={setId}
           reference={{ onLookup: runLookup, busy: lookup?.status === 'loading', status, below }} />
       )}
       <form onSubmit={submit} className="space-y-5">
-        {step === 0 && canAdd && !onList && (
+        {(all || step === 0) && canAdd && !onList && (
           <section className="rounded-xl border border-[#dfe7e9] bg-white px-6 pb-6 pt-5 shadow-[0_1px_3px_rgba(14,27,42,.06)]">
             <h3 className="m-0 font-display text-[16px] font-semibold text-[#0e1b2a]">Insurance and pharmacy</h3>
             <p className="m-0 mb-4 mt-0.5 text-[13px] text-[#5a6b78]">Their insurer and pharmacy see them once they’re added.</p>
@@ -458,15 +520,15 @@ function TypedPatient({ categoricals, canAdd, onUpload }) {
             <div className="mt-3 sm:w-1/2 sm:pr-1.5"><PharmacySelect value={pharmacyId} onChange={setPharmacyId} /></div>
           </section>
         )}
-        {step > 0 && (
+        {(all || step > 0) && (
           <MimicPatientForm form={form} set={set} categoricals={categoricals} showDischargeDate={false}
-            step={['stay', 'history', 'tests'][step - 1]} />
+            step={all ? undefined : ['stay', 'history', 'tests'][step - 1]} />
         )}
 
         {error && <ErrorBox title="Could not calculate">{error}</ErrorBox>}
 
         <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[#f0f4f8] pt-2">
-          {step > 0
+          {!all && step > 0
             ? <button type="button" onClick={() => goTo(step - 1)} className="rounded-[10px] border-0 bg-transparent px-[18px] py-3 text-[15px] font-medium text-[#0e1b2a] hover:bg-white">Back</button>
             : <span />}
           <div className="flex items-center gap-4">
@@ -474,7 +536,7 @@ function TypedPatient({ categoricals, canAdd, onUpload }) {
             <button type="submit" disabled={calculating}
               className="flex items-center gap-2 rounded-[10px] border-0 bg-[#0e1b2a] px-[18px] py-3 text-[15px] font-semibold text-white hover:bg-[#1d3046] disabled:cursor-not-allowed disabled:opacity-60">
               {calculating ? <><Loader2 size={18} className="animate-spin" />Calculating...</>
-                : step < last ? `Next: ${STEPS[step + 1].replace(' (optional)', '').toLowerCase()}` : 'Calculate risk'}
+                : !all && step < last ? `Next: ${STEPS[step + 1].replace(' (optional)', '').toLowerCase()}` : 'Calculate risk'}
             </button>
           </div>
         </div>

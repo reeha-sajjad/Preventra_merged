@@ -428,6 +428,11 @@ export function identityPayload(identity) {
  * list (and leaving the box, or pressing Enter) fills the form from them.
  */
 export function IdentityFields({ identity, set, reference }) {
+  // The button stays clickable: with the box empty it puts the cursor there and says what to type,
+  // rather than sitting greyed out as if broken.
+  const refBox = React.useRef(null);
+  const [askId, setAskId] = React.useState(false);
+  const typed = String(identity.external_ref ?? '').trim();
   return (
     <FormSection
       title="Which patient is this for?"
@@ -441,9 +446,10 @@ export function IdentityFields({ identity, set, reference }) {
               type="text"
               aria-label="Your reference"
               maxLength={200}
-              placeholder="Hospital record number or patient ID"
+              ref={refBox}
+              placeholder="Patient ID, e.g. PT-10023"
               value={identity.external_ref ?? ''}
-              onChange={(e) => set('external_ref')(e.target.value === '' ? null : e.target.value)}
+              onChange={(e) => { setAskId(false); set('external_ref')(e.target.value === '' ? null : e.target.value); }}
               onBlur={(e) => reference.onLookup(e.target.value, false)}
               onKeyDown={(e) => {
                 if (e.key !== 'Enter') return;
@@ -456,15 +462,20 @@ export function IdentityFields({ identity, set, reference }) {
             <button
               type="button"
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => reference.onLookup(identity.external_ref, true)}
-              disabled={reference.busy || !String(identity.external_ref ?? '').trim()}
-              className="px-4 py-2 text-sm font-semibold border border-gray-300 rounded-lg text-gray-800 hover:bg-gray-50 disabled:opacity-60 disabled:cursor-not-allowed shrink-0"
+              onClick={() => {
+                if (!typed) { setAskId(true); refBox.current?.focus(); return; }
+                reference.onLookup(identity.external_ref, true);
+              }}
+              disabled={reference.busy}
+              className="shrink-0 cursor-pointer rounded-md border border-blue-600 bg-white px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50 disabled:cursor-wait disabled:opacity-60"
             >
               {reference.busy ? 'Looking up...' : 'Fill from my list'}
             </button>
           </div>
           <p id="reference-status" aria-live="polite" className="text-xs text-gray-600 mt-1">
-            {reference.status}
+            {askId && !typed
+              ? <span className="text-blue-700">Type the patient’s ID from your Patients list first, e.g. PT-10023.</span>
+              : reference.status}
           </p>
           {reference.below}
         </div>

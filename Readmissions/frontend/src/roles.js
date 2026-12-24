@@ -43,6 +43,10 @@ export const STUDIO_ROLES = ['superadmin'];
 // deployment has manual entry switched on).
 export const SCORE_ROLES = ['superadmin', 'hospital_admin', 'doctor', 'nurse', 'case_manager'];
 export const ADD_PATIENT_ROLES = ['superadmin', 'hospital_admin'];
+// Who may save a score from Score a patient onto a patient already on the list, after changing
+// their clinical details (api/main.py /update, edit_patients). Kept to the clinicians who change
+// care; the server's edit_patients still lets the other roles edit from Update patient.
+export const SAVE_SCORE_ROLES = ['doctor', 'nurse'];
 // Who may re-run the models on a patient already on the list, with no typing
 // (api/access.py ACTIONS rescore_patients).
 export const RESCORE_ROLES = ['superadmin', 'hospital_admin', 'doctor', 'nurse', 'case_manager'];
