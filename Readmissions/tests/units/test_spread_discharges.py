@@ -10,6 +10,7 @@ import pytest
 from bson import json_util
 
 from tests.units.test_prepare_demo import HID, TODAY, db, main  # noqa: F401  - the demo's own fixtures
+from tests.units.test_prepare_demo import as_written_before, every_stop, run_cli as demo_cli
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -283,6 +284,7 @@ def fail_on(monkeypatch, name, call):
 
 @pytest.mark.parametrize("step, call", [("_bulk", 2), ("_move_batch", 1)])
 def test_a_spread_that_stops_part_way_finishes_the_same(world, monkeypatch, step, call):
+    start = snap(world)
     clean = clone(world)
     apply(clean)
     with monkeypatch.context() as m:
@@ -294,8 +296,9 @@ def test_a_spread_that_stops_part_way_finishes_the_same(world, monkeypatch, step
         apply(world, count=COUNT + 1)
     with pytest.raises(spread.Refused, match="finish it with the same two"):
         apply(world, as_of=AS_OF + dt.timedelta(days=1))
-    with pytest.raises(spread.Refused, match="nothing to undo"):
-        spread.undo(world)
+    back = clone(world)                                   # the other way out: take it back from here
+    spread.undo(back)
+    assert snap(back) == start
     apply(world, run=RUN + dt.timedelta(days=1))          # resumed a day later: the stored plan, not a new one
     assert snap(world) == snap(clean)
 
@@ -406,7 +409,7 @@ def test_the_fingerprint_leaves_out_only_what_the_worklist_summary_writes(world,
     assert set(start) == {t[0] for t in spread.TARGETS} | {"notifications", "followups", "executive_summary"}
 
 
-def run_cli(monkeypatch, capsys, db, *args):
+def run_cli(monkeypatch, capsys, db, *args, today=RUN):
     """spread_discharges.main() against the test database (never the .env one)."""
     import dotenv
     from api import db_utils
@@ -414,7 +417,7 @@ def run_cli(monkeypatch, capsys, db, *args):
     monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: None)
     monkeypatch.setenv("MONGO_DB", "neuroshield")
     monkeypatch.setattr(db_utils, "get_mongo_client", lambda uri: {"neuroshield": db})
-    monkeypatch.setattr(scheduler, "today", lambda: RUN)
+    monkeypatch.setattr(scheduler, "today", lambda: today)
     monkeypatch.setattr(sys, "argv", ["spread_discharges.py", "--hospital", HID, *args])
     capsys.readouterr()
     try:
@@ -457,3 +460,148 @@ def test_only_the_product_database(monkeypatch, capsys, name):
     with pytest.raises(SystemExit):
         spread.main()
     assert "nothing was touched" in capsys.readouterr().out
+
+
+# ------------------------------------------------------------ stopping part-way, from the command line
+def marker_of(db):
+    return (db["discharge_spread"].find_one({"_id": "spread"}) or {}).get("status")
+
+
+@pytest.mark.parametrize("days_later", [0, 3])
+def test_a_spread_stopped_after_any_write_can_be_finished_or_taken_back(world, monkeypatch, capsys, days_later):
+    """days_later 3: by then the --as-of it was started with has passed."""
+    cli = lambda d, *a, **k: run_cli(monkeypatch, capsys, d, *a, **k)  # noqa: E731
+    later = RUN + dt.timedelta(days=days_later)
+    start, clean = snap(world), clone(world)
+    apply(clean)
+    done, seen = snap(clean), set()
+    args = ("--as-of", AS_OF.isoformat(), "--count", str(COUNT), "--yes")
+    for half in every_stop(monkeypatch, world, lambda d: cli(d, *args)):
+        seen.add(marker_of(half))
+        if marker_of(half) == "applying":
+            back = clone(half)
+            preview = cli(half, today=later)
+            assert "--yes finishes it, --undo --yes takes it back" in preview
+            assert "finishing the spread" in cli(half, "--yes", today=later) and snap(half) == done
+            assert "documents to put back" in cli(back, "--undo", today=later)
+            assert "done" in cli(back, "--undo", "--yes", today=later) and snap(back) == start
+        elif marker_of(half) == "applied":
+            assert snap(half) == done
+            cli(half, "--undo", "--yes", today=later)
+            assert snap(half) == start
+        else:                                                   # stopped before anything moved
+            assert snap(half) == start
+            fresh = (later + dt.timedelta(days=1)).isoformat()
+            assert "done" in cli(half, "--as-of", fresh, "--count", str(COUNT), "--yes", today=later)
+    assert seen >= {None, "applying", "applied"}
+
+
+@pytest.mark.parametrize("part_way", [False, True])
+def test_an_undo_stopped_after_any_write_finishes(world, monkeypatch, capsys, part_way):
+    cli = lambda d, *a: run_cli(monkeypatch, capsys, d, *a)  # noqa: E731
+    start = snap(world)
+    if part_way:                                     # undoing a spread that itself stopped part-way
+        with monkeypatch.context() as m:
+            fail_on(m, "_bulk", 2)
+            with pytest.raises(RuntimeError, match="stopped"):
+                apply(world)
+    else:
+        apply(world)
+    stops = 0
+    for half in every_stop(monkeypatch, world, lambda d: cli(d, "--undo", "--yes")):
+        cli(half, "--undo", "--yes")
+        stops += 1
+        assert snap(half) == start, stops
+    assert stops > 5
+
+
+@pytest.mark.parametrize("step, call, list_moved", [("_bulk", 2, True), ("_write", 1, False)])
+def test_what_was_made_since_a_stop_goes_back_only_if_the_list_had_moved(world, monkeypatch, step, call, list_moved):
+    start = snap(world)
+    with monkeypatch.context() as m:
+        fail_on(m, step, call)
+        with pytest.raises(RuntimeError, match="stopped"):
+            apply(world)
+    listed = world["patient_worklist"].find_one({"patient_id": "MIMIC-6002"})["discharge_date"]
+    assert (listed != "2014-07-03") is list_moved
+    world["discharge_plans"].insert_one({"_id": "new", "patient_id": "MIMIC-6002", "discharge_date": listed})
+    spread.undo(world)
+    assert world["discharge_plans"].find_one({"_id": "new"})["discharge_date"] == "2014-07-03"
+    world["discharge_plans"].delete_one({"_id": "new"})
+    assert snap(world) == start
+
+
+@pytest.mark.parametrize("older_record", [False, True])
+def test_a_demo_set_up_over_a_half_done_spread_can_still_be_put_back(world, monkeypatch, capsys, older_record):
+    """An older prepare_demo.py has no guard against this; neither script may then refuse the other."""
+    derived = spread.DERIVED
+    start = snap(world, derived)
+    with monkeypatch.context() as m:
+        fail_on(m, "_bulk", 2)
+        with pytest.raises(RuntimeError, match="stopped"):
+            apply(world)
+    half = snap(world, derived)
+    prepare_demo.prepare(world, HID, RUN, write=True)
+    if older_record:
+        as_written_before(world)
+    with pytest.raises(spread.Refused, match=f"hospital: {HID}"):
+        apply(world)
+    with pytest.raises(spread.Refused, match=f"hospital: {HID}"):
+        spread.undo(world)
+    refused = demo_cli(monkeypatch, capsys, world, "--yes")
+    assert refused.startswith("exit 1") and f"a demo is set up in {HID}" in refused
+    other = demo_cli(monkeypatch, capsys, world, "--undo", "--yes", "--hospital", "other")
+    assert other.startswith("exit 1") and f"a demo is set up in {HID}" in other
+    assert "put back 6 patient(s)" in demo_cli(monkeypatch, capsys, world, "--undo", "--yes")
+    assert snap(world, derived) == half
+    # Nothing set up: an --undo has nothing to do and the spread is still to be finished.
+    assert demo_cli(monkeypatch, capsys, world, "--undo", "--yes").startswith("exit 1")
+    spread.undo(world)
+    assert snap(world, derived) == start
+
+
+def test_an_alert_acted_on_during_a_spread_stays_and_is_not_overwritten(world, monkeypatch):
+    real = spread._remove_aside
+
+    def acted_first(db):
+        db["clinical_alerts"].update_one({"alert_id": "AL-0"}, {"$set": {
+            "status": "responded", "acknowledged_at": "2026-10-27 09:00:00"}})
+        real(db)
+    monkeypatch.setattr(spread, "_remove_aside", acted_first)
+    apply(world)
+    assert world["clinical_alerts"].find_one({"alert_id": "AL-0"})["status"] == "responded"
+    assert world["notifications"].count_documents({"alert_id": "AL-0"}) == 1
+    assert world["clinical_alerts"].count_documents({"alert_id": "AL-6"}) == 0           # the untouched ones went
+    spread.undo(world)
+    kept = list(world["clinical_alerts"].find({"alert_id": "AL-0"}))
+    assert len(kept) == 1 and kept[0]["status"] == "responded" and kept[0]["patient"]["discharge_date"] == "2014-07-01"
+    assert world["notifications"].count_documents({"alert_id": "AL-0"}) == 1
+    assert world["clinical_alerts"].count_documents({"alert_id": "AL-6"}) == 1
+
+
+def test_emergency_access_and_medicines_a_doctor_changed_keep_their_dates(world):
+    loaded = [{"id": "a", "source": "demo", "changed_by": {"role": "script"}}]
+    world["patient_medicines"].insert_one({"patient_id": "MIMIC-6000", "items": loaded, "changes": []})
+    world["patient_medicines"].insert_one({"patient_id": "MIMIC-6001", "items": loaded,
+                                           "changes": [{"action": "stopped"}]})
+    grants = world.client["shared_identity"]["emergency_access"]
+    grants.insert_one({"app": "readmissions", "patient_id": "MIMIC-6002"})
+    grants.insert_one({"app": "glp1", "patient_id": "MIMIC-6003"})
+    p = spread.plan(spread.mimic._ReadOnly(world), HID, AS_OF, COUNT, RUN)
+    assert p["kept"]["medicines a doctor has changed"] == 1 and p["kept"]["emergency access on record"] == 1
+    assert not {"MIMIC-6001", "MIMIC-6002"} & set(p["shifts"])
+    assert {"MIMIC-6000", "MIMIC-6003"} <= set(p["shifts"])
+
+
+def test_the_preview_projects_the_graph_for_a_demo_prepared_the_day_before(world):
+    from api import access, risk_history
+    as_of = RUN + dt.timedelta(days=10)
+    p = spread.plan(world, HID, as_of, COUNT, RUN)
+    assert p["prepared"] == as_of - dt.timedelta(days=1)
+    assert f"the demo prepared on {p['prepared']}" in spread.describe(p)
+    apply(world, as_of=as_of)
+    scenes = prepare_demo.prepare(world, HID, as_of, write=True, run=p["prepared"])
+    prepare_demo.prepare_bulk(world, HID, COUNT, as_of, True, {p for _, p, _, _ in scenes}, run=p["prepared"])
+    user = {"_id": "cm", "role": "case_manager", "hospital_id": HID}
+    view = access.ScopedDB(world, user, access.patient_scope(world, user))
+    assert risk_history.history(view, as_of) == p["curve"]

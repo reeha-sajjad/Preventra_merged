@@ -441,8 +441,9 @@ def test_the_move_is_undone_only_after_the_demo_is_put_back(db):
     scenes = prepare_demo.prepare(db, HID, TODAY, write=True)
     prepare_demo.prepare_bulk(db, HID, 1, TODAY, True, {p for _, p, _, _ in scenes})
     shift.apply(db, D, AFTER)
-    with pytest.raises(shift.Refused, match="put the demo back first"):
+    with pytest.raises(shift.Refused, match=rf"put the demo back first \(hospital: {HID}\)"):
         shift.undo(db, AFTER)
+    assert f"(hospital: {HID})" in shift.describe_undo(db)
     assert db["mimic_calendar"].find_one({"_id": "shift"})["status"] == "applied"
     prepare_demo.undo(db, HID)
     shift.undo(db, AFTER)

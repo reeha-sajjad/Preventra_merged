@@ -33,7 +33,8 @@ and the like - keeps their dates.
 
 Order matters: prepare_demo.py --undo, then this, then prepare_demo.py; to take it
 back, prepare_demo.py --undo and then this --undo. A run that stops part-way
-finishes when run again (every write checks the value it expects first).
+finishes when run again with --yes, even once its --as-of has passed, or is taken
+back with --undo (every write checks the value it expects first).
 
 Without --yes it only reads, through a read-only wrapper. Writes only to MONGO_DB.
 The marker is in `discharge_spread`, what was moved in `discharge_spread_journal`
@@ -66,6 +67,9 @@ NEAREST_DAY = 61                         # nobody lands closer than this to the 
 YEAR_DAYS = 365
 MAX_AHEAD = 30                           # how far ahead --as-of may be
 UNTOUCHED_ALERT = ("pending", "unrouted")
+# An alert nobody acted on. Checked again as it is removed, so one acted on since it was copied stays.
+UNTOUCHED = {"status": {"$in": list(UNTOUCHED_ALERT)}, "simulated": {"$ne": True},
+             "acknowledged_at": {"$in": [None, ""]}, "response": None}
 # Written onto worklist rows from the weekly series (api/worklist_summary.fields_for) and
 # recomputed at will, so --fingerprint leaves them out.
 DERIVED = ("discharge_score", "current_score", "current_band", "trend_delta", "monitoring_status",
@@ -94,7 +98,21 @@ def kept(db, pids: list) -> dict:
         "a week they reported themselves": who("weekly_monitoring", reported_by={"$exists": True}),
         "an alert someone has acted on": who("clinical_alerts", simulated={"$ne": True}, **acted),
         "model inputs edited by hand": who("model_inputs", edited_at={"$exists": True}),
+        # The loader writes a list with no changes; a doctor adding, changing or stopping one records it.
+        "medicines a doctor has changed": who("patient_medicines", **{"changes.0": {"$exists": True}}),
+        "emergency access on record": _emergency(db, pids),
     }
+
+
+def _emergency(db, pids: list) -> set:
+    """Those with an emergency access grant, live or past. The grants are in the shared identity
+    database, which is only read."""
+    from api.access import EMERGENCY_COLLECTION
+    raw = object.__getattribute__(db, "_raw") if isinstance(db, mimic._ReadOnly) else db
+    grants = mimic._ReadOnly(raw.client[os.environ.get("SHARED_IDENTITY_DB", "shared_identity")])
+    held = {patient_ids.canonical(p) for p in
+            grants[EMERGENCY_COLLECTION].distinct("patient_id", {"app": "readmissions"})}
+    return {str(p) for p in pids if patient_ids.canonical(p) in held}
 
 
 def latest_discharges(db, pids: list) -> dict:
@@ -151,10 +169,8 @@ def moves(db, shifts: dict, leave: set) -> list:
 def old_alerts(db, discharged: dict, run: date) -> tuple:
     """(alerts, notifications) to set aside: never acted on, about a patient home too long for anyone
     to act now. Patients with a login are included."""
-    query = {"status": {"$in": list(UNTOUCHED_ALERT)}, "simulated": {"$ne": True},
-             "acknowledged_at": {"$in": [None, ""]}, "response": None}
     age = MONITORING_DAYS + CONTACT_DUE_DAYS
-    alerts = [a for a in db["clinical_alerts"].find(query)
+    alerts = [a for a in db["clinical_alerts"].find(UNTOUCHED)
               if str(a.get("patient_id")) in discharged and (run - discharged[str(a["patient_id"])]).days > age]
     ids = [a["alert_id"] for a in alerts if a.get("alert_id")]
     notes = list(db["notifications"].find({"alert_id": {"$in": ids}})) if ids else []
@@ -199,9 +215,11 @@ def plan(db, hospital: str, as_of: date, count: int, run: date) -> dict:
     movers = [str(p) for p in dataset if str(p) not in own and str(p) in discharged]
 
     # Who the demo will take depends on ids and bands, not on dates, so it is the same after the spread.
-    scenes = prepare_demo.prepare(db, hospital, as_of, write=False, run=run)
+    # The graph is projected as if the demo is prepared the day before it, the usual day, or today.
+    prepared = max(run, as_of - timedelta(days=1))
+    scenes = prepare_demo.prepare(db, hospital, as_of, write=False, run=prepared)
     scene_ids = {p for _, p, _, _ in scenes}
-    bulk, _ = prepare_demo.choose_bulk(db, hospital, count, scene_ids, as_of, run)
+    bulk, _ = prepare_demo.choose_bulk(db, hospital, count, scene_ids, as_of, prepared)
     picked = scene_ids | {e["patient_id"] for e in bulk}
     bands = {p: str(rows[p].get("risk_band") or "").title() for p in movers}
     days = place(movers, bands, picked)
@@ -222,9 +240,10 @@ def plan(db, hospital: str, as_of: date, count: int, run: date) -> dict:
         name = group_of(p, bands[p], picked)
         groups.setdefault(name, []).append((days[p], bands[p]))
 
-    curve = None if held else projected_curve(db, hospital, shifts, scenes, bulk, as_of, run)
+    curve = None if held else projected_curve(db, hospital, shifts, scenes, bulk, as_of, prepared)
     return {
         "as_of": as_of, "run": run, "count": count, "hospital": hospital, "held": len(held),
+        "held_in": mimic.demo_hospitals(db), "prepared": prepared,
         "dataset": len(dataset), "movers": len(movers), "no_date": len(set(map(str, dataset)) - own - set(movers)),
         "kept": {name: len(found) for name, found in reasons.items()}, "kept_total": len(own),
         "shifts": shifts, "days": days, "entries": entries,
@@ -261,11 +280,26 @@ def _move_batch(db, sources: list, to: str) -> int:
                for coll in ("patient_worklist", "executive_summary"))
 
 
+def _remove_aside(db) -> None:
+    """Take out the alerts copied to ASIDE that are still as nobody left them, with their
+    notifications. One acted on since the copy stays, and so do its notifications."""
+    aside = list(db[ASIDE].find())
+    ids = [a["doc"]["_id"] for a in aside if a["coll"] == "clinical_alerts"]
+    for i in range(0, len(ids), 1000):
+        db["clinical_alerts"].delete_many({**UNTOUCHED, "_id": {"$in": ids[i:i + 1000]}})
+    stayed = {a.get("alert_id") for a in db["clinical_alerts"].find({"_id": {"$in": ids}}, {"alert_id": 1})} - {None}
+    gone = [a["doc"]["_id"] for a in aside
+            if a["coll"] == "notifications" and a["doc"].get("alert_id") not in stayed]
+    for i in range(0, len(gone), 1000):
+        db["notifications"].delete_many({"_id": {"$in": gone[i:i + 1000]}})
+
+
 def apply(db, hospital: str, as_of: date, count: int, run: date) -> dict:
     """Spread the discharges. Returns verify()'s summary. The journal and the copies of what is set
     aside are written before anything moves, so a stop part-way is finished by running this again."""
     if _demo_up(db):
-        raise Refused("a demo is set up: run scripts/prepare_demo.py --undo --yes first")
+        raise Refused(f"a demo is set up (hospital: {mimic.demo_hospitals(db)}): run scripts/prepare_demo.py "
+                      "--undo --yes first, with --hospital set to it")
     marker = _marker(db)
     status = marker.get("status")
     if status == "applied":
@@ -275,7 +309,7 @@ def apply(db, hospital: str, as_of: date, count: int, run: date) -> dict:
     if status == "applying":
         if (marker.get("as_of"), marker.get("count")) != (as_of.isoformat(), count):
             raise Refused(f"a spread for --as-of {marker.get('as_of')} --count {marker.get('count')} stopped "
-                          "part-way; finish it with the same two")
+                          "part-way; finish it with the same two, or take it back with --undo --yes")
     else:
         p = plan(db, hospital, as_of, count, run)
         if not p["entries"]:
@@ -292,11 +326,7 @@ def apply(db, hospital: str, as_of: date, count: int, run: date) -> dict:
             "movers": p["movers"], "kept": p["kept"],
             "started_at": datetime.now(timezone.utc), "by": "scripts/spread_discharges.py"}, upsert=True)
         marker = _marker(db)
-    aside = list(db[ASIDE].find())
-    for coll in ("clinical_alerts", "notifications"):
-        ids = [a["doc"]["_id"] for a in aside if a["coll"] == coll]
-        for i in range(0, len(ids), 1000):
-            db[coll].delete_many({"_id": {"$in": ids[i:i + 1000]}})
+    _remove_aside(db)
     entries = list(db[SPREAD_JOURNAL].find({"undo": False}))
     mimic._write(db, entries)
     _move_batch(db, [marker["batch"]["from"]], marker["batch"]["to"])
@@ -323,12 +353,17 @@ def move_batch_date(db, run: date, write: bool = True) -> tuple:
     return _move_batch(db, sources, to), batch["to"], to
 
 
-def _strays(db) -> list:
+def _strays(db, part_way: bool = False) -> list:
     """Documents of the patients moved that were made since (none is in the journal): entries that
-    take their dates back by the same days. Reads only."""
-    forward = list(db[SPREAD_JOURNAL].find({"undo": False}, {"coll": 1, "doc_id": 1, "pid": 1, "days": 1}))
+    take their dates back by the same days. After a spread that stopped `part_way`, only for the
+    patients whose list row had been moved - the list is written first (TARGETS) and what is made
+    since takes its dates from it. Reads only."""
+    forward = list(db[SPREAD_JOURNAL].find({"undo": False}))
     days = {e["pid"]: e["days"] for e in forward}
     known = {(e["coll"], e["doc_id"]) for e in forward}
+    # What was set aside is not made since, whether it has been removed yet or was left because
+    # someone acted on it.
+    known |= {(a["coll"], a["doc"]["_id"]) for a in db[ASIDE].find()}
     found = []
     for coll, fields, base, _ in TARGETS:
         query = {**base, "patient_id": {"$in": list(days)}}
@@ -340,21 +375,31 @@ def _strays(db) -> list:
                        for old in [mimic._get(doc, path)] if as_day(old) is not None]
             if triples:
                 found.append({"coll": coll, "doc_id": doc["_id"], "pid": pid, "days": days[pid], "fields": triples})
+    if part_way and found:
+        made = {s["pid"] for s in found}
+        rows = [e for e in forward if e["coll"] == "patient_worklist" and e["pid"] in made]
+        now = {r["_id"]: r for r in db["patient_worklist"].find({"_id": {"$in": [e["doc_id"] for e in rows]}})}
+        moved = {e["pid"] for e in rows
+                 if all(mimic._get(now.get(e["doc_id"]) or {}, path) == new for path, _, new in e["fields"])}
+        found = [s for s in found if s["pid"] in moved]
     return found
 
 
 def undo(db) -> dict:
-    """Put every date, the batch date and the set-aside alerts back. The demo must be put back first."""
-    from pymongo import ReplaceOne
+    """Put every date, the batch date and the set-aside alerts back, after a spread or one that stopped
+    part-way: the journal and the copies are complete before the first write, and every date is
+    written back only over the value the spread gave it. The demo must be put back first."""
+    from pymongo import UpdateOne
     if _demo_up(db):
-        raise Refused("put the demo back first: scripts/prepare_demo.py --undo --yes; "
-                      "then run this again, and prepare the demo afterwards")
+        raise Refused(f"put the demo back first (hospital: {mimic.demo_hospitals(db)}): scripts/prepare_demo.py "
+                      "--undo --yes, with --hospital set to it; then run this again, and prepare the demo "
+                      "afterwards")
     marker = _marker(db)
-    if marker.get("status") not in ("applied", "undoing"):
+    if marker.get("status") not in ("applying", "applied", "undoing"):
         raise Refused("nothing to undo")
-    if marker["status"] == "applied":
+    if marker["status"] != "undoing":
         db[SPREAD_JOURNAL].delete_many({"undo": True})
-        _insert(db, SPREAD_JOURNAL, [{**e, "undo": True} for e in _strays(db)])
+        _insert(db, SPREAD_JOURNAL, [{**e, "undo": True} for e in _strays(db, marker["status"] == "applying")])
         db[SPREAD].update_one({"_id": "spread"}, {"$set": {"status": "undoing"}})
     forward = list(db[SPREAD_JOURNAL].find({"undo": False}))
     batch = marker["batch"]
@@ -364,7 +409,10 @@ def undo(db) -> dict:
     summary = mimic.verify(db, forward, back=True)
     aside = list(db[ASIDE].find())
     for coll in ("clinical_alerts", "notifications"):
-        ops = [ReplaceOne({"_id": a["doc"]["_id"]}, a["doc"], upsert=True) for a in aside if a["coll"] == coll]
+        # Only what is missing: one still there may have been acted on, and is newer than the copy.
+        ops = [UpdateOne({"_id": a["doc"]["_id"]},
+                         {"$setOnInsert": {k: v for k, v in a["doc"].items() if k != "_id"}}, upsert=True)
+               for a in aside if a["coll"] == coll]
         for i in range(0, len(ops), 1000):
             db[coll].bulk_write(ops[i:i + 1000], ordered=False)
     db[SPREAD_JOURNAL].delete_many({})
@@ -393,8 +441,9 @@ def describe(p: dict) -> str:
     lines = [f"spread for a demo on {p['as_of']} ({(p['as_of'] - p['run']).days} day(s) after the run date "
              f"{p['run']}), demo --count {p['count']}"]
     if p["held"]:
-        lines.append(f"BLOCKED: {p['held']} demo patient(s) are set up; run scripts/prepare_demo.py --undo --yes "
-                     "first. The counts below leave them out.")
+        lines.append(f"BLOCKED: {p['held']} demo patient(s) are set up (hospital: {p['held_in']}); run "
+                     "scripts/prepare_demo.py --undo --yes first, with --hospital set to it. The counts below "
+                     "leave them out.")
     lines.append(f"dataset patients in batch {p['batch']['from']}: {p['dataset']}; would move {p['movers']}, "
                  f"{p['kept_total']} keep their dates")
     lines.append("")
@@ -421,7 +470,8 @@ def describe(p: dict) -> str:
     lines.append(f"batch date: {p['batch']['from']} -> {p['batch']['to']}"
                  f"{' (already there)' if p['batch']['from'] == p['batch']['to'] else ''}")
     if p["curve"] is not None:
-        lines.append(f"projected High-risk trend for {p['hospital']} on {p['as_of']}: "
+        lines.append(f"projected High-risk trend for {p['hospital']} on {p['as_of']}, the demo prepared on "
+                     f"{p['prepared']}: "
                      + (", ".join(f"{c['week_label']}: {c['high_count']}" for c in p["curve"]) or "nobody monitored"))
     return "\n".join(lines)
 
@@ -434,23 +484,26 @@ def describe_applied(marker: dict) -> str:
 def describe_undo(db) -> str:
     marker = _marker(db)
     status = marker.get("status")
-    if status not in ("applied", "undoing"):
+    if status not in ("applying", "applied", "undoing"):
         return f"marker: {status or 'not spread'} - nothing to undo"
     forward = db[SPREAD_JOURNAL].count_documents({"undo": False})
-    strays = db[SPREAD_JOURNAL].count_documents({"undo": True}) if status == "undoing" else len(_strays(db))
+    strays = (db[SPREAD_JOURNAL].count_documents({"undo": True}) if status == "undoing"
+              else len(_strays(db, status == "applying")))
     lines = [f"marker: {status} (--as-of {marker.get('as_of')})",
-             f"documents to put back: {forward} that were moved, {strays} made since",
+             f"documents to put back: {forward} {'planned' if status == 'applying' else 'that were moved'}, "
+             f"{strays} made since",
              f"alerts and notifications to restore: {db[ASIDE].count_documents({})}",
              f"batch date: {marker['batch']['to']} -> {marker['batch']['from']}"]
     if _demo_up(db):
-        lines.append("BLOCKED: a demo is set up; run scripts/prepare_demo.py --undo --yes first")
+        lines.append(f"BLOCKED: a demo is set up (hospital: {mimic.demo_hospitals(db)}); run "
+                     "scripts/prepare_demo.py --undo --yes first, with --hospital set to it")
     return "\n".join(lines)
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.strip().split("\n\n")[0])
     ap.add_argument("--as-of", type=date.fromisoformat, help="the day the demo is for, YYYY-MM-DD")
-    ap.add_argument("--count", type=int, default=500, help="the --count prepare_demo.py will be run with")
+    ap.add_argument("--count", type=int, help="the --count prepare_demo.py will be run with (default 500)")
     ap.add_argument("--hospital", default="your-hospital-name")
     ap.add_argument("--yes", action="store_true", help="write; without it, only show what would change")
     what = ap.add_mutually_exclusive_group()
@@ -458,7 +511,7 @@ def main() -> None:
     what.add_argument("--batch-date", action="store_true", help="only bring the batch date up to today")
     what.add_argument("--fingerprint", action="store_true", help="print a count and hash of each collection")
     a = ap.parse_args()
-    if not 0 <= a.count <= prepare_demo.MAX_COUNT:
+    if a.count is not None and not 0 <= a.count <= prepare_demo.MAX_COUNT:
         print(f"--count must be between 0 and {prepare_demo.MAX_COUNT}")
         sys.exit(1)
     from dotenv import load_dotenv
@@ -474,11 +527,18 @@ def main() -> None:
     print(prepare_demo.target_line(name))
     today = scheduler.today()
     spreading = not (a.undo or a.batch_date or a.fingerprint)
-    if spreading and (a.as_of is None or not 0 <= (a.as_of - today).days <= MAX_AHEAD):
-        print(f"--as-of YYYY-MM-DD is needed, today or up to {MAX_AHEAD} days ahead")
-        sys.exit(1)
     db = get_mongo_client(os.environ.get("MONGO_URI", "mongodb://localhost:27017"))[name]
     view = mimic._ReadOnly(db)
+    marker = _marker(view)                             # read before the date is judged
+    resuming = spreading and marker.get("status") == "applying"
+    if resuming:
+        # The stored spread is finished, whatever day it is now: its --as-of may have passed.
+        a.as_of = a.as_of or date.fromisoformat(marker["as_of"])
+        a.count = marker["count"] if a.count is None else a.count
+    elif spreading and (a.as_of is None or not 0 <= (a.as_of - today).days <= MAX_AHEAD):
+        print(f"--as-of YYYY-MM-DD is needed, today or up to {MAX_AHEAD} days ahead")
+        sys.exit(1)
+    a.count = 500 if a.count is None else a.count
     try:
         if a.fingerprint:
             for coll, (n, digest) in fingerprint(view).items():
@@ -491,11 +551,11 @@ def main() -> None:
                 rows, old, new = move_batch_date(view, today, write=False)
                 print(f"batch date: {old} -> {new} ({rows} worklist rows)")
             else:
-                marker = _marker(view)
                 if marker.get("status") == "applied":
                     print(describe_applied(marker))
                 elif marker.get("status") == "applying":
-                    print("a spread stopped part-way; --yes with the same --as-of and --count finishes it")
+                    print(f"a spread for --as-of {marker.get('as_of')} --count {marker.get('count')} stopped "
+                          "part-way; --yes finishes it, --undo --yes takes it back")
                 elif marker.get("status") == "undoing":
                     print("an undo stopped part-way; --undo --yes finishes it")
                 else:
@@ -508,6 +568,8 @@ def main() -> None:
             rows, old, new = move_batch_date(db, today)
             print(f"batch date: {old} -> {new} ({rows} rows)")
             return
+        if resuming:
+            print(f"finishing the spread for --as-of {a.as_of} --count {a.count} that stopped part-way")
         summary = undo(db) if a.undo else apply(db, a.hospital, a.as_of, a.count, today)
     except Refused as why:
         print(f"refused: {why}")

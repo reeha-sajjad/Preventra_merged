@@ -33,7 +33,8 @@ Their original dates, doctors, and the readings set aside, are kept in `demo_pre
 Running it again first puts the last run back - clearing the check-ins,
 alerts, follow-ups, checklist ticks and outcomes made on these patients since -
 so every demo starts the same, wherever the last one ended. --undo puts it all
-back for good.
+back for good. The record is written before anything it covers is changed, so a
+run or an --undo that stops part-way is put right by --undo or by running again.
 
 --as-of YYYY-MM-DD sets up for a demo on a later day: the days above are counted
 back from that day, and nothing is dated after the day the script runs. Run it at
@@ -157,11 +158,28 @@ def _variants(pid):
 
 def target_line(db_name: str) -> str:
     """Which database a run would touch: its name and host, never the address (it holds the password)."""
-    uri = os.environ.get("MONGO_URI", "mongodb://localhost:27017")
-    rest = uri.rsplit("@", 1)[1] if "@" in uri else uri.split("://", 1)[-1]
-    host = re.split(r"[/?]", rest, maxsplit=1)[0]
+    host = _host(os.environ.get("MONGO_URI", "mongodb://localhost:27017"))
     atlas = " - Atlas, the rollback copy, not the live site" if "mongodb.net" in host else ""
     return f"database: {db_name}   host: {host}{atlas}"
+
+
+# A dotted name, localhost or [IPv6], with a port or not. A single word is not taken for a host: in a
+# mistyped address it may be a password.
+_HOST = re.compile(r"(?:localhost|[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+\.?|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?")
+
+
+def _host(uri: str) -> str:
+    """The host part of a connection address, or "unknown" when it is not clearly one."""
+    found = re.match(r"mongodb(?:\+srv)?://(.*)", uri.strip(), re.S)
+    if not found:
+        return "unknown"
+    body = found[1]
+    # An "@" inside an option's value (/?appName=x@y) is not the one that ends the login.
+    options = re.search(r"/[\w.-]*\?(?=[^=&@#]+=)", body)
+    if options and all("=" in part.split("@", 1)[0] for part in body[options.end():].split("&") if "@" in part):
+        body = body[:options.start()]
+    host = re.split(r"[/?#]", body.rsplit("@", 1)[-1], maxsplit=1)[0]
+    return host if all(_HOST.fullmatch(h) for h in host.split(",")) else "unknown"
 
 
 # ------------------------------------------------------------ choosing
@@ -243,15 +261,20 @@ def _demo_doctor(db, hospital: str, email: str) -> str:
     from api import auth
     email = email.strip().lower()
     listed = db["doctors"].find_one({"email": email})
-    if listed:
+    if listed and listed.get("registered_by") != "scripts/prepare_demo.py":
         return listed["doctor_id"]
-    user = auth.users(db).find_one({"email": email}, {"name": 1})
-    doctor_id = f"DR-demo-{email.split('@')[0]}"[:40]
-    db["doctors"].insert_one({"doctor_id": doctor_id, "name": (user or {}).get("name") or email,
-                              "specialty": "Internal Medicine", "email": email, "clinical_groups": [],
-                              "active": True, "hospital_id": hospital,
-                              "registered_at": datetime.now(timezone.utc), "registered_by": "scripts/prepare_demo.py"})
-    db[STATE].insert_one({"hospital_id": hospital, "kind": "doctor", "doctor_id": doctor_id})
+    doctor_id = listed["doctor_id"] if listed else f"DR-demo-{email.split('@')[0]}"[:40]
+    # Recorded before they are registered (and again for one an earlier run left unrecorded), so
+    # undo can always take them away.
+    if not db[STATE].count_documents({"kind": "doctor", "doctor_id": doctor_id}):
+        db[STATE].insert_one({"hospital_id": hospital, "kind": "doctor", "doctor_id": doctor_id})
+    if not listed:
+        user = auth.users(db).find_one({"email": email}, {"name": 1})
+        db["doctors"].insert_one({"doctor_id": doctor_id, "name": (user or {}).get("name") or email,
+                                  "specialty": "Internal Medicine", "email": email, "clinical_groups": [],
+                                  "active": True, "hospital_id": hospital,
+                                  "registered_at": datetime.now(timezone.utc),
+                                  "registered_by": "scripts/prepare_demo.py"})
     return doctor_id
 
 
@@ -277,33 +300,47 @@ def prepare(db, hospital: str, today=None, write: bool = False, doctor: str = No
         plan.append((scene, pid, target.isoformat(), shift))
         if not write:
             continue
+        ids = _variants(pid)
+        rows = list(db["patient_worklist"].find({"patient_id": {"$in": ids}}, {"admit_date": 1, "discharge_date": 1}))
         # The weeks after the scene's last, and any that would be dated after the run.
-        set_aside = [d for d in db[WEEKLY].find({"patient_id": {"$in": _variants(pid)}})
-                     if (keep is not None and int(d.get("week_number", 0)) > keep)
-                     or _after(d.get("week_date"), shift, run)]
-        if set_aside:
-            db[WEEKLY].delete_many({"_id": {"$in": [d["_id"] for d in set_aside]}})
-        alerts = list(db["clinical_alerts"].find({"patient_id": {"$in": _variants(pid)}}))
-        notes = list(db["notifications"].find({"patient_id": {"$in": _variants(pid)}}))
-        for name, docs in (("clinical_alerts", alerts), ("notifications", notes)):
-            if docs:
-                db[name].delete_many({"_id": {"$in": [d["_id"] for d in docs]}})
-        _move(db, pid, shift)
-        if scene in MOOD_SCENES and scene not in mooded:
-            _add_mood(db, hospital, pid, target, run)
-            mooded.add(scene)
-        before = (db["care_actions"].find_one({"patient_id": {"$in": _variants(pid)}},
-                                              {"assigned_doctor_id": 1}) or {}).get("assigned_doctor_id")
-        if doctor_id:
-            db["care_actions"].update_one({"patient_id": {"$in": _variants(pid)}},
-                                          {"$set": {"assigned_doctor_id": doctor_id}})
+        set_aside, left = [], []
+        for d in db[WEEKLY].find({"patient_id": {"$in": ids}}):
+            gone = (keep is not None and int(d.get("week_number", 0)) > keep) or _after(d.get("week_date"), shift, run)
+            (set_aside if gone else left).append(d)
+        alerts = list(db["clinical_alerts"].find({"patient_id": {"$in": ids}}))
+        notes = list(db["notifications"].find({"patient_id": {"$in": ids}}))
+        care = db["care_actions"].find_one({"patient_id": {"$in": ids}}, {"assigned_doctor_id": 1}) or {}
+        # The put-back record first, complete, so --undo (or running again) puts right a run that
+        # stops part-way.
         db[STATE].insert_one({"hospital_id": hospital, "patient_id": pid, "scene": scene, "shift_days": shift,
-                              "discharge_date": target.isoformat(), "set_aside": set_aside,
-                              "alerts_aside": alerts, "notifications_aside": notes,
-                              **({"doctor_before": before} if doctor_id else {}),
+                              "discharge_date": target.isoformat(),
+                              "rows_before": [{"_id": r["_id"],
+                                               **{k: r[k] for k in ("admit_date", "discharge_date") if k in r}}
+                                              for r in rows],
+                              "weeks_before": [{"_id": d["_id"],
+                                                **{k: d[k] for k in ("week_date", "mood") if k in d}} for d in left],
+                              "set_aside": set_aside, "alerts_aside": alerts, "notifications_aside": notes,
+                              **({"doctor_before": care.get("assigned_doctor_id"),
+                                  "doctor_absent": "assigned_doctor_id" not in care} if doctor_id else {}),
                               "prepared_at": datetime.now(timezone.utc),
                               # Alerts are stamped on the server's local clock (doctor_service._now).
                               "prepared_local": datetime.now().strftime("%Y-%m-%d %H:%M:%S")})
+        for name, docs in ((WEEKLY, set_aside), ("clinical_alerts", alerts), ("notifications", notes)):
+            if docs:
+                db[name].delete_many({"_id": {"$in": [d["_id"] for d in docs]}})
+        for r in rows:
+            dates = {k: _shift(r[k], shift) for k in ("admit_date", "discharge_date") if k in r}
+            if dates:
+                db["patient_worklist"].update_one({"_id": r["_id"]}, {"$set": dates})
+        for d in left:
+            if "week_date" in d:
+                db[WEEKLY].update_one({"_id": d["_id"]}, {"$set": {"week_date": _shift(d["week_date"], shift)}})
+        if scene in MOOD_SCENES and scene not in mooded:
+            _add_mood(db, hospital, pid, target, run)
+            mooded.add(scene)
+        if doctor_id:
+            db["care_actions"].update_one({"patient_id": {"$in": ids}},
+                                          {"$set": {"assigned_doctor_id": doctor_id}})
     if write:
         _refresh(db, [p for _, p, _, _ in plan], today)
     return plan
@@ -333,10 +370,14 @@ def _add_mood(db, hospital: str, pid: str, target, run) -> None:
 
 
 def undo(db, hospital: str) -> list:
-    """Put back every patient the last run moved, and clear what the demo left."""
-    done = []
+    """Put back every patient the last run moved, and clear what the demo left. Every step sets
+    the value it was (or deletes) and the put-back records go last, so it can be repeated after
+    a stop part-way."""
+    done, back = [], []
     for st in list(db[STATE].find({"hospital_id": hospital, "kind": {"$ne": "doctor"}, "scene": {"$ne": "bulk"}})):
         pid, ids = st["patient_id"], _variants(st["patient_id"])
+        if "weeks_before" not in st:
+            st = _originals(db, st)
         since, since_local = st["prepared_at"], st.get("prepared_local", "9999")
         db[WEEKLY].delete_many({"patient_id": {"$in": ids}, "reported_by": {"$exists": True}})
         db[WEEKLY].update_many({"patient_id": {"$in": ids}, "mood.simulated": True}, {"$unset": {"mood": ""}})
@@ -345,18 +386,16 @@ def undo(db, hospital: str) -> list:
         for name in ("clinical_alerts", "notifications"):
             db[name].delete_many({"patient_id": {"$in": ids}, "created_at": {"$gte": since_local}})
         db["followups"].delete_many({"patient_id": {"$in": ids}, "requested_at": {"$gte": since}})
-        _move(db, pid, -int(st["shift_days"]))
-        if st.get("set_aside"):
-            db[WEEKLY].insert_many(st["set_aside"])
-        for name, key in (("clinical_alerts", "alerts_aside"), ("notifications", "notifications_aside")):
-            if st.get(key):
-                db[name].insert_many(st[key])
+        _as_they_were(db, [st])
         if "doctor_before" in st:
             db["care_actions"].update_one({"patient_id": {"$in": ids}},
+                                          {"$unset": {"assigned_doctor_id": ""}} if st.get("doctor_absent") else
                                           {"$set": {"assigned_doctor_id": st["doctor_before"]}})
-        db[STATE].delete_one({"_id": st["_id"]})
         done.append(pid)
+        back.append(st["_id"])
     _refresh(db, done)              # the scenes are back for good, whatever happens to the rest
+    if back:
+        db[STATE].delete_many({"_id": {"$in": back}})
     done += _undo_bulk(db, hospital)
     # A doctor the script registered goes again, unless someone has since
     # given them a patient of their own.
@@ -364,18 +403,55 @@ def undo(db, hospital: str) -> list:
         if not db["care_actions"].count_documents({"assigned_doctor_id": st["doctor_id"]}):
             db["doctors"].delete_one({"doctor_id": st["doctor_id"], "registered_by": "scripts/prepare_demo.py"})
         db[STATE].delete_one({"_id": st["_id"]})
-    _refresh(db, done)
     return done
 
 
-def _move(db, pid: str, days: int) -> None:
-    ids = _variants(pid)
-    for row in db["patient_worklist"].find({"patient_id": {"$in": ids}}, {"admit_date": 1, "discharge_date": 1}):
-        db["patient_worklist"].update_one({"_id": row["_id"]}, {"$set": {
-            "admit_date": _shift(row.get("admit_date"), days),
-            "discharge_date": _shift(row.get("discharge_date"), days)}})
-    for doc in db[WEEKLY].find({"patient_id": {"$in": ids}}, {"week_date": 1}):
-        db[WEEKLY].update_one({"_id": doc["_id"]}, {"$set": {"week_date": _shift(doc.get("week_date"), days)}})
+def _originals(db, st: dict) -> dict:
+    """A record written before the original dates were kept in it (no rows_before, weeks_before):
+    work them out from the days moved and keep them in it, before anything else is written, so
+    this undo can be repeated too. An older undo that stopped part-way has already put some back:
+    those are not moved a second time."""
+    ids, shift = _variants(st["patient_id"]), int(st["shift_days"])
+    target = _as_date(st.get("discharge_date"))
+    origin = target - timedelta(days=shift) if target else None
+    rows = list(db["patient_worklist"].find({"patient_id": {"$in": ids}}, {"admit_date": 1, "discharge_date": 1}))
+    part_back = bool(shift and origin) and any(_as_date(r.get("discharge_date")) == origin for r in rows)
+
+    def back(value, week: int = 0):
+        day = _as_date(value)
+        if day is None or (part_back and abs((day - origin).days - 7 * week) <= abs((day - target).days - 7 * week)):
+            return value
+        return _shift(value, -shift)
+
+    aside = {d["_id"] for d in st.get("set_aside") or []}
+    kept = {"rows_before": [], "weeks_before": []}
+    for r in rows:
+        whole = part_back and back(r.get("discharge_date")) == r.get("discharge_date")     # this row is already back
+        kept["rows_before"].append({"_id": r["_id"], **{k: r[k] if whole else back(r[k])
+                                                        for k in ("admit_date", "discharge_date") if k in r}})
+    for w in db[WEEKLY].find({"patient_id": {"$in": ids}, "reported_by": {"$exists": False}},
+                             {"week_date": 1, "week_number": 1}):
+        if w["_id"] not in aside and "week_date" in w:
+            kept["weeks_before"].append({"_id": w["_id"],
+                                         "week_date": back(w["week_date"], int(w.get("week_number", 0)))})
+    db[STATE].update_one({"_id": st["_id"]}, {"$set": kept})
+    return {**st, **kept}
+
+
+def _as_they_were(db, states: list) -> None:
+    """The dates these put-back records hold, and the weeks, alerts and notifications they set
+    aside, written back. Batched; each sets a whole value by id, so it can be repeated."""
+    from pymongo import ReplaceOne, UpdateOne
+    for name, key in (("patient_worklist", "rows_before"), (WEEKLY, "weeks_before")):
+        ops = [UpdateOne({"_id": r["_id"]}, {"$set": {k: v for k, v in r.items() if k != "_id"}})
+               for st in states for r in st.get(key) or [] if len(r) > 1]
+        for i in range(0, len(ops), 1000):
+            db[name].bulk_write(ops[i:i + 1000], ordered=False)
+    for name, key in ((WEEKLY, "set_aside"), ("clinical_alerts", "alerts_aside"),
+                      ("notifications", "notifications_aside")):
+        ops = [ReplaceOne({"_id": d["_id"]}, d, upsert=True) for st in states for d in st.get(key) or []]
+        for i in range(0, len(ops), 1000):
+            db[name].bulk_write(ops[i:i + 1000], ordered=False)
 
 
 def _refresh(db, pids: list, today=None) -> None:
@@ -835,10 +911,29 @@ def panel_check(db, hospital: str, today) -> dict:
             "not_readmitted": lr["not_readmitted"]["with_readings"]}
 
 
+class FutureDates(RuntimeError):
+    """The --count plan would date something after the day the script runs."""
+
+
+def _check_dates(plan: list, weekly: dict, rows: dict, run) -> None:
+    """Every new date a write of this plan would make; raises FutureDates if one is after `run`."""
+    dated = [d for e in plan for d in (e["target"], e["readmit_date"]) if d]
+    for e in plan:
+        pid, keep = e["patient_id"], e["keep"]
+        dated += [_as_date(_shift(r["discharge_date"], e["shift"])) for r in rows.get(pid, []) if "discharge_date" in r]
+        dated += [_as_date(_shift(w.get("week_date"), e["shift"])) for w in weekly.get(pid, [])
+                  if keep is None or int(w.get("week_number", 0)) <= keep]
+    future = [d for d in dated if d and d > run]
+    if future:
+        raise FutureDates(f"{len(future)} date(s) would be after {run}, the latest {max(future)}; "
+                          "nothing written for the --count patients")
+
+
 def prepare_bulk(db, hospital: str, count: int, today=None, write: bool = False, taken=(), run=None) -> tuple:
     """Move the `choose_bulk` patients to around today and give those past day 30 their
     drawn outcome. Returns (plan, report). The put-back record is written first, so a
-    crash part-way is put right by --undo or by running again. `run` as in prepare."""
+    crash part-way is put right by --undo or by running again. `run` as in prepare. No date
+    may land after `run`: checked before the first write, and in a preview while no demo is set up."""
     from pymongo import UpdateOne
     from api import outcomes
     from ingestion import scheduler
@@ -849,7 +944,8 @@ def prepare_bulk(db, hospital: str, count: int, today=None, write: bool = False,
     plan, report = choose_bulk(db, hospital, count, set(taken), today, run)
     if plan:                                        # built in a preview too, so the sheet can say what it will write
         alerts_made, followups_made, plans_made, report["activity"] = _sim_activity(db, plan, hospital, run)
-    if not write or not plan:
+    # Under a demo the stored dates are not the ones a write starts from (it is put back first).
+    if not plan or (not write and db[STATE].count_documents({"hospital_id": hospital, "kind": {"$ne": "doctor"}})):
         return plan, report
     pids = [e["patient_id"] for e in plan]
     weekly, rows, alerts, notes = {}, {}, {}, {}
@@ -858,6 +954,9 @@ def prepare_bulk(db, hospital: str, count: int, today=None, write: bool = False,
     for r in db["patient_worklist"].find({"patient_id": {"$in": pids}}, {"admit_date": 1, "discharge_date": 1,
                                                                          "patient_id": 1}):
         rows.setdefault(str(r["patient_id"]), []).append(r)
+    _check_dates(plan, weekly, rows, run)
+    if not write:
+        return plan, report
     with_end = [e["patient_id"] for e in plan if e["keep"] is not None]
     for a in db["clinical_alerts"].find({"patient_id": {"$in": with_end}}):
         alerts.setdefault(str(a["patient_id"]), []).append(a)
@@ -872,7 +971,6 @@ def prepare_bulk(db, hospital: str, count: int, today=None, write: bool = False,
     now, local = datetime.now(timezone.utc), datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     states, gone = [], {WEEKLY: [], "clinical_alerts": [], "notifications": []}
     moves = {"patient_worklist": [], WEEKLY: []}
-    dated = [d for e in plan for d in (e["target"], e["readmit_date"]) if d]       # every new date that matters
     for e in plan:
         pid, keep = e["patient_id"], e["keep"]
         mine = weekly.get(pid, [])
@@ -898,14 +996,9 @@ def prepare_bulk(db, hospital: str, count: int, today=None, write: bool = False,
             dates = {k: _shift(r[k], e["shift"]) for k in ("admit_date", "discharge_date") if k in r}
             if dates:
                 moves["patient_worklist"].append(UpdateOne({"_id": r["_id"]}, {"$set": dates}))
-                dated.append(_as_date(dates.get("discharge_date")))
         for w in left:
-            week_date = _shift(w.get("week_date"), e["shift"])
-            moves[WEEKLY].append(UpdateOne({"_id": w["_id"]}, {"$set": {"week_date": week_date}}))
-            dated.append(_as_date(week_date))
-    future = [d for d in dated if d and d > run]
-    if future:
-        raise RuntimeError(f"{len(future)} date(s) would be after {run}, the latest {max(future)}; nothing written")
+            moves[WEEKLY].append(UpdateOne({"_id": w["_id"]},
+                                           {"$set": {"week_date": _shift(w.get("week_date"), e["shift"])}}))
     db[STATE].insert_many(states)
     for name, ids in gone.items():
         if ids:
@@ -938,7 +1031,6 @@ def prepare_bulk(db, hospital: str, count: int, today=None, write: bool = False,
 def _undo_bulk(db, hospital: str) -> list:
     """Put back every patient --count moved. Batched, and every step sets the value it was
     (or deletes), so it can be repeated after a crash."""
-    from pymongo import ReplaceOne, UpdateOne
     from api.access import id_variants
     states = list(db[STATE].find({"hospital_id": hospital, "scene": "bulk"}))
     if not states:
@@ -963,21 +1055,8 @@ def _undo_bulk(db, hospital: str) -> list:
     # (discharge_plans is cleared through LEFTOVERS.)
     for name in ("clinical_alerts", "followups"):
         db[name].delete_many({"patient_id": {"$in": ids}, "simulated": True})
-    restore = {"patient_worklist": [], WEEKLY: []}
-    for st in states:
-        restore["patient_worklist"] += [
-            UpdateOne({"_id": r["_id"]}, {"$set": {k: v for k, v in r.items() if k != "_id"}})
-            for r in st.get("rows_before") or [] if len(r) > 1]
-        restore[WEEKLY] += [UpdateOne({"_id": w["_id"]}, {"$set": {"week_date": w["week_date"]}})
-                            for w in st.get("weeks_before") or []]
-    for name, ops in restore.items():
-        for i in range(0, len(ops), 1000):
-            db[name].bulk_write(ops[i:i + 1000], ordered=False)
-    for name, key in ((WEEKLY, "set_aside"), ("clinical_alerts", "alerts_aside"),
-                      ("notifications", "notifications_aside")):
-        ops = [ReplaceOne({"_id": d["_id"]}, d, upsert=True) for st in states for d in st.get(key) or []]
-        for i in range(0, len(ops), 1000):
-            db[name].bulk_write(ops[i:i + 1000], ordered=False)
+    _as_they_were(db, states)
+    _refresh(db, pids)
     db[STATE].delete_many({"_id": {"$in": [st["_id"] for st in states]}})
     return pids
 
@@ -1131,8 +1210,15 @@ def main() -> None:
     from ingestion import scheduler
     print(f"hospital: {a.hospital}")
     if a.yes and spread_status(db) in ("applying", "undoing"):
-        print("scripts/spread_discharges.py stopped part-way: finish that first - nothing was written")
-        sys.exit(1)
+        # Putting a demo back stays allowed: the spread cannot go on while one is set up, and the put-back
+        # record holds the dates as they were when this demo was set up, so it gives back that state.
+        up = sorted(str(h) for h in db[STATE].distinct("hospital_id"))
+        if not (a.undo and a.hospital in up):
+            print("scripts/spread_discharges.py stopped part-way: finish that first - nothing was written")
+            if up:
+                print(f"a demo is set up in {', '.join(up)}: put it back first with --undo --yes "
+                      f"--hospital <name>, then finish the spread")
+            sys.exit(1)
     today = scheduler.today()
     as_of, run = a.as_of or today, today
     if not a.undo and as_of < today:
@@ -1165,8 +1251,21 @@ def main() -> None:
     if a.count == 0 and bulk_now:
         print(f"(the demo set up now also has {bulk_now} more; --yes without --count puts them back - "
               "add --count N to keep them)")
-    plan = prepare(db, a.hospital, as_of, write=a.yes, doctor=a.doctor, run=run)
-    bulk, report = prepare_bulk(db, a.hospital, a.count, as_of, a.yes, {p for _, p, _, _ in plan}, run=run)
+    # The --count plan is worked out and checked before anything new is written. It reads the dates as
+    # they are without a demo, so the last one goes back first.
+    put_back = bool(a.yes and db[STATE].count_documents({"hospital_id": a.hospital}))
+    if put_back:
+        undo(db, a.hospital)
+    try:
+        if a.yes:
+            scenes = prepare(db, a.hospital, as_of, write=False, run=run)
+            prepare_bulk(db, a.hospital, a.count, as_of, False, {p for _, p, _, _ in scenes}, run=run)
+        plan = prepare(db, a.hospital, as_of, write=a.yes, doctor=a.doctor, run=run)
+        bulk, report = prepare_bulk(db, a.hospital, a.count, as_of, a.yes, {p for _, p, _, _ in plan}, run=run)
+    except FutureDates as why:
+        print(why)
+        print("the last demo was put back; nothing else was written" if put_back else "nothing was written")
+        sys.exit(1)
     if not plan and not bulk:
         print("no demo patients found in this hospital")
         return

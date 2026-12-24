@@ -1,6 +1,7 @@
 """scripts/prepare_demo.py: a handful of old demo patients moved to around
 today for a live demo, the same ones every run, and put back with --undo."""
 import datetime as dt
+import itertools
 import sys
 from pathlib import Path
 
@@ -992,10 +993,188 @@ def test_the_command_line_limits_how_far_ahead_the_demo_day_may_be(crowd, monkey
     ("mongodb://demo-user:s3cr3t%40pw@proxy.rlwy.net:5433/neuroshield", "proxy.rlwy.net:5433", False),
     ("mongodb://demo-user:s3cr3t@p/w?x@host.internal:27017", "host.internal:27017", False),
     ("mongodb://localhost:27017", "localhost:27017", False),
+    # An "@" in an option is not the end of the login.
+    ("mongodb+srv://demo-user:s3cr3t@cluster0.ab1.mongodb.net/?appName=x@y", "cluster0.ab1.mongodb.net", True),
+    ("mongodb://db.example.com:27017/?appName=x@y", "db.example.com:27017", False),
+    ("mongodb://a.example.com:27017,b.example.com:27017/db", "a.example.com:27017,b.example.com:27017", False),
+    # Not clearly a host: nothing of it is printed.
+    ("mongodb://demo-user:s3cr3t", "unknown", False),
+    ("mongodb://demo-user:12345", "unknown", False),
+    ("mongodb://demo-user:s3/cr3t", "unknown", False),
+    ("mongodb://demo-user:s3cr3t@", "unknown", False),
+    ("mongodb://demo-user:s3cr3t/?a=b@host.internal", "unknown", False),
+    ("demo-user:s3cr3t@host.internal", "unknown", False),
 ])
 def test_the_target_line_never_shows_the_login(monkeypatch, uri, host, atlas):
     monkeypatch.setenv("MONGO_URI", uri)
     line = prepare_demo.target_line("neuroshield")
     assert line.startswith(f"database: neuroshield   host: {host}")
     assert ("rollback copy, not the live site" in line) is atlas
-    assert "demo-user" not in line and "s3cr3t" not in line
+    assert not any(part in line for part in ("demo-user", "s3cr3t", "cr3t", "12345", "appName"))
+
+
+# ------------------------------------------------------------ stopping part-way
+class Stop(Exception):
+    pass
+
+
+WRITES = ("insert_one", "insert_many", "delete_one", "delete_many", "update_one", "update_many", "replace_one",
+          "bulk_write")
+
+
+def stop_at(m, n):
+    """The program stops just after its n-th write (a write made inside another counts once)."""
+    from mongomock.collection import Collection
+    seen = {"writes": 0, "inside": False}
+    for name in WRITES:
+        def write(self, *a, _real=getattr(Collection, name), **k):
+            if seen["inside"]:
+                return _real(self, *a, **k)
+            seen["inside"] = True
+            try:
+                out = _real(self, *a, **k)
+            finally:
+                seen["inside"] = False
+            seen["writes"] += 1
+            if seen["writes"] == n:
+                raise Stop()
+            return out
+        m.setattr(Collection, name, write)
+
+
+def copy_of(db):
+    copy = mongomock.MongoClient()["neuroshield"]
+    for name in db.list_collection_names():
+        docs = list(db[name].find())
+        if docs:
+            copy[name].insert_many(docs)
+    return copy
+
+
+def every_stop(monkeypatch, start, action):
+    """A copy of `start` for each write `action` makes, stopped just after that write."""
+    for n in itertools.count(1):
+        db = copy_of(start)
+        with monkeypatch.context() as m:
+            stop_at(m, n)
+            try:
+                action(db)
+                return
+            except Stop:
+                pass
+        yield db
+
+
+def everything(db):
+    """Every collection, without what the worklist summary works out."""
+    import spread_discharges
+    out = {}
+    for name in db.list_collection_names():
+        docs = [{k: v for k, v in d.items() if k not in spread_discharges.DERIVED} for d in db[name].find()]
+        if docs:
+            out[name] = sorted(docs, key=lambda d: str(d["_id"]))
+    return out
+
+
+DOCTOR = "doctor@test.com"
+
+
+def move_in(db, doctor=DOCTOR):
+    prepare_demo.prepare(db, HID, TODAY, write=True, doctor=doctor)
+
+
+def as_written_before(db):
+    """The put-back records as an earlier version wrote them: no original rows or weeks."""
+    db["demo_prep"].update_many({}, {"$unset": {"rows_before": "", "weeks_before": "", "doctor_absent": ""}})
+
+
+@pytest.fixture
+def lived_in(db):
+    """The demo patients with more for a put-back to give back: an old alert's notification, a
+    mood answer of their own on a week the demo writes one on, a record with no doctor."""
+    db["notifications"].insert_one({"alert_id": "OLD", "patient_id": "MIMIC-1", "created_at": "2014-03-08 10:00:00"})
+    db["weekly_monitoring"].update_one({"patient_id": "MIMIC-4", "week_number": 2},
+                                       {"$set": {"mood": {"week_number": 2, "phq2": 1}}})
+    db["care_actions"].update_one({"patient_id": "MIMIC-2"}, {"$unset": {"assigned_doctor_id": ""}})
+    return db
+
+
+def test_a_demo_stopped_after_any_write_is_put_back_exactly(lived_in, monkeypatch):
+    start, stops = everything(lived_in), 0
+    for half in every_stop(monkeypatch, lived_in, move_in):
+        prepare_demo.undo(half, HID)
+        stops += 1
+        assert everything(half) == start, stops
+    assert stops > 40
+
+
+def test_a_put_back_stopped_after_any_write_finishes_the_same(lived_in, monkeypatch):
+    start, stops = everything(lived_in), 0
+    move_in(lived_in)
+    for half in every_stop(monkeypatch, lived_in, lambda d: prepare_demo.undo(d, HID)):
+        prepare_demo.undo(half, HID)
+        stops += 1
+        assert everything(half) == start, stops
+    assert stops > 40
+    prepare_demo.undo(lived_in, HID)                                       # and a second time changes nothing
+    assert everything(lived_in) == start
+
+
+def test_an_earlier_versions_record_is_put_back_after_a_stop_at_any_write(db, monkeypatch):
+    db["notifications"].insert_one({"alert_id": "OLD", "patient_id": "MIMIC-1", "created_at": "2014-03-08 10:00:00"})
+    start, stops = everything(db), 0
+    move_in(db)
+    as_written_before(db)
+    for half in every_stop(monkeypatch, db, lambda d: prepare_demo.undo(d, HID)):
+        prepare_demo.undo(half, HID)
+        stops += 1
+        assert everything(half) == start, stops
+    assert stops > 40
+
+
+@pytest.mark.parametrize("weeks_back", [0, 1, 99])
+def test_an_earlier_versions_put_back_that_stopped_part_way_is_finished(db, weeks_back):
+    start = everything(db)
+    move_in(db)
+    as_written_before(db)
+    # As that version's undo went: the list rows back first, then the weeks, then what was set aside.
+    for st in list(db["demo_prep"].find({"kind": {"$ne": "doctor"}})):
+        pid, days = st["patient_id"], -st["shift_days"]
+        for row in db["patient_worklist"].find({"patient_id": pid}):
+            db["patient_worklist"].update_one({"_id": row["_id"]}, {"$set": {
+                k: prepare_demo._shift(row[k], days) for k in ("admit_date", "discharge_date")}})
+        for w in list(db["weekly_monitoring"].find({"patient_id": pid, "reported_by": {"$exists": False}}))[:weeks_back]:
+            db["weekly_monitoring"].update_one({"_id": w["_id"]},
+                                               {"$set": {"week_date": prepare_demo._shift(w["week_date"], days)}})
+        if weeks_back == 99 and st["set_aside"]:
+            db["weekly_monitoring"].insert_many(st["set_aside"])
+    prepare_demo.undo(db, HID)
+    assert everything(db) == start
+
+
+def test_a_demo_doctor_an_earlier_run_left_unrecorded_is_taken_away(db):
+    move_in(db)
+    db["demo_prep"].delete_many({"kind": "doctor"})                 # registered, then stopped before the record
+    move_in(db)
+    assert db["demo_prep"].count_documents({"kind": "doctor"}) == 1
+    prepare_demo.undo(db, HID)
+    assert db["doctors"].count_documents({"email": DOCTOR}) == 0 and db["demo_prep"].count_documents({}) == 0
+
+
+def test_a_future_date_is_found_before_anything_new_is_written(crowd, monkeypatch, capsys):
+    from ingestion import scheduler
+    db = crowd
+    monkeypatch.setattr(scheduler, "today", lambda: TODAY)
+    for i in range(90):                  # a sixth week, which would land in the future on a patient past day 30
+        disch = dt.date(2014, 6, 1) + dt.timedelta(days=i)
+        db["weekly_monitoring"].insert_one({"patient_id": f"MIMIC-{9000 + i}", "week_number": 10, "observed": True,
+                                            "week_date": (disch + dt.timedelta(days=70)).isoformat()})
+    start = everything(db)
+    for args in (("--count", "60"), ("--count", "60", "--yes")):
+        out = run_cli(monkeypatch, capsys, db, *args)
+        assert out.startswith("exit 1") and "nothing was written" in out and everything(db) == start
+    assert "ready for the demo." in run_cli(monkeypatch, capsys, db, "--yes")
+    assert "would be after" not in run_cli(monkeypatch, capsys, db, "--count", "60")    # a preview over a demo
+    out = run_cli(monkeypatch, capsys, db, "--count", "60", "--yes")
+    assert out.startswith("exit 1") and "the last demo was put back; nothing else was written" in out
+    assert everything(db) == start

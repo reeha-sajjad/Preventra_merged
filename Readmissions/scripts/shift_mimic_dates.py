@@ -172,6 +172,12 @@ def demo_patients(db) -> set:
     return {str(p) for p in db[STATE].distinct("patient_id", {"kind": {"$ne": "doctor"}}) if p is not None}
 
 
+def demo_hospitals(db) -> str:
+    """The hospitals with a demo set up, named for a refusal."""
+    found = db[STATE].distinct("hospital_id", {"kind": {"$ne": "doctor"}})
+    return ", ".join(sorted(str(h) for h in found if h)) or "not recorded"
+
+
 def _fmt(day) -> str:
     return day.isoformat() if day else "-"
 
@@ -427,8 +433,9 @@ def undo(db, today: date = None) -> dict:
     if status not in ("applied", "undoing"):
         raise Refused("nothing to undo")
     if db[STATE].count_documents({"kind": {"$ne": "doctor"}}):
-        raise Refused("put the demo back first: scripts/prepare_demo.py --undo --yes; "
-                      "then run this again, and prepare the demo afterwards")
+        raise Refused(f"put the demo back first (hospital: {demo_hospitals(db)}): scripts/prepare_demo.py "
+                      "--undo --yes, with --hospital set to it; then run this again, and prepare the demo "
+                      "afterwards")
     if status == "applied":
         db[JOURNAL].delete_many({"undo": True})
         _journal(db, _strays(db, marker), True)
@@ -503,7 +510,8 @@ def describe_undo(db) -> str:
     lines = [f"marker: {status} (+{marker['days']} days)",
              f"documents to put back: {forward} that were moved, {strays} made since on the moved calendar"]
     if demo:
-        lines.append(f"BLOCKED: {demo} demo patient(s) are set up; run scripts/prepare_demo.py --undo --yes first")
+        lines.append(f"BLOCKED: {demo} demo patient(s) are set up (hospital: {demo_hospitals(db)}); run "
+                     "scripts/prepare_demo.py --undo --yes first, with --hospital set to it")
     return "\n".join(lines)
 
 
