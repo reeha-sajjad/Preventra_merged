@@ -405,20 +405,6 @@ function WeekCard({ week, patientId, weekly, seriesDiagnosis, group, groupFocus,
         </div>
       )}
 
-      {/* Which systems were heard from this week - not just the ones that
-          happened to make the top three drivers. */}
-      {week.sources?.length > 0 && (
-        <div className="mt-3 pt-2 border-t border-gray-100">
-          <div className="text-[11px] uppercase tracking-wide text-gray-500 font-semibold mb-1">
-            Data received from
-          </div>
-          <div className="flex flex-wrap gap-x-3 gap-y-1">
-            {week.sources.map((s) => (
-              <SourceTag key={s.feed} source={s} />
-            ))}
-          </div>
-        </div>
-      )}
       {week.sources?.length === 0 && (
         <div className="mt-3 pt-2 border-t border-gray-100 flex items-center gap-1 text-[11px] text-risk-medium">
           <RadioTower size={11} />
