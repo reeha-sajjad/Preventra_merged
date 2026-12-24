@@ -7,7 +7,6 @@ import Staff from './pages/Staff';
 import PatientDetail from './pages/PatientDetail';
 import PatientTrend from './pages/PatientTrend';
 import UpdatePatient from './pages/UpdatePatient';
-import Analytics from './pages/Analytics';
 import DoctorConsole from './pages/DoctorConsole';
 import ManualEntry from './pages/ManualEntry';
 import About from './pages/About';
@@ -103,7 +102,8 @@ function AppRoutes() {
           <Route path="/patients/:id" element={<PatientDetail />} />
           <Route path="/patients/:id/trend" element={<PatientTrend />} />
           <Route path="/patients/:id/update" element={<UpdatePatient />} />
-          <Route path="/analytics" element={<Analytics />} />
+          {/* The old Analytics page: its charts now live on Analytics (/outcomes) and the Overview. */}
+          <Route path="/analytics" element={<Navigate to={can(OUTCOME_ROLES) ? '/outcomes' : '/'} replace />} />
           {can(CONSOLE_ROLES) && <Route path="/doctor" element={<DoctorConsole />} />}
           {can(STUDIO_ROLES) && <Route path="/model-studio" element={<ModelStudio />} />}
           {/* Calculating a score is open to the roles that score patients; the

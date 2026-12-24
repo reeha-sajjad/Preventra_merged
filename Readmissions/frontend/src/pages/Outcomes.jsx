@@ -2,13 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Target, AlertCircle, BellRing, Timer, CalendarClock, PhoneOff, ClipboardCheck, HeartHandshake, Users,
-  MessageSquareText, Flag, Info, Brain, ShieldCheck, Wallet,
+  MessageSquareText, Flag, Info, Brain, ShieldCheck, Wallet, ChevronDown, ArrowRight,
 } from 'lucide-react';
 import { getOutcomes } from '../api';
 import SourceNote from '../components/shared/SourceNote';
 import { can, SOURCE_ROLES } from '../roles';
 
-import Tile from '../components/shared/KpiTile';
 /**
  * Outcomes (api/outcomes.py): did the care team act on what Preventra told
  * them, and did fewer patients come back? Acting on it - alerts, follow-ups,
@@ -25,12 +24,18 @@ import Tile from '../components/shared/KpiTile';
 const hours = (h) => (h === null || h === undefined ? '—' : h < 1 ? `${Math.round(h * 60)} min` : h < 48 ? `${h} h` : `${Math.round(h / 24)} days`);
 const pct = (n, d) => (d ? `${Math.round((100 * n) / d)}%` : '—');
 const rate = (r) => (r === null || r === undefined ? '—' : `${r}%`);
+const whole = (r) => (r === null || r === undefined ? '—' : `${Math.round(r)}%`);   // headline rates, no decimals
 const plural = (n, word) => `${(n ?? 0).toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 const shown = (n) => (n === null || n === undefined ? 'fewer than 11' : n.toLocaleString());
 // "N of them were simulated by the demo setup script", for a source note.
 const sim = (n, what) => (n ? ` ${n.toLocaleString()} ${what} simulated by the demo setup script and labeled “Demo data (simulated)”.` : '');
 const usd = (v) => (v === null || v === undefined ? '—' : `${v < 0 ? '−' : ''}$${Math.abs(Math.round(v)).toLocaleString('en-US')}`);
 const usdShort = (v) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 2 }).format(v);
+// Short money for headline figures: whole thousands, or millions to one decimal.
+const usdCompact = (v) => {
+  const a = Math.abs(v); const sign = v < 0 ? '−' : '';
+  return a >= 1e6 ? `${sign}$${(a / 1e6).toFixed(1)}M` : a >= 1e3 ? `${sign}$${Math.round(a / 1e3)}K` : `${sign}$${Math.round(a)}`;
+};
 const sharePct = (x) => `${(100 * x).toFixed(1)}%`;
 const oneDecimal = (v) => `${v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`;
 const HIDDEN = {
@@ -39,29 +44,98 @@ const HIDDEN = {
 };
 
 // Summary tiles: the shared KpiTile, drawn as GLP-1's KPICard.
-function Section({ title, sub, source, children }) {
+function Section({ title, sub, source, children, collapsible = false, defaultOpen = true, hideHeading = false }) {
   const showSources = can(SOURCE_ROLES);
-  return (
-    <section className="space-y-3">
-      <div>
-        <div className="flex items-center gap-1.5">
-          <h2 className="text-base font-semibold text-ns-navy">{title}</h2>
-          {source && showSources && <SourceNote label={`Where the “${title}” numbers come from`}>{source}</SourceNote>}
-        </div>
-        {sub && <p className="text-sm text-gray-600">{sub}</p>}
+  // No heading: the children are cards of their own (the Readmissions tab's headline and table).
+  if (hideHeading) return <div className="flex flex-col gap-4">{children}</div>;
+  const heading = (
+    <div className="min-w-0">
+      <div className="flex items-center gap-2.5">
+        {collapsible && <span aria-hidden="true" className="text-[13px] text-[#5a6b78] transition-transform group-open:rotate-90">▸</span>}
+        <h2 className="m-0 font-display text-[16px] font-semibold text-[#0e1b2a]">{title}</h2>
+        {source && showSources && <SourceNote label={`Where the “${title}” numbers come from`}>{source}</SourceNote>}
       </div>
-      {children}
+      {sub && <p className={`m-0 mt-1 text-[13px] text-[#5a6b78] ${collapsible ? 'pl-[22px]' : ''}`}>{sub}</p>}
+    </div>
+  );
+  // A secondary breakdown folds away: a <details> keeps it keyboard- and screen-reader-friendly.
+  if (collapsible) {
+    return (
+      <details className={`group ${CARD}`} open={defaultOpen}>
+        <summary className="cursor-pointer list-none px-6 py-[18px] [&::-webkit-details-marker]:hidden">{heading}</summary>
+        <div className="flex flex-col gap-4 border-t border-[#f0f4f8] px-6 pb-6 pt-5">{children}</div>
+      </details>
+    );
+  }
+  return (
+    <section className={`${CARD} px-6 py-5`}>
+      {heading}
+      <div className="mt-4 flex flex-col gap-4">{children}</div>
     </section>
   );
 }
 
-function Bar({ label, count, total, tone = 'bg-ns-navy/70' }) {
+// A figure inside a section card: flat, so cards never sit inside cards.
+function Tile({ label, value, sub, tone = 'gray', to }) {
+  const ink = tone === 'red' ? '#c62828' : tone === 'amber' ? '#b45309' : '#0e1b2a';
+  const body = (
+    <>
+      <div className="text-[12px] font-semibold uppercase leading-snug tracking-[.06em] text-[#5a6b78]">{label}</div>
+      <div className="mt-2 font-display text-[24px] font-semibold leading-none" style={{ color: ink }}>{value}</div>
+      {sub && <div className="mt-2 text-[12px] leading-snug text-[#5a6b78]">{sub}</div>}
+    </>
+  );
+  const cls = 'block rounded-[10px] bg-[#f7fafb] px-4 py-4';
+  return to ? <Link to={to} className={`${cls} no-underline hover:bg-[#eef3f5]`}>{body}</Link> : <div className={cls}>{body}</div>;
+}
+
+// A short note under a figure or table.
+const NOTE = 'flex gap-2 rounded-[10px] bg-[#f7fafb] px-4 py-3 text-[13px] leading-relaxed text-[#5a6b78]';
+
+// The tabs across the top: one subject at a time instead of one long page.
+function TabBar({ tabs, active, onChange }) {
+  return (
+    <div role="tablist" aria-label="Outcomes sections" className="flex flex-wrap gap-7">
+      {tabs.map(([key, label]) => (
+        <button key={key} type="button" role="tab" aria-selected={active === key} onClick={() => onChange(key)}
+          className={`border-0 bg-transparent px-0 py-3.5 text-[14px] transition-colors ${
+            active === key ? 'font-semibold text-[#0e1b2a] shadow-[inset_0_-3px_0_#3ecfae]' : 'text-[#5a6b78] hover:text-[#0e1b2a]'}`}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The range of readmissions chance alone would give, if the discharge scores are right: the
+ * predicted count plus or minus about two standard deviations (a normal approximation to the
+ * binomial). Outside it, the difference is unlikely to be luck. Null with no known outcomes.
+ */
+function normalRange(o) {
+  if (!o.known || o.expected_rate === null || o.expected_rate === undefined) return null;
+  const p = o.expected_rate / 100;
+  const predicted = p * o.known;
+  const sd = Math.sqrt(o.known * p * (1 - p));
+  return { predicted: Math.round(predicted), low: Math.max(0, Math.floor(predicted - 1.96 * sd)), high: Math.ceil(predicted + 1.96 * sd) };
+}
+
+// A plain, neutral verdict on actual against predicted: never "good" or "bad", only what the numbers support.
+function verdict(o, range) {
+  if (!range) return null;
+  if (o.known < 30) return { text: 'Too few patients to compare', cls: 'bg-[#edf2f4] text-[#1d3046]' };
+  if (o.readmitted < range.low) return { text: 'Lower than predicted', cls: 'bg-[#edf2f4] text-[#1d3046]' };
+  if (o.readmitted > range.high) return { text: 'Higher than predicted', cls: 'bg-amber-50 text-amber-800' };
+  return { text: 'Close to predicted', cls: 'bg-[#edf2f4] text-[#1d3046]' };
+}
+
+function Bar({ label, count, total, tone = 'bg-[#1b4f8a]' }) {
   const width = total ? Math.round((100 * count) / total) : 0;
   return (
     <li>
-      <div className="flex justify-between text-sm"><span className="text-gray-700">{label}</span>
-        <span className="font-semibold text-gray-900">{count.toLocaleString()} <span className="font-normal text-gray-500">· {pct(count, total)}</span></span></div>
-      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-gray-100"><div className={`h-full rounded-full ${tone}`} style={{ width: `${width}%` }} /></div>
+      <div className="flex justify-between text-sm"><span className="text-[#1d3046]">{label}</span>
+        <span className="font-semibold text-[#0e1b2a]">{count.toLocaleString()} <span className="font-normal text-[#5a6b78]">· {pct(count, total)}</span></span></div>
+      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[#edf2f4]"><div className={`h-full rounded-full ${tone}`} style={{ width: `${width}%` }} /></div>
     </li>
   );
 }
@@ -73,6 +147,7 @@ export default function Outcomes() {
   // The three "What it saves" controls: what was typed into "Discharges a year" (null: the default), the
   // Readmission reduction in whole percent (null: the server's default) and the Delivery cost per patient in
   // dollars (null: the server's default). Kept here so changing the period does not reset them.
+  const [tab, setTab] = useState('summary');
   const [annual, setAnnual] = useState(null);
   const [effectPct, setEffectPct] = useState(null);
   const [deliveryCost, setDeliveryCost] = useState(null);
@@ -84,123 +159,364 @@ export default function Outcomes() {
     return () => { live = false; };
   }, [days]);
 
+  const tabs = [
+    ['summary', 'Summary'],
+    ['care', 'Alerts & follow-ups'],
+    ['readmissions', 'Readmissions'],
+    ...(!data || data.savings ? [['savings', 'Savings']] : []),
+    ...(!data || data.mental_health ? [['mental', 'Mental health']] : []),
+  ];
+  const current = tabs.some(([k]) => k === tab) ? tab : 'summary';
+
   return (
-    <div className="mx-auto max-w-7xl space-y-8 p-4 sm:p-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="flex items-center gap-2 text-xl font-semibold text-ns-navy">
-            <Target size={24} className="text-gray-400" /> Outcomes
-          </h1>
-          <p className="mt-1 text-sm text-gray-600">How the care team acted on what Preventra flagged, and how many patients came back.</p>
-        </div>
-        <div role="group" aria-label="Period" className="inline-flex rounded-lg border border-gray-200 bg-white p-0.5">
+    <div className="flex min-h-full flex-col text-[#0e1b2a]">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-[#dfe7e9] bg-white px-4 sm:px-8">
+        <TabBar tabs={tabs} active={current} onChange={setTab} />
+        <div role="group" aria-label="Period" className="my-2 inline-flex rounded-lg bg-[#edf2f4] p-[3px]">
           {(data?.periods || [7, 30, 90]).map((d) => (
             <button key={d} type="button" aria-pressed={days === d}
               onClick={() => { if (d !== days) { setData(null); setError(null); setDays(d); } }}
-              className={`rounded-md px-3 py-1.5 text-sm font-medium ${days === d ? 'bg-ns-navy text-white' : 'text-gray-700 hover:bg-gray-50'}`}>
+              className={`rounded-md border-0 px-3 py-1.5 text-[13px] ${days === d ? 'bg-white font-semibold text-[#0e1b2a] shadow-[0_1px_3px_rgba(14,27,42,.08)]' : 'bg-transparent text-[#5a6b78] hover:text-[#0e1b2a]'}`}>
               {d} days
             </button>
           ))}
         </div>
       </div>
 
-      {error && (
-        <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-red-800">
-          <AlertCircle size={20} className="mt-0.5 shrink-0" />
-          <div><div className="font-semibold">The outcomes couldn’t load</div><div className="mt-0.5 text-sm">{error}</div></div>
-        </div>
-      )}
-      {!data && !error && (
-        <div className="grid animate-pulse gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {[...Array(8)].map((_, i) => <div key={i} className="h-28 rounded-lg bg-gray-100" />)}
-        </div>
-      )}
-      {data && <Body data={data} what={what} />}
+      <div className="flex flex-col gap-4 px-4 py-6 sm:px-8">
+        {error && (
+          <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-red-800">
+            <AlertCircle size={20} className="mt-0.5 shrink-0" />
+            <div><div className="font-semibold">The outcomes couldn’t load</div><div className="mt-0.5 text-sm">{error}</div></div>
+          </div>
+        )}
+        {!data && !error && (
+          <div className="flex animate-pulse flex-col gap-4">
+            <div className="h-56 rounded-xl bg-[#e8eef0]" />
+            <div className="h-28 rounded-xl bg-[#e8eef0]" />
+            <div className="h-64 rounded-xl bg-[#e8eef0]" />
+          </div>
+        )}
+        {data && <Body data={data} what={what} tab={current} setTab={setTab} />}
+      </div>
     </div>
   );
 }
 
-function Body({ data, what }) {
+function Body({ data, what, tab, setTab }) {
+  const r = data.readmissions;
+  return (
+    <>
+      {tab === 'summary' && <Summary data={data} onOpen={setTab} what={what} />}
+      {tab === 'care' && <CareTab data={data} />}
+      {tab === 'readmissions' && (
+        <>
+          <Readmissions r={r} />
+          {data.readmission_detail && <ReadmissionDetail d={data.readmission_detail} />}
+        </>
+      )}
+      {tab === 'savings' && data.savings && <Savings s={data.savings} what={what} />}
+      {tab === 'mental' && data.mental_health && <MentalHealth m={data.mental_health} days={data.days} />}
+    </>
+  );
+}
+
+// The hospital's agreed 30-day readmission target, in percent (e.g. 12). Null until the hospital
+// sets one: the Summary then shows the rate and the predicted rate, and no target line.
+const READMISSION_TARGET_PCT = null;
+
+// Wireframe colours (the shared Preventra tokens).
+const INK = '#0e1b2a';
+const MUTED = '#5a6b78';
+const CARD = 'rounded-xl border border-[#dfe7e9] bg-white shadow-[0_1px_3px_rgba(14,27,42,.06)]';
+
+/**
+ * The projection's headline at its defaults (or what was typed on the Savings tab): the same
+ * sums Projected() does, so the Summary and the Savings tab always show the same figure.
+ */
+function projectedTotals(s, what) {
+  const p = s?.projected;
+  if (!p || !p.by_group || !p.annual_range || !p.effect_range) return null;
+  const money = s.costs_shown;
+  const n = Math.min(p.annual_range.input_max, Math.max(0, Math.floor(Number(what.annual ?? String(p.default_annual_discharges)) || 0)));
+  const effect = (what.effectPct ?? Math.round(p.effect_range.default * 100)) / 100;
+  const dc = money ? (what.deliveryCost ?? p.delivery_cost_usd) : null;
+  let avoided = 0;
+  let gross = 0;
+  for (const g of p.by_group) {
+    const a = n * p.readmission_rate * g.high_share_of_readmissions * effect;
+    avoided += a;
+    if (money) gross += a * g.cost_usd;
+  }
+  return { avoided, net: money ? gross - n * p.high_share_of_discharges * dc : null, money };
+}
+
+/**
+ * Readmission rate over the latest month of finished outcomes (api/outcomes._trend): running
+ * totals, week by week, so the last point is the whole month - actual against predicted.
+ */
+function TrendChart({ trend }) {
+  const [open, setOpen] = useState(true);
+  const pts = trend?.weekly || [];
+  const withData = pts.filter((p) => p.known > 0);
+  const title = 'Readmission rate, past month';
+  const fmt = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  const span = trend?.since && trend?.until ? `${fmt(trend.since)} – ${fmt(trend.until)}` : null;
+  if (withData.length < 2) {
+    return (
+      <section className={`${CARD} px-6 py-5`}>
+        <h2 className="m-0 font-display text-[16px] font-semibold" style={{ color: INK }}>{title}</h2>
+        <p className="m-0 mt-2 text-[13px]" style={{ color: MUTED }}>Not enough finished outcomes in the past month to draw a trend.</p>
+      </section>
+    );
+  }
+  const vals = withData.flatMap((p) => [p.observed_rate, p.expected_rate]).concat(READMISSION_TARGET_PCT ?? []);
+  const step = Math.max(...vals) - Math.min(...vals) > 40 ? 20 : 10;
+  const lo = Math.max(0, Math.floor((Math.min(...vals) - 3) / step) * step);
+  const hi = Math.max(lo + step, Math.ceil((Math.max(...vals) + 3) / step) * step);
+  const W = 860; const L = 48; const R = 820; const T = 14; const B = 180;
+  const n = pts.length;
+  const x = (i) => L + ((R - L) * i) / Math.max(1, n - 1);
+  const y = (v) => B - ((v - lo) / (hi - lo)) * (B - T);
+  const line = (key) => pts.map((p, i) => (p.known > 0 && p[key] !== null ? `${x(i)},${y(p[key])}` : null)).filter(Boolean).join(' ');
+  const ticks = [];
+  for (let t = lo; t <= hi; t += step) ticks.push(t);
+  const last = pts[pts.length - 1];
+  return (
+    <section className={`${CARD} px-6 py-5`}>
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}
+        className="flex w-full cursor-pointer items-center gap-2.5 border-0 bg-transparent p-0 text-left">
+        <span className="text-[13px]" style={{ color: MUTED }}>{open ? '▾' : '▸'}</span>
+        <h2 className="m-0 font-display text-[16px] font-semibold" style={{ color: INK }}>{title}</h2>
+        {span && <span className="text-[13px]" style={{ color: MUTED }}>{span}</span>}
+        <span className="ml-auto text-[13px] font-medium text-[#21836d]">{open ? 'Hide' : 'Show'}</span>
+      </button>
+      {open && (
+        <div className="mt-4">
+          <div className="flex flex-wrap items-center gap-5 pl-[22px] text-[12px]" style={{ color: MUTED }}>
+            <span className="flex items-center gap-1.5"><span className="inline-block h-[3px] w-4 rounded bg-[#1b4f8a]" />Actual</span>
+            <span className="flex items-center gap-1.5"><span className="inline-block w-4 border-t-[3px] border-dashed border-[#a6b6bf]" />Predicted</span>
+            {READMISSION_TARGET_PCT !== null && (
+              <span className="flex items-center gap-1.5"><span className="inline-block w-4 border-t-2 border-dotted border-[#3ecfae]" />Target ({READMISSION_TARGET_PCT}%)</span>
+            )}
+          </div>
+          <svg role="img" aria-label={`${title}: actual ${whole(last.observed_rate)} against ${whole(last.expected_rate)} predicted`} viewBox={`0 0 ${W} 204`} className="mt-2 block h-auto w-full">
+            {ticks.map((t) => (
+              <g key={t}>
+                <line x1={L} y1={y(t)} x2={R + 24} y2={y(t)} stroke="#e6edf0" />
+                <text x={L - 12} y={y(t) + 4} fontSize="12" fill={MUTED} textAnchor="end">{t}%</text>
+              </g>
+            ))}
+            {READMISSION_TARGET_PCT !== null && (
+              <line x1={L} y1={y(READMISSION_TARGET_PCT)} x2={R + 24} y2={y(READMISSION_TARGET_PCT)} stroke="#3ecfae" strokeWidth="2" strokeDasharray="2 5" />
+            )}
+            <polyline fill="none" stroke="#a6b6bf" strokeWidth="2.5" strokeDasharray="6 6" points={line('expected_rate')} />
+            <polyline fill="none" stroke="#1b4f8a" strokeWidth="3" strokeLinejoin="round" points={line('observed_rate')} />
+            {pts.map((p, i) => (
+              <g key={p.until}>
+                {p.known > 0 && (
+                  <circle cx={x(i)} cy={y(p.observed_rate)} r="4.5" fill="#fff" stroke="#1b4f8a" strokeWidth="2.5">
+                    <title>{`To ${fmt(p.until)}: ${whole(p.observed_rate)} readmitted, ${whole(p.expected_rate)} predicted`}</title>
+                  </circle>
+                )}
+                <text x={x(i)} y={B + 22} fontSize="12" fill={MUTED} textAnchor="middle">{fmt(p.until)}</text>
+              </g>
+            ))}
+            {last.known > 0 && (
+              <>
+                <text x={R + 10} y={y(last.observed_rate) + 4} fontSize="12" fontWeight="600" fill="#1b4f8a">{whole(last.observed_rate)}</text>
+                <text x={R + 10} y={y(last.expected_rate) + 4} fontSize="12" fill={MUTED}>{whole(last.expected_rate)}</text>
+              </>
+            )}
+          </svg>
+          <p className="m-0 mt-2 pl-[22px] text-[12px]" style={{ color: MUTED }}>
+            Running rate for patients whose 30 days after discharge ended in this period. Actual: readmitted within 30 days. Predicted: the risk model’s forecast at discharge.
+          </p>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * The first thing anyone sees: the main result and the findings behind it, then what needs
+ * someone today, the trend, and the alerts in one line. Every figure is the same one the other
+ * tabs show; nothing is new or rounded up.
+ */
+function Summary({ data, onOpen, what }) {
   const { alerts: a, followups: f, contact: c, discharge_planning: p, readmissions: r } = data;
+  const o = r.overall;
+  const range = normalRange(o);
+  const v = verdict(o, range);
+  const money = projectedTotals(data.savings, what);
+  // Readmissions against the model's prediction, as a relative change of the unrounded rates:
+  // 23% actual against 28.1% predicted is 18% fewer readmissions (5 percentage points lower).
+  const rel = o.known && o.expected_rate ? Math.round((1 - o.observed_rate / o.expected_rate) * 100) : null;
+  const diffText = rel === null ? null
+    : rel > 0 ? `${rel}% fewer readmissions than predicted`
+      : rel < 0 ? `${-rel}% more readmissions than predicted` : 'Same as predicted';
+  const target = READMISSION_TARGET_PCT;
+  const vsTarget = target === null || o.observed_rate === null || o.observed_rate === undefined ? null
+    : o.observed_rate < target
+      ? (target - o.observed_rate <= 0.5 ? 'Just under target' : 'Under target')
+      : o.observed_rate === target ? 'At target' : 'Above target';
+
+  const neutral = { bg: '#edf2f7', ink: '#1d3046' };
+  const findings = [
+    o.known > 0 && {
+      key: 'back', n: whole(o.observed_rate), t: 'of discharged patients readmitted within 30 days',
+      s: `${whole(o.expected_rate)} predicted readmissions`,
+      tag: diffText ? { text: rel > 0 ? `${rel}% fewer than predicted` : rel < 0 ? `${-rel}% more than predicted` : diffText, ...(rel > 0 ? { bg: '#e6f4ea', ink: '#2e7d32' } : rel < 0 ? { bg: '#fff3e0', ink: '#92400e' } : neutral) } : null,
+      open: 'readmissions',
+    },
+    a.raised > 0 && {
+      key: 'seen', n: pct(a.acknowledged, a.raised), t: 'of clinical alerts acknowledged',
+      s: `${a.acknowledged.toLocaleString()} of ${a.raised.toLocaleString()}${a.median_hours_to_acknowledge === null || a.median_hours_to_acknowledge === undefined ? '' : ` · median ${hours(a.median_hours_to_acknowledge)} to acknowledge`}`,
+      open: 'care',
+    },
+    money && (money.money
+      ? { key: 'save', n: usdCompact(money.net), t: money.net >= 0 ? 'projected annual net savings' : 'projected annual net cost',
+        s: 'Net of programme costs', tag: { text: 'Projection', ...neutral }, open: 'savings' }
+      : { key: 'save', n: oneDecimal(money.avoided), t: 'projected readmissions avoided a year', s: null, tag: { text: 'Projection', ...neutral }, open: 'savings' }),
+  ].filter(Boolean);
+
+  const noPlan = Math.max(0, p.discharges - p.complete);
+  const todo = [
+    f.overdue > 0 && { key: 'fu', n: f.overdue, text: 'open more than 7 days', to: '/follow-ups', bg: '#fff3e0', ink: '#b45309', kind: 'Follow-up tasks' },
+    c.overdue_now > 0 && { key: 'rd', n: c.overdue_now, text: `patient${c.overdue_now === 1 ? '' : 's'} with no readings since a warning sign`, to: '/patients?trend=NeedsAttention', bg: '#ffebee', ink: '#c62828', kind: 'Patient monitoring' },
+    noPlan > 0 && { key: 'dp', n: noPlan, text: `discharge${noPlan === 1 ? '' : 's'} without a completed discharge plan`, to: '/patients', bg: '#ebf4ff', ink: '#1b4f8a', kind: 'Discharge planning' },
+  ].filter(Boolean);
+
+  return (
+    <div className="flex flex-col gap-4" style={{ color: INK }}>
+      <section aria-label="Key findings" className={`${CARD} grid overflow-hidden lg:grid-cols-[340px_1fr]`}>
+        <div className="flex flex-col justify-center gap-2 p-7" style={{ background: '#1b4f8a', color: '#fff' }}>
+          <span className="text-[12px] font-semibold uppercase tracking-[.06em] text-white/70">{target === null ? '30-day readmission rate' : 'Our target'}</span>
+          <span className="text-[15px] text-white/85">
+            {target === null ? (o.known ? `Risk model predicted ${whole(o.expected_rate)}` : 'No outcomes recorded yet') : `Keep 30-day readmissions under ${target}%`}
+          </span>
+          <div className="mt-1.5 flex items-baseline gap-2.5">
+            <span className="font-display text-[44px] font-semibold leading-none">{whole(o.observed_rate)}</span>
+          </div>
+          {(vsTarget || diffText) && (
+            <span className="mt-1 self-start rounded-full bg-white/15 px-2.5 py-1 text-[13px] font-semibold text-white">{vsTarget || diffText}</span>
+          )}
+        </div>
+        <div className="flex flex-col px-6 py-5">
+          <h2 className="m-0 mb-1 font-display text-[16px] font-semibold">Key findings</h2>
+          {findings.length ? findings.map((x) => (
+            <button key={x.key} type="button" onClick={() => onOpen(x.open)}
+              className="grid w-full cursor-pointer grid-cols-[minmax(96px,auto)_1fr_auto] items-center gap-5 border-0 border-t border-solid border-[#f0f4f8] bg-transparent py-3 text-left hover:bg-[#f8fafb]">
+              <span className="whitespace-nowrap font-display text-[26px] font-semibold">{x.n}</span>
+              <span className="flex flex-col gap-0.5">
+                <span className="text-[14px] font-medium">{x.t}</span>
+                {x.s && <span className="text-[13px]" style={{ color: MUTED }}>{x.s}</span>}
+              </span>
+              {x.tag
+                ? <span className="whitespace-nowrap rounded-full px-2.5 py-[3px] text-[12px] font-semibold" style={{ background: x.tag.bg, color: x.tag.ink }}>{x.tag.text}</span>
+                : <ArrowRight size={16} style={{ color: MUTED }} aria-hidden="true" />}
+            </button>
+          )) : <p className="mt-2 text-[13px]" style={{ color: MUTED }}>No data for this period.</p>}
+        </div>
+      </section>
+
+      <section className={`${CARD} px-5 py-[18px]`}>
+        <h2 className="m-0 font-display text-[16px] font-semibold">Requires attention</h2>
+        {todo.length ? (
+          <div className="mt-3 grid gap-3 sm:grid-cols-[repeat(auto-fit,minmax(240px,1fr))]">
+            {todo.map((t) => (
+              <Link key={t.key} to={t.to} className="flex items-center gap-3 rounded-[10px] p-3 no-underline hover:opacity-90" style={{ background: t.bg, color: INK }}>
+                <span className="min-w-8 font-display text-[22px] font-semibold" style={{ color: t.ink }}>{t.n.toLocaleString()}</span>
+                <span className="flex flex-col gap-0.5">
+                  <span className="text-[11px] font-semibold uppercase tracking-[.06em]" style={{ color: t.ink }}>{t.kind}</span>
+                  <span className="text-[13px] leading-snug">{t.text}</span>
+                </span>
+              </Link>
+            ))}
+          </div>
+        ) : <p className="mt-2 text-[13px]" style={{ color: MUTED }}>No items require attention.</p>}
+      </section>
+
+      <TrendChart trend={r.trend} />
+
+    </div>
+  );
+}
+
+// Alerts, follow-ups, staying in touch and discharge plans: what the care team did.
+function CareTab({ data }) {
+  const { alerts: a, followups: f, contact: c, discharge_planning: p } = data;
   const showSources = can(SOURCE_ROLES);
   return (
     <>
-      <Section title="Acting on alerts" sub={`Clinical alerts raised in the last ${data.days} days.`}
+      <Section title="Alerts"
         source={`Clinical alerts raised by Preventra’s early-warning forecast over each patient’s weekly readings (nightly, and at once after a check-in), routed to a doctor and acknowledged, answered or dismissed in the Clinician Console. Only alerts raised within a patient’s 30 days (plus a week) count.${sim(a.simulated, 'of them were')}`}>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Tile icon={BellRing} label="Alerts raised" value={a.raised.toLocaleString()}
             sub={`${a.unrouted ? `${a.unrouted} with no doctor to route to` : 'all routed to a doctor'}${showSources && a.simulated > 0 ? ` · ${a.simulated.toLocaleString()} simulated for the demo` : ''}`} tone={a.unrouted ? 'amber' : 'gray'} />
           <Tile icon={ClipboardCheck} label="Acknowledged" value={pct(a.acknowledged, a.raised)}
             sub={`${a.acknowledged.toLocaleString()} of ${a.raised.toLocaleString()}`} />
           <Tile icon={Timer} label="Time to acknowledge" value={hours(a.median_hours_to_acknowledge)} sub="median" />
-          <Tile icon={MessageSquareText} label="Answered by a clinician" value={pct(a.answered, a.raised)}
+          <Tile icon={MessageSquareText} label="Clinician reviewed" value={pct(a.answered, a.raised)}
             sub={a.median_hours_to_answer == null ? 'no answers yet' : `median ${hours(a.median_hours_to_answer)} after the alert`} />
         </div>
       </Section>
 
-      <Section title="Follow-ups" sub={`Requests made in the last ${data.days} days, and how they ended.`}
+      <Section title="Follow-ups"
         source={`Follow-up requests made in Preventra - by a doctor or nurse, from a reply to an alert, by a pharmacy or by the patient - and how a case manager closed them.${sim(f.simulated, 'of them were')}`}>
-        <div className="grid gap-4 lg:grid-cols-3">
-          <div className="grid gap-4 sm:grid-cols-2 lg:col-span-2">
+        <div className="grid items-start gap-3 lg:grid-cols-3">
+          <div className="grid items-start gap-3 sm:grid-cols-2 lg:col-span-2">
             <Tile icon={CalendarClock} label="Requested" value={f.requested.toLocaleString()}
               sub={`${f.done.toLocaleString()} done${f.median_days_to_done === null ? '' : ` · median ${plural(f.median_days_to_done, 'day')}`}${showSources && f.simulated > 0 ? ` · ${f.simulated.toLocaleString()} simulated` : ''}`}
               to="/follow-ups" />
             <Tile icon={AlertCircle} label="Overdue now" value={f.overdue.toLocaleString()}
               tone={f.overdue ? 'red' : 'green'} sub={f.overdue ? 'open more than 7 days' : 'none waiting'} to="/follow-ups?view=overdue" />
           </div>
-          <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-            <h3 className="text-sm font-semibold text-gray-900">How they ended</h3>
+          <section className="rounded-[10px] border border-[#eef2f4] p-4">
+            <h3 className="text-sm font-semibold text-[#0e1b2a]">Outcomes</h3>
             <ul className="mt-3 space-y-2.5">
               {f.outcomes.map((o) => <Bar key={o.key} label={o.label} count={o.count} total={f.done}
-                tone={o.key === 'unreachable' ? 'bg-red-600/70' : 'bg-ns-navy/70'} />)}
+                tone={o.key === 'unreachable' ? 'bg-red-600/70' : 'bg-[#1b4f8a]'} />)}
             </ul>
-            {!f.done && <p className="mt-2 text-sm text-gray-500">None finished in this period.</p>}
+            {!f.done && <p className="mt-2 text-sm text-[#5a6b78]">None finished in this period.</p>}
           </section>
         </div>
       </Section>
 
-      <Section title="Staying in touch" sub={`Patients inside their 30 days now, and the check-ins sent from home in the last ${data.days} days.`}
+      <Section title="Remote monitoring" sub="Patients currently within their 30-day monitoring window."
         source={`In their 30 days now and Readings overdue after warning signs: the weekly readings Preventra holds for each patient, checked against the calendar. Check-ins sent from home and Check-ins flagged urgent: sent by patients and caretakers from the Preventra app.${c.monitored_simulated ? ` ${c.monitored_simulated.toLocaleString()} of the patients being monitored have readings from Preventra’s weekly monitoring simulator, not from the patient.` : ''}${c.checkins_simulated ? ` ${c.checkins_simulated.toLocaleString()} check-ins simulated by the demo setup script are not counted.` : ''}`}>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Tile icon={Users} label="In their 30 days now" value={c.monitored_now.toLocaleString()} />
-          <Tile icon={PhoneOff} label="Readings overdue after warning signs" value={c.overdue_now.toLocaleString()} tone={c.overdue_now ? 'red' : 'green'}
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Tile icon={Users} label="Currently monitored" value={c.monitored_now.toLocaleString()} />
+          <Tile icon={PhoneOff} label="No readings since warning sign" value={c.overdue_now.toLocaleString()} tone={c.overdue_now ? 'red' : 'green'}
             to="/patients?trend=NeedsAttention" />
-          <Tile icon={MessageSquareText} label="Check-ins sent from home" value={c.checkins.toLocaleString()} />
-          <Tile icon={Flag} label="Check-ins flagged urgent" value={c.with_red_flags.toLocaleString()}
+          <Tile icon={MessageSquareText} label="Patient check-ins" value={c.checkins.toLocaleString()} />
+          <Tile icon={Flag} label="Urgent check-ins" value={c.with_red_flags.toLocaleString()}
             tone={c.with_red_flags ? 'amber' : 'gray'} />
         </div>
       </Section>
 
-      {data.mental_health && <MentalHealth m={data.mental_health} days={data.days} />}
-
-      <Section title="Discharge planning" sub={`Patients discharged in the last ${data.days} days.`}
+      <Section title="Discharge planning"
         source={`Discharge checklists and social-needs answers recorded in Preventra by the care team; some items tick themselves once a caretaker or pharmacy is on file. Discharges come from the patient list.${sim(p.simulated, 'checklists were')}`}>
-        <div className="grid gap-4 lg:grid-cols-3">
-          <div className="grid gap-4 sm:grid-cols-3 lg:col-span-2">
+        <div className="grid items-start gap-3 lg:grid-cols-3">
+          <div className="grid items-start gap-3 sm:grid-cols-3 lg:col-span-2">
             <Tile icon={ClipboardCheck} label="Plan complete" value={pct(p.complete, p.discharges)}
               sub={`${p.complete} of ${p.discharges.toLocaleString()} discharges${showSources && p.simulated > 0 ? ` · ${p.simulated.toLocaleString()} simulated` : ''}`} />
             <Tile icon={CalendarClock} label="Follow-up booked" value={pct(p.followup_booked, p.discharges)}
               sub="ticked on the discharge plan" />
-            <Tile icon={HeartHandshake} label="Social needs asked" value={pct(p.screened, p.discharges)}
+            <Tile icon={HeartHandshake} label="Social needs screened" value={pct(p.screened, p.discharges)}
               sub={`${p.with_needs} with at least one need`} />
           </div>
-          <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-            <h3 className="text-sm font-semibold text-gray-900">Needs found</h3>
-            <p className="text-xs text-gray-500">Share of the patients who were asked</p>
+          <section className="rounded-[10px] border border-[#eef2f4] p-4">
+            <h3 className="text-sm font-semibold text-[#0e1b2a]">Needs identified</h3>
+            <p className="text-xs text-[#5a6b78]">Share of patients screened</p>
             {p.needs.length ? (
               <ul className="mt-3 space-y-2.5">
                 {p.needs.map((n) => <Bar key={n.key} label={n.label} count={n.count} total={p.screened} tone="bg-amber-600/70" />)}
               </ul>
-            ) : <p className="mt-2 text-sm text-gray-500">{p.screened ? 'None found.' : 'Not asked for anyone yet.'}</p>}
+            ) : <p className="mt-2 text-sm text-[#5a6b78]">{p.screened ? 'None found.' : 'Not asked for anyone yet.'}</p>}
           </section>
         </div>
       </Section>
-
-      <Readmissions r={r} />
-
-      {data.savings && <Savings s={data.savings} what={what} />}
-
-      {data.readmission_detail && <ReadmissionDetail d={data.readmission_detail} />}
     </>
   );
 }
@@ -213,15 +529,15 @@ function RangeField({ id, label, min, max, step, value, onChange, valueText, dis
   return (
     <div className="space-y-1">
       <div className="flex items-baseline justify-between gap-3">
-        <label htmlFor={id} className="text-sm font-medium text-gray-700">{label}</label>
-        <output htmlFor={id} className="text-sm font-semibold tabular-nums text-gray-900">{display}</output>
+        <label htmlFor={id} className="text-sm font-medium text-[#1d3046]">{label}</label>
+        <output htmlFor={id} className="text-sm font-semibold tabular-nums text-[#0e1b2a]">{display}</output>
       </div>
       <input id={id} type="range" min={min} max={max} step={step} value={value} list={list}
         aria-valuetext={valueText} onChange={(e) => onChange(Number(e.target.value))}
         className="w-full rounded accent-ns-navy focus:outline-none focus-visible:ring-2 focus-visible:ring-ns-navy/40" />
-      <div className="flex justify-between text-xs text-gray-500"><span>{minLabel}</span><span>{maxLabel}</span></div>
+      <div className="flex justify-between text-xs text-[#5a6b78]"><span>{minLabel}</span><span>{maxLabel}</span></div>
       {children}
-      {hint && <p className="text-xs text-gray-600">{hint}</p>}
+      {hint && <p className="text-xs text-[#5a6b78]">{hint}</p>}
     </div>
   );
 }
@@ -231,12 +547,12 @@ function PricedBy({ share }) {
   if (!can(SOURCE_ROLES)) return null;
   const text = share <= 0 ? 'by body system (AHRQ)' : share >= 1 ? 'national average'
     : `${Math.min(99, Math.max(1, Math.round(share * 100)))}% at national average`;
-  return <div className="text-xs font-normal text-gray-500">{text}</div>;
+  return <div className="text-xs font-normal text-[#5a6b78]">{text}</div>;
 }
 
 const TABLE = 'min-w-full text-sm';
-const HEAD = 'bg-gray-50 text-left text-xs font-semibold uppercase tracking-wide text-gray-600';
-const NUM = 'px-4 py-2.5 text-right tabular-nums text-gray-800';
+const HEAD = 'bg-[#f7fafb] text-left text-[11px] font-semibold uppercase tracking-[.06em] text-[#5a6b78]';
+const NUM = 'px-4 py-3 text-right tabular-nums text-[#1d3046]';
 
 const fixed = (v, d) => v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 // A count of readmissions for the break-even line: whole, but one decimal when it would round to 0
@@ -297,8 +613,8 @@ function Projected({ s, what, dc }) {
   return (
     <>
       <div className="flex flex-wrap items-center gap-2 pt-2">
-        <h3 className="text-sm font-semibold text-gray-900">{showSources ? 'Projected from published evidence' : 'Projected'}</h3>
-        <span className="rounded-full bg-gray-100 px-2 text-xs font-medium text-gray-700">Estimate</span>
+        <h3 className="text-sm font-semibold text-[#0e1b2a]">{showSources ? 'Projected from published evidence' : 'Projected'}</h3>
+        <span className="rounded-full bg-[#edf2f4] px-2 text-xs font-medium text-[#1d3046]">Estimate</span>
       </div>
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-3">
@@ -316,14 +632,14 @@ function Projected({ s, what, dc }) {
               const on = effectPct === scPct;
               return (
                 <button key={sc.key} type="button" aria-pressed={on} onClick={() => what.setEffectPct(scPct)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-ns-navy/40 ${on ? 'bg-ns-navy text-white' : 'border border-[color:var(--p-line-strong)] text-gray-700 hover:bg-gray-50'}`}>
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-ns-navy/40 ${on ? 'bg-[#0e1b2a] text-white' : 'border border-[color:var(--p-line-strong)] text-[#1d3046] hover:bg-[#eef3f5]'}`}>
                   {sc.label} · {scPct}%
                 </button>
               );
             })}
           </div>
           {showSources && (
-            <ul className="space-y-0.5 text-xs text-gray-600">
+            <ul className="space-y-0.5 text-xs text-[#5a6b78]">
               {p.scenarios.map((sc) => (
                 <li key={sc.key} className={effectPct === Math.round(sc.effect * 100) ? 'font-semibold' : ''}>
                   {sc.label}, {Math.round(sc.effect * 100)}%: {sc.basis} ({sourceName(sc.source)})
@@ -352,7 +668,7 @@ function Projected({ s, what, dc }) {
         )}
       </div>
       {showSources ? (
-        <p className="text-sm text-gray-700">
+        <p className="text-sm text-[#1d3046]">
           National readmission rate {(p.readmission_rate * 100).toFixed(1)} per 100 discharges.{' '}
           {p.high_share_basis === 'hospital'
             ? `The High band holds ${sharePct(p.high_share_of_readmissions)} of the readmissions this hospital’s discharge scores expect, and ${sharePct(p.high_share_of_discharges)} of its ${p.scored_discharges.toLocaleString()} scored discharges.`
@@ -360,14 +676,14 @@ function Projected({ s, what, dc }) {
           {money && p.high_share_basis === 'hospital' && ' Each readmission is priced by the body system of the patient’s diagnosis (table below).'}
         </p>
       ) : p.high_share_basis !== 'hospital' && (
-        <p className="text-sm text-gray-700">Per-diagnosis figures appear once this hospital has scored discharges.</p>
+        <p className="text-sm text-[#1d3046]">Per-diagnosis figures appear once this hospital has scored discharges.</p>
       )}
       {/* One short line is announced as a slider moves, not every tile. */}
       <p className="sr-only" aria-live="polite">
         {effectPct}% fewer readmissions: {oneDecimal(avoided)} readmissions avoided a year
         {money ? `, ${usd(gross)} readmission cost avoided, net ${usd(net)}` : ''}.
       </p>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Tile icon={ShieldCheck} label="Readmissions avoided a year" value={oneDecimal(avoided)}
           sub={showSources ? `${oneDecimal(expectedTotal)} expected among High-band patients` : null} tone="green" />
         {money && (
@@ -380,10 +696,10 @@ function Projected({ s, what, dc }) {
           </>
         )}
       </div>
-      {breakEvenText && <p className="text-sm text-gray-700">{breakEvenText}</p>}
-      <h4 className="text-sm font-semibold text-gray-900">By diagnosis, projected</h4>
+      {breakEvenText && <p className="text-sm text-[#1d3046]">{breakEvenText}</p>}
+      <h4 className="text-sm font-semibold text-[#0e1b2a]">By diagnosis, projected</h4>
       {groups.length ? (
-        <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
+        <div className="overflow-x-auto rounded-[10px] border border-[#eef2f4]">
           <table className={TABLE}>
             <thead className={HEAD}>
               <tr>
@@ -395,10 +711,10 @@ function Projected({ s, what, dc }) {
                 {money && <th scope="col" className="px-4 py-3 text-right">Cost avoided</th>}
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
+            <tbody className="divide-y divide-[#f0f4f8]">
               {groups.map((g) => (
                 <tr key={g.key}>
-                  <th scope="row" className="px-4 py-2.5 text-left font-medium text-gray-900">
+                  <th scope="row" className="px-4 py-3 text-left font-medium text-[#0e1b2a]">
                     <span className="inline-flex items-center gap-1">
                       {g.label}
                       {g.key === 'other' && (
@@ -417,7 +733,7 @@ function Projected({ s, what, dc }) {
               ))}
               {!(groups.length === 1 && groups[0].key === 'all') && (
                 <tr className="font-semibold">
-                  <th scope="row" className="px-4 py-2.5 text-left text-gray-900">All</th>
+                  <th scope="row" className="px-4 py-3 text-left text-[#0e1b2a]">All</th>
                   <td className={NUM}>{sharePct(p.high_share_of_discharges)}</td>
                   <td className={NUM}>{oneDecimal(expectedTotal)}</td>
                   <td className={NUM}>{oneDecimal(avoided)}</td>
@@ -429,10 +745,10 @@ function Projected({ s, what, dc }) {
           </table>
         </div>
       ) : (
-        <p className="text-sm text-gray-700">No High-band discharges among this hospital’s scored discharges, so nothing is projected.</p>
+        <p className="text-sm text-[#1d3046]">No High-band discharges among this hospital’s scored discharges, so nothing is projected.</p>
       )}
       {showSources && (
-        <p className="text-xs text-gray-600">
+        <p className="text-xs text-[#5a6b78]">
           An estimate from published national averages, all payers{money ? `, in ${p.usd_price_year} dollars` : ''} - not this hospital’s own figures.
         </p>
       )}
@@ -456,17 +772,17 @@ function Savings({ s, what }) {
   const money = s.costs_shown;
   const showSources = can(SOURCE_ROLES);
   const dc = money ? (what.deliveryCost ?? p.delivery_cost_usd) : null;
-  const note = 'flex gap-2 rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-700';
+  const note = NOTE;
   return (
-    <Section title="What it saves"
+    <Section title="Financial impact"
       sub={showSources
         ? 'Readmissions avoided by diagnosis, measured from this hospital’s outcomes; and what they would be worth, projected from published evidence.'
-        : 'Readmissions avoided, and what they are worth, by diagnosis.'}
+        : 'Measured at this hospital and projected from published evidence, by diagnosis group.'}
       source="Measured: every discharge with a known 30-day outcome here, against what its discharge score expected, split by diagnosis group. Projected: published averages (AHRQ HCUP 2016-2020 rates; Leppin 2014; Project RED 2009), this hospital’s discharge scores, and each readmission priced by the body system of the patient’s principal diagnosis (AHRQ HCUP 2020) where the code allows, otherwise the national average. Sources are listed at the end of this section.">
-      <h3 className="text-sm font-semibold text-gray-900">Measured at this hospital</h3>
+      <h3 className="text-sm font-semibold text-[#0e1b2a]">Measured at this hospital</h3>
       {showSources && m.demo > 0 && (
         <p className={note}>
-          <Info size={16} className="mt-0.5 shrink-0 text-gray-500" />
+          <Info size={16} className="mt-0.5 shrink-0 text-[#5a6b78]" />
           <span>
             {m.demo.toLocaleString()} of these outcomes are simulated demo data
             {m.demo_effect !== null && m.demo_effect !== undefined ? `, drawn ${Math.round(m.demo_effect * 100)}% below expected` : ''}
@@ -476,7 +792,7 @@ function Savings({ s, what }) {
       )}
       {!m.enough ? (
         <p className={note}>
-          <Info size={16} className="mt-0.5 shrink-0 text-gray-500" />
+          <Info size={16} className="mt-0.5 shrink-0 text-[#5a6b78]" />
           <span>
             Measured savings appear once at least {m.min_group} discharges have a known 30-day outcome - from the hospital’s
             records or recorded by the care team. So far: {m.known.toLocaleString()}.
@@ -484,14 +800,14 @@ function Savings({ s, what }) {
         </p>
       ) : m.avoided <= 0 ? (
         <p className={note}>
-          <Info size={16} className="mt-0.5 shrink-0 text-gray-500" />
+          <Info size={16} className="mt-0.5 shrink-0 text-[#5a6b78]" />
           <span>
             No readmissions avoided were measured: {m.observed.toLocaleString()} of {m.known.toLocaleString()} discharges came
             back, against {m.expected} expected from their discharge scores - as many or more than expected.
           </span>
         </p>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Tile icon={ShieldCheck} label="Readmissions avoided" value={m.avoided}
             sub={showSources ? `${m.expected} expected · ${m.observed} came back · ${m.known.toLocaleString()} discharges` : null} tone="green" />
         </div>
@@ -499,31 +815,31 @@ function Savings({ s, what }) {
       {m.enough && (m.by_group?.length > 0 || m.other) && (
         <>
           <div className="flex items-center gap-1.5">
-            <h4 className="text-sm font-semibold text-gray-900">By diagnosis</h4>
+            <h4 className="text-sm font-semibold text-[#0e1b2a]">By diagnosis</h4>
             {showSources && (
               <SourceNote label="Where the measured by-diagnosis figures come from">
-                Each discharge’s plan group, from its principal diagnosis. Expected is the mean discharge score; came back is the known 30-day outcome. A group of fewer than {m.min_group} known outcomes is shown only together with others, so no single small group can be read off the table.
+                Each discharge’s plan group, from its principal diagnosis. Predicted is the mean discharge score; came back is the known 30-day outcome. A group of fewer than {m.min_group} known outcomes is shown only together with others, so no single small group can be read off the table.
               </SourceNote>
             )}
           </div>
           {!m.by_group?.length && (
-            <p className="text-sm text-gray-700">Too few known outcomes to show any diagnosis group on its own, so they are shown together.</p>
+            <p className="text-sm text-[#1d3046]">Too few known outcomes to show any diagnosis group on its own, so they are shown together.</p>
           )}
-          <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
+          <div className="overflow-x-auto rounded-[10px] border border-[#eef2f4]">
             <table className={TABLE}>
               <thead className={HEAD}>
                 <tr>
                   <th scope="col" className="px-4 py-3">Diagnosis group</th>
                   <th scope="col" className="px-4 py-3 text-right">Outcome known</th>
-                  <th scope="col" className="px-4 py-3 text-right">Expected</th>
-                  <th scope="col" className="px-4 py-3 text-right">Came back</th>
+                  <th scope="col" className="px-4 py-3 text-right">Predicted rate</th>
+                  <th scope="col" className="px-4 py-3 text-right">Readmitted</th>
                   <th scope="col" className="px-4 py-3 text-right">Avoided</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100">
+              <tbody className="divide-y divide-[#f0f4f8]">
                 {[...(m.by_group || []), ...(m.other ? [m.other] : []), { key: 'all', label: 'All', ...m }].map((g) => (
                   <tr key={g.key} className={g.key === 'all' ? 'font-semibold' : ''}>
-                    <th scope="row" className="px-4 py-2.5 text-left font-medium text-gray-900">
+                    <th scope="row" className="px-4 py-3 text-left font-medium text-[#0e1b2a]">
                       <span className="inline-flex items-center gap-1">
                         {g.label}
                         {g.key === 'other' && (
@@ -546,10 +862,10 @@ function Savings({ s, what }) {
       )}
       {showSources && m.enough && (
         <p className={note}>
-          <Info size={16} className="mt-0.5 shrink-0 text-gray-500" />
+          <Info size={16} className="mt-0.5 shrink-0 text-[#5a6b78]" />
           <span>
             A readmission to another hospital only counts when someone records it, so observed can be too low and these
-            savings too high. Expected comes from the model’s discharge scores. Read fewer than about 30 known outcomes as a
+            savings too high. Predicted comes from the model’s discharge scores. Read fewer than about 30 known outcomes as a
             direction, not a result.
           </span>
         </p>
@@ -559,12 +875,12 @@ function Savings({ s, what }) {
 
       {showSources && (
         <>
-          <h3 className="pt-2 text-sm font-semibold text-gray-900">Where these figures come from</h3>
-          <ol className="list-decimal space-y-1 pl-5 text-xs text-gray-600">
+          <h3 className="pt-2 text-sm font-semibold text-[#0e1b2a]">Where these figures come from</h3>
+          <ol className="list-decimal space-y-1 pl-5 text-xs text-[#5a6b78]">
             {s.sources.map((src) => (
               <li key={src.key}>
                 <strong>{src.figure}</strong> - {src.what}. {src.source}{src.year ? `, data from ${src.year}` : ''}.
-                {src.url && <> <a href={src.url} target="_blank" rel="noopener noreferrer" className="text-ns-navy underline">source</a></>}
+                {src.url && <> <a href={src.url} target="_blank" rel="noopener noreferrer" className="text-[#0e1b2a] underline">source</a></>}
               </li>
             ))}
           </ol>
@@ -572,8 +888,8 @@ function Savings({ s, what }) {
       )}
       {showSources && money && p.body_system_costs_usd && (
         <div>
-          <h4 className="text-xs font-semibold text-gray-700">Readmission cost by body system (AHRQ HCUP Statistical Brief #304, Figure 2, 2020)</h4>
-          <ul className="mt-1 grid gap-x-6 gap-y-0.5 text-xs text-gray-600 sm:grid-cols-2 lg:grid-cols-3">
+          <h4 className="text-xs font-semibold text-[#1d3046]">Readmission cost by body system (AHRQ HCUP Statistical Brief #304, Figure 2, 2020)</h4>
+          <ul className="mt-1 grid gap-x-6 gap-y-0.5 text-xs text-[#5a6b78] sm:grid-cols-2 lg:grid-cols-3">
             {p.body_system_costs_usd.map((b) => (
               <li key={b.key} className="flex justify-between gap-3"><span>{b.label}</span><span className="tabular-nums">{usd(b.cost)}</span></li>
             ))}
@@ -594,9 +910,9 @@ function MentalHealth({ m, days }) {
   const compare = m.by_screen.positive.known > 0 || m.by_screen.negative.known > 0;
   return (
     <Section title="Mental health"
-      sub={`Mood screens patients answered in their weekly check-ins in the last ${days} days. Screens, not diagnoses: they flag, they never change a risk score.`}
+      sub={`PHQ-2 and PHQ-8 screening from weekly check-ins, last ${days} days. Screening flags risk only; it is not a diagnosis and does not change risk scores.`}
       source={`Mood questions (PHQ-2, PHQ-8) patients answered in their weekly check-ins; Referred counts behavioral health follow-up requests.${m.simulated ? ` ${m.simulated.toLocaleString()} patients’ answers were simulated by the demo setup script.` : ''}`}>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Tile icon={Brain} label="Patients screened" value={m.screened.toLocaleString()} sub={`answered the PHQ-2 at least once${showSources && m.simulated ? ` · ${m.simulated} with simulated demo answers` : ''}`} />
         <Tile icon={Flag} label="Screened positive" value={m.positive.toLocaleString()} tone={m.positive ? 'amber' : 'gray'}
           sub={`PHQ-2 of 3 or more · ${pct(m.positive, m.screened)} of those screened`} />
@@ -607,14 +923,14 @@ function MentalHealth({ m, days }) {
       </div>
 
       {compare && (
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2">
           {[['positive', 'Screened positive'], ['negative', 'Screened negative']].map(([k, label]) => {
             const b = m.by_screen[k];
             return (
-              <div key={k} className="rounded-lg border border-gray-100 bg-gray-50 p-4">
-                <div className="text-sm font-medium text-gray-700">{label}</div>
-                <div className="mt-1 text-2xl font-bold text-gray-900">{rate(b.observed_rate)}</div>
-                <div className="text-xs text-gray-600">readmitted · {b.known} with a known outcome · expected {rate(b.expected_rate)}</div>
+              <div key={k} className="rounded-[10px] bg-[#f7fafb] p-4">
+                <div className="text-sm font-medium text-[#1d3046]">{label}</div>
+                <div className="mt-1 text-2xl font-bold text-[#0e1b2a]">{rate(b.observed_rate)}</div>
+                <div className="text-xs text-[#5a6b78]">readmitted within 30 days · {b.known} patients · predicted {rate(b.expected_rate)}</div>
               </div>
             );
           })}
@@ -622,8 +938,8 @@ function MentalHealth({ m, days }) {
       )}
 
       {showSources && (
-        <p className="flex gap-2 rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-700">
-          <Info size={16} className="mt-0.5 shrink-0 text-gray-500" />
+        <p className={NOTE}>
+          <Info size={16} className="mt-0.5 shrink-0 text-[#5a6b78]" />
           <span>
             Every discharge with a known 30-day outcome whose patient answered the mood questions, whatever the period above.
             A difference says low mood and readmission went together in these patients, not that one caused the other. Small
@@ -640,15 +956,16 @@ function Readmissions({ r }) {
   const showSources = can(SOURCE_ROLES);
   const o = r.overall;
   const ratioText = (x) => (x === null || x === undefined ? '—' : `${x}×`);
+  const range = normalRange(o);
   return (
-    <Section title="Readmissions: observed against expected"
+    <Section title="Readmissions" hideHeading
       sub={showSources
-        ? 'Expected is the average discharge score - the model is calibrated, so a band’s scores are its expected rate. Every discharge with a known 30-day outcome, whatever the period above.'
-        : 'Every discharge with a known 30-day outcome, whatever the period above.'}
+        ? 'Predicted is the average discharge score - the model is calibrated, so a band’s scores are its predicted rate. All discharges with a known 30-day outcome, not only the period above.'
+        : 'All discharges with a known 30-day outcome, not only the period above.'}
       source={`Outcomes come from the hospital’s own records - a later admission within 30 days, or none by day 30 (${plural(r.sources.records, 'outcome')}) - and from the care team’s record on each patient’s page (${r.sources.care_team}).${r.demo > 0 ? ` ${r.demo.toLocaleString()} are demo outcomes generated by the demo setup script from each patient’s risk score.` : ''} Expected: the model’s discharge risk scores.`}>
       {showSources && r.demo > 0 && (
-        <p className="flex gap-2 rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-700">
-          <Info size={16} className="mt-0.5 shrink-0 text-gray-500" />
+        <p className={NOTE}>
+          <Info size={16} className="mt-0.5 shrink-0 text-[#5a6b78]" />
           {r.demo_effect !== null && r.demo_effect !== undefined ? (
             <span>
               Demo data: {r.demo.toLocaleString()} of these outcomes were simulated by the demo setup script. They are drawn{' '}
@@ -665,37 +982,56 @@ function Readmissions({ r }) {
           )}
         </p>
       )}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Tile icon={Flag} label="Outcome known" value={o.known.toLocaleString()}
-          sub={`of ${r.past_30_days.toLocaleString()} discharges past their 30 days or already back`} />
-        <Tile icon={Target} label="Observed" value={rate(o.observed_rate)} sub={`${o.readmitted} readmitted`}
-          tone={o.ratio !== null && o.ratio > 1 ? 'red' : o.ratio !== null ? 'green' : 'gray'} />
-        <Tile icon={Target} label="Expected" value={rate(o.expected_rate)} sub="from the discharge scores" />
-        <Tile icon={Target} label="Observed ÷ expected" value={ratioText(o.ratio)}
-          sub={o.ratio === null ? 'no outcomes yet' : o.ratio < 1 ? 'fewer came back than expected' : 'as many or more than expected'} />
-      </div>
+      <section aria-label="Main finding" className="grid items-center gap-6 rounded-xl border border-[#dfe7e9] bg-white p-6 text-[#0e1b2a] shadow-[0_1px_3px_rgba(14,27,42,.06)] lg:grid-cols-4">
+        <div className="flex flex-col gap-1.5 lg:col-span-2">
+          <span className="font-display text-[32px] font-semibold leading-[1.15]">
+            {o.known ? `${o.readmitted.toLocaleString()} readmission${o.readmitted === 1 ? '' : 's'}` : 'No outcomes recorded yet'}
+          </span>
+          {o.known > 0 && (
+            <span className="text-[15px] text-[#1d3046]">
+              within 30 days of discharge, out of {o.known.toLocaleString()} patients whose outcome is known.{range ? ` The risk model predicted ${range.predicted.toLocaleString()} (likely range ${range.low}–${range.high}).` : ''}
+            </span>
+          )}
+          <span className="text-[12px] text-[#5a6b78]">Covers all recorded outcomes, independent of the period selected.</span>
+        </div>
+        <div className="flex flex-col gap-1">
+          <span className="text-[13px] text-[#5a6b78]">Actual rate</span>
+          <span className="font-display text-[24px] font-semibold">{whole(o.observed_rate)}</span>
+          <span className="text-[12px] text-[#5a6b78]">readmitted within 30 days</span>
+        </div>
+        <div className="flex flex-col gap-1">
+          <span className="text-[13px] text-[#5a6b78]">Predicted rate</span>
+          <span className="font-display text-[24px] font-semibold text-[#5a6b78]">{whole(o.expected_rate)}</span>
+          <span className="text-[12px] text-[#5a6b78]">forecast by the risk model at discharge</span>
+        </div>
+      </section>
+      {showSources && (
+        <p className="text-xs text-[#5a6b78]">
+          Outcome known for {o.known.toLocaleString()} of {r.past_30_days.toLocaleString()} discharges past their 30 days or already back.
+        </p>
+      )}
 
-      <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
+      <div className={`overflow-x-auto ${CARD}`}>
         <table className="min-w-full text-sm">
-          <thead className="bg-gray-50 text-left text-xs font-semibold uppercase tracking-wide text-gray-600">
+          <thead className={HEAD}>
             <tr>
-              <th scope="col" className="px-4 py-3">Band at discharge</th>
+              <th scope="col" className="px-4 py-3">Risk at discharge</th>
               <th scope="col" className="px-4 py-3 text-right">Outcome known</th>
               <th scope="col" className="px-4 py-3 text-right">Readmitted</th>
-              <th scope="col" className="px-4 py-3 text-right">Observed</th>
-              <th scope="col" className="px-4 py-3 text-right">Expected</th>
-              <th scope="col" className="px-4 py-3 text-right">Observed ÷ expected</th>
+              <th scope="col" className="px-4 py-3 text-right">Actual rate</th>
+              <th scope="col" className="px-4 py-3 text-right">Predicted rate</th>
+              {showSources && <th scope="col" className="px-4 py-3 text-right">Actual ÷ predicted</th>}
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-100">
+          <tbody className="divide-y divide-[#f0f4f8]">
             {[...r.bands, { band: 'All', ...o }].map((b) => (
               <tr key={b.band} className={b.band === 'All' ? 'font-semibold' : ''}>
-                <th scope="row" className="px-4 py-2.5 text-left font-medium text-gray-900">{b.band}</th>
-                <td className="px-4 py-2.5 text-right text-gray-800">{b.known.toLocaleString()}</td>
-                <td className="px-4 py-2.5 text-right text-gray-800">{b.readmitted.toLocaleString()}</td>
-                <td className="px-4 py-2.5 text-right text-gray-800">{rate(b.observed_rate)}</td>
-                <td className="px-4 py-2.5 text-right text-gray-800">{rate(b.expected_rate)}</td>
-                <td className="px-4 py-2.5 text-right text-gray-800">{ratioText(b.ratio)}</td>
+                <th scope="row" className="px-4 py-3 text-left font-medium text-[#0e1b2a]">{b.band}</th>
+                <td className="px-4 py-3 text-right text-[#1d3046]">{b.known.toLocaleString()}</td>
+                <td className="px-4 py-3 text-right text-[#1d3046]">{b.readmitted.toLocaleString()}</td>
+                <td className="px-4 py-3 text-right text-[#1d3046]">{rate(b.observed_rate)}</td>
+                <td className="px-4 py-3 text-right text-[#1d3046]">{rate(b.expected_rate)}</td>
+                {showSources && <td className="px-4 py-3 text-right text-[#1d3046]">{ratioText(b.ratio)}</td>}
               </tr>
             ))}
           </tbody>
@@ -703,8 +1039,8 @@ function Readmissions({ r }) {
       </div>
 
       {showSources && (
-        <p className="flex gap-2 rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-700">
-          <Info size={16} className="mt-0.5 shrink-0 text-gray-500" />
+        <p className={NOTE}>
+          <Info size={16} className="mt-0.5 shrink-0 text-[#5a6b78]" />
           <span>
             Outcomes come from the hospital’s own records ({r.sources.records}) and from the care team ({r.sources.care_team}){r.demo > 0 && `, and ${r.demo.toLocaleString()} simulated by the demo script`},
             recorded on each patient’s page. A readmission to another hospital only counts when someone records it, so the
@@ -722,16 +1058,16 @@ function GroupRow({ label, cell }) {
   if (cell.hidden) {
     return (
       <li className="flex justify-between gap-3 text-sm">
-        <span className="text-gray-700">{label}</span>
-        <span className="text-right text-xs text-gray-500">{HIDDEN[cell.hidden]}</span>
+        <span className="text-[#1d3046]">{label}</span>
+        <span className="text-right text-xs text-[#5a6b78]">{HIDDEN[cell.hidden]}</span>
       </li>
     );
   }
   return (
     <li>
-      <div className="flex justify-between text-sm"><span className="text-gray-700">{label}</span>
-        <span className="font-semibold text-gray-900">{rate(cell.observed_rate)} <span className="font-normal text-gray-500">· {cell.readmitted.toLocaleString()} of {cell.known.toLocaleString()}</span></span></div>
-      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-gray-100"><div className="h-full rounded-full bg-ns-navy/70" style={{ width: `${Math.min(100, Math.round(cell.observed_rate || 0))}%` }} /></div>
+      <div className="flex justify-between text-sm"><span className="text-[#1d3046]">{label}</span>
+        <span className="font-semibold text-[#0e1b2a]">{rate(cell.observed_rate)} <span className="font-normal text-[#5a6b78]">· {cell.readmitted.toLocaleString()} of {cell.known.toLocaleString()}</span></span></div>
+      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[#edf2f4]"><div className="h-full rounded-full bg-[#1b4f8a]" style={{ width: `${Math.min(100, Math.round(cell.observed_rate || 0))}%` }} /></div>
     </li>
   );
 }
@@ -749,10 +1085,10 @@ function ReadmissionDetail({ d }) {
   const showSources = can(SOURCE_ROLES);
   if (!d.enough) {
     return (
-      <Section title="Who comes back" sub="Readmitted patients against those who were not: who they were, their conditions and their last readings."
+      <Section title="Who comes back"
         source={`The known outcomes counted under Readmissions above. ${WHO_SOURCE}`}>
-        <p className="flex gap-2 rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm text-gray-700">
-          <Info size={16} className="mt-0.5 shrink-0 text-gray-500" />
+        <p className={NOTE}>
+          <Info size={16} className="mt-0.5 shrink-0 text-[#5a6b78]" />
           <span>
             Not enough known outcomes yet: {d.known.toLocaleString()} of the {d.min_group} needed. These comparisons appear once
             at least {d.min_group} discharges have a known 30-day outcome - from the hospital’s records or recorded on each
@@ -767,13 +1103,13 @@ function ReadmissionDetail({ d }) {
   const side = (word, s) => `${word}: ${shown(s.with_readings)} of ${shown(s.known)} had a reading ${word === 'Readmitted' ? 'before they came back' : 'in their 30 days'} (${shown(s.no_readings)} had none).`;
   // The server sends no counts at all when any group in them is fewer than 11.
   const withheld = lr.readmitted.known === null;
-  const share = (x) => (x.reported === 0 ? <span className="text-xs text-gray-500">not reported</span>
-    : <>{rate(x.share)} <span className="text-xs text-gray-500">· {x.with.toLocaleString()} of {x.reported.toLocaleString()}</span></>);
+  const share = (x) => (x.reported === 0 ? <span className="text-xs text-[#5a6b78]">not reported</span>
+    : <>{rate(x.share)} <span className="text-xs text-[#5a6b78]">· {x.with.toLocaleString()} of {x.reported.toLocaleString()}</span></>);
   return (
     <>
       {showSources && d.demo > 0 && (
-        <p className="flex gap-2 rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-700">
-          <Info size={16} className="mt-0.5 shrink-0 text-gray-500" />
+        <p className={NOTE}>
+          <Info size={16} className="mt-0.5 shrink-0 text-[#5a6b78]" />
           <span>
             {d.demo.toLocaleString()} of these outcomes are simulated demo data, and so are their weekly readings. Both come
             from the same risk scores, so differences between readmitted and not readmitted are built into the data, not
@@ -781,14 +1117,13 @@ function ReadmissionDetail({ d }) {
           </span>
         </p>
       )}
-      <Section title="Who was readmitted"
+      <Section title="Readmissions by patient group" collapsible defaultOpen={false}
         source={`The known outcomes counted under Readmissions above${d.demo > 0 ? `, ${d.demo.toLocaleString()} of them demo outcomes generated by the demo setup script from each patient’s risk score` : ''}. ${WHO_SOURCE}`}
-        sub={`Readmission rate by group, against ${rate(d.overall.observed_rate)} for all ${d.overall.known.toLocaleString()} discharges with a known 30-day outcome, whatever the period above.`}>
+        sub={`30-day readmission rate by group. Overall: ${rate(d.overall.observed_rate)}.`}>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {d.who.map((dim) => (
-            <section key={dim.key} className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-              <h3 className="text-sm font-semibold text-gray-900">{dim.label}</h3>
-              <p className="text-xs text-gray-500">Readmitted · of the group with a known outcome</p>
+            <section key={dim.key} className="rounded-[10px] border border-[#eef2f4] p-4">
+              <h3 className="text-sm font-semibold text-[#0e1b2a]">{dim.label}</h3>
               <ul className="mt-3 space-y-2.5">
                 {dim.groups.filter((g) => g.hidden || g.known).map((g) => <GroupRow key={g.key} label={g.label} cell={g} />)}
               </ul>
@@ -796,8 +1131,8 @@ function ReadmissionDetail({ d }) {
           ))}
         </div>
         {showSources && (
-          <p className="flex gap-2 rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-700">
-            <Info size={16} className="mt-0.5 shrink-0 text-gray-500" />
+          <p className={NOTE}>
+            <Info size={16} className="mt-0.5 shrink-0 text-[#5a6b78]" />
             <span>
               “Not recorded” is a group of its own, never dropped: insurance and where the patient went come from the hospital’s
               records or the model’s stored inputs. A group of fewer than 11 patients is never shown; when one is hidden, the next
@@ -808,34 +1143,34 @@ function ReadmissionDetail({ d }) {
         )}
       </Section>
 
-      <Section title="Disease mix" sub="Readmission rate with and without each condition. A patient with several conditions counts under each."
+      <Section title="Readmissions by condition" sub="30-day readmission rate with and without each condition." collapsible
         source="Diagnoses on the hospital’s records (ingested admissions), otherwise the conditions on the patient list, sorted into Preventra’s monitoring groups.">
         {mix.known === null ? (
-          <p className="flex gap-2 rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm text-gray-700">
-            <Info size={16} className="mt-0.5 shrink-0 text-gray-500" />
+          <p className={NOTE}>
+            <Info size={16} className="mt-0.5 shrink-0 text-[#5a6b78]" />
             <span>Hidden: fewer than 11 discharges have, or lack, diagnoses on record, so any comparison could be used to pick them out.</span>
           </p>
         ) : mix.conditions.length ? (
-          <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
+          <div className="overflow-x-auto rounded-[10px] border border-[#eef2f4]">
             <table className="min-w-full text-sm">
-              <thead className="bg-gray-50 text-left text-xs font-semibold uppercase tracking-wide text-gray-600">
+              <thead className={HEAD}>
                 <tr>
                   <th scope="col" className="px-4 py-3">Condition</th>
-                  <th scope="col" className="px-4 py-3 text-right">With it</th>
-                  <th scope="col" className="px-4 py-3 text-right">Without it</th>
+                  <th scope="col" className="px-4 py-3 text-right">With condition</th>
+                  <th scope="col" className="px-4 py-3 text-right">Without condition</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100">
+              <tbody className="divide-y divide-[#f0f4f8]">
                 {mix.conditions.map((c) => (
                   <tr key={c.key}>
-                    <th scope="row" className="px-4 py-2.5 text-left font-medium text-gray-900">{c.label}</th>
+                    <th scope="row" className="px-4 py-3 text-left font-medium text-[#0e1b2a]">{c.label}</th>
                     {c.hidden ? (
-                      <td colSpan={2} className="px-4 py-2.5 text-right text-xs text-gray-500">
+                      <td colSpan={2} className="px-4 py-3 text-right text-xs text-[#5a6b78]">
                         {c.hidden === 'complement' ? 'Hidden with a smaller group so neither can be worked out' : 'Fewer than 11 patients with or without it - hidden'}
                       </td>
                     ) : [c.with, c.without].map((x, i) => (
-                      <td key={i} className="px-4 py-2.5 text-right text-gray-800">
-                        {rate(x.observed_rate)} <span className="text-xs text-gray-500">· {x.readmitted.toLocaleString()} of {x.known.toLocaleString()}</span>
+                      <td key={i} className="px-4 py-3 text-right text-[#1d3046]">
+                        {rate(x.observed_rate)} <span className="text-xs text-[#5a6b78]">· {x.readmitted.toLocaleString()} of {x.known.toLocaleString()}</span>
                       </td>
                     ))}
                   </tr>
@@ -843,34 +1178,34 @@ function ReadmissionDetail({ d }) {
               </tbody>
             </table>
           </div>
-        ) : <p className="text-sm text-gray-600">No condition matched these patients’ diagnoses.</p>}
+        ) : <p className="text-sm text-[#5a6b78]">No condition matched these patients’ diagnoses.</p>}
         {mix.known !== null && mix.unknown !== 0 && (
-          <p className="text-sm text-gray-600">{shown(mix.unknown)} discharges with no diagnoses on record are left out.</p>
+          <p className="text-sm text-[#5a6b78]">{shown(mix.unknown)} discharges with no diagnoses on record are left out.</p>
         )}
       </Section>
 
-      <Section title="Readings before readmission"
+      <Section title="Warning signs before readmission" collapsible defaultOpen={false}
         source={`Each patient’s last weekly reading held in Preventra before the day they came back or day 30 - from the hospital’s feed for ingested admissions, otherwise Preventra’s weekly monitoring.${withheld ? '' : lr.simulated === null ? ' Some are simulated.' : lr.simulated ? ` ${lr.simulated.toLocaleString()} of these readings are simulated.` : ''}`}
-        sub="Each warning sign at the patient’s last weekly reading: before the day they came back, or within their 30 days for those who did not.">
+        sub="Warning signs at the last weekly reading before readmission or day 30.">
         {!withheld && (
-          <p className="text-sm text-gray-700">
+          <p className="text-sm text-[#1d3046]">
             {side('Readmitted', lr.readmitted)} {side('Not readmitted', lr.not_readmitted)}
           </p>
         )}
         {withheld ? (
-          <p className="flex gap-2 rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm text-gray-700">
-            <Info size={16} className="mt-0.5 shrink-0 text-gray-500" />
+          <p className={NOTE}>
+            <Info size={16} className="mt-0.5 shrink-0 text-[#5a6b78]" />
             <span>Hidden: fewer than 11 patients are in one of the groups (with or without a reading, or readmitted with no date), so showing the rest could be used to pick them out.</span>
           </p>
         ) : lr.hidden ? (
-          <p className="flex gap-2 rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm text-gray-700">
-            <Info size={16} className="mt-0.5 shrink-0 text-gray-500" />
+          <p className={NOTE}>
+            <Info size={16} className="mt-0.5 shrink-0 text-[#5a6b78]" />
             <span>Not enough patients with readings to compare yet: at least {d.min_group} are needed in each group.</span>
           </p>
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
+          <div className="overflow-x-auto rounded-[10px] border border-[#eef2f4]">
             <table className="min-w-full text-sm">
-              <thead className="bg-gray-50 text-left text-xs font-semibold uppercase tracking-wide text-gray-600">
+              <thead className={HEAD}>
                 <tr>
                   <th scope="col" className="px-4 py-3">Warning sign</th>
                   <th scope="col" className="px-4 py-3 text-right">Readmitted</th>
@@ -878,20 +1213,20 @@ function ReadmissionDetail({ d }) {
                   <th scope="col" className="px-4 py-3 text-right">Readmitted ÷ not</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100">
+              <tbody className="divide-y divide-[#f0f4f8]">
                 {lr.signs.map((x) => (
                   <tr key={x.key}>
-                    <th scope="row" className="px-4 py-2.5 text-left font-medium text-gray-900">
+                    <th scope="row" className="px-4 py-3 text-left font-medium text-[#0e1b2a]">
                       {x.label}
-                      <div className="text-xs font-normal text-gray-500">{x.detail}</div>
+                      <div className="text-xs font-normal text-[#5a6b78]">{x.detail}</div>
                     </th>
                     {x.hidden ? (
-                      <td colSpan={3} className="px-4 py-2.5 text-right text-xs text-gray-500">A group of fewer than 11 - hidden</td>
+                      <td colSpan={3} className="px-4 py-3 text-right text-xs text-[#5a6b78]">A group of fewer than 11 - hidden</td>
                     ) : (
                       <>
-                        <td className="px-4 py-2.5 text-right text-gray-800">{share(x.readmitted)}</td>
-                        <td className="px-4 py-2.5 text-right text-gray-800">{share(x.not_readmitted)}</td>
-                        <td className="px-4 py-2.5 text-right text-gray-800">
+                        <td className="px-4 py-3 text-right text-[#1d3046]">{share(x.readmitted)}</td>
+                        <td className="px-4 py-3 text-right text-[#1d3046]">{share(x.not_readmitted)}</td>
+                        <td className="px-4 py-3 text-right text-[#1d3046]">
                           {x.ratio !== null ? `${x.ratio}×` : x.readmitted.share > 0 && x.not_readmitted.share === 0 ? 'only in readmitted' : '—'}
                         </td>
                       </>
@@ -903,16 +1238,16 @@ function ReadmissionDetail({ d }) {
           </div>
         )}
         {!withheld && lr.undated !== 0 && (
-          <p className="text-sm text-gray-600">{shown(lr.undated)} readmissions with no date are left out: their readings cannot be split into before and after.</p>
+          <p className="text-sm text-[#5a6b78]">{shown(lr.undated)} readmissions with no date are left out: their readings cannot be split into before and after.</p>
         )}
         {showSources && !withheld && lr.simulated !== 0 && (
-          <p className="text-sm text-gray-600">
+          <p className="text-sm text-[#5a6b78]">
             {lr.simulated === null ? 'Some' : lr.simulated.toLocaleString()} of these last readings are simulated demo data, not readings from patients.
           </p>
         )}
         {showSources && !withheld && !lr.hidden && (
-          <p className="flex gap-2 rounded-lg border border-gray-200 bg-white p-4 text-sm text-gray-700">
-            <Info size={16} className="mt-0.5 shrink-0 text-gray-500" />
+          <p className={NOTE}>
+            <Info size={16} className="mt-0.5 shrink-0 text-[#5a6b78]" />
             <span>
               Sorted by how much more common each sign was among readmitted patients. Each share is of the patients whose last
               reading reported that sign - a blank is not counted as a no. A sign that was more common before readmission went

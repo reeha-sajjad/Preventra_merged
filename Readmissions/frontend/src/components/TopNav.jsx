@@ -21,7 +21,8 @@ export default function TopNav({ onMenuClick = () => {} }) {
     if (path === '/staff') return 'Staff';
     if (path === '/follow-ups') return 'Follow-ups';
     if (path === '/settings') return 'Settings';
-    if (path === '/analytics') return 'Analytics';
+    if (path === '/outcomes') return 'Analytics';
+    if (path === '/manual-entry') return 'Check readmission risk';
     if (path === '/doctor') return 'Clinician Console';
     if (path === '/upload') return 'Pipeline Upload';
     if (path === '/about') return 'About Preventra';

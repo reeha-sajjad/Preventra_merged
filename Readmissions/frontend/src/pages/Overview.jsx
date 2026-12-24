@@ -2,10 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Users, AlertCircle, ArrowUp, ArrowDown, TrendingUp, Bell, Stethoscope, HeartPulse,
-  CalendarCheck, ClipboardList, Building, ChevronRight,
+  CalendarCheck, ClipboardList, Building,
 } from 'lucide-react';
-import { getOverview } from '../api';
-import { can, STAFF_ROLES } from '../roles';
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { getOverview, getSummaryHistory } from '../api';
 
 import Tile from '../components/shared/KpiTile';
 /**
@@ -28,6 +28,52 @@ function Skeleton() {
         <div className="h-56 rounded-xl bg-gray-100" /><div className="h-56 rounded-xl bg-gray-100" />
       </div>
     </div>
+  );
+}
+
+/**
+ * High-risk patients in each weekly batch (moved here from the old Analytics page). The line is red
+ * when the latest batch has more high-risk patients than the first one shown, green otherwise.
+ */
+function HighRiskTrend() {
+  const [history, setHistory] = useState(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    getSummaryHistory()
+      .then((h) => { if (live) setHistory(Array.isArray(h) ? h : []); })
+      .catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, []);
+  const rising = history && history.length >= 2 && history[history.length - 1].high_count > history[0].high_count;
+  const colour = rising ? '#C0392B' : '#1E7D44';
+  const counts = (history || []).map((h) => h.high_count);
+  const yMin = counts.length ? Math.max(0, Math.floor((Math.min(...counts) - 5) / 10) * 10) : 0;
+  const yMax = counts.length ? Math.ceil((Math.max(...counts) + 5) / 10) * 10 : 10;
+  const yStep = yMax - yMin > 60 ? 20 : 10;
+  const yTicks = Array.from({ length: Math.floor((yMax - yMin) / yStep) + 1 }, (_, i) => yMin + i * yStep);
+  return (
+    <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+      <h2 className="text-base font-semibold text-ns-navy">High-risk population trend</h2>
+      <p className="text-xs text-gray-500">High-risk patients in each weekly batch</p>
+      <div className="mt-4 h-48">
+        {failed ? <p className="text-sm text-gray-500">The trend couldn’t load.</p>
+          : !history ? <div className="h-full animate-pulse rounded-lg bg-gray-100" />
+          : history.length < 2 ? <p className="text-sm text-gray-500">A trend appears after two weekly batches.</p>
+          : (
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={history} margin={{ top: 8, right: 16, left: -18, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f0f0f0" />
+                <XAxis dataKey="week_label" tick={{ fill: '#6b7280', fontSize: 12 }} axisLine={false} tickLine={false} padding={{ left: 12, right: 12 }} />
+                <YAxis domain={[yMin, yMax]} ticks={yTicks} allowDecimals={false} tick={{ fill: '#6b7280', fontSize: 12 }} axisLine={false} tickLine={false} />
+                <Tooltip contentStyle={{ borderRadius: 8, border: '1px solid #e5e7eb', fontSize: 13 }} />
+                <Line type="monotone" dataKey="high_count" name="High-risk patients" stroke={colour} strokeWidth={3}
+                  dot={{ fill: colour, strokeWidth: 2, r: 4 }} activeDot={{ r: 6, fill: colour, strokeWidth: 0 }} />
+              </LineChart>
+            </ResponsiveContainer>
+          )}
+      </div>
+    </section>
   );
 }
 
@@ -139,37 +185,9 @@ export default function Overview() {
           </ul>
         </section>
 
-        <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <h2 className="text-base font-semibold text-ns-navy">Insurer mix</h2>
-          <p className="text-xs text-gray-500">Who pays for these patients</p>
-          <ul className="mt-4 space-y-2.5 text-sm">
-            {(data.insurer_mix || []).map((m) => (
-              <li key={m.id || 'none'}>
-                <div className="flex justify-between"><span className="text-gray-700">{m.name}</span>
-                  <span className="font-semibold text-gray-900">{m.count.toLocaleString()}</span></div>
-                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-gray-100">
-                  <div className="h-full rounded-full bg-ns-navy/70" style={{ width: `${pct(m.count)}%` }} />
-                </div>
-              </li>
-            ))}
-            {!(data.insurer_mix || []).length && <li className="text-gray-500">No patients yet.</li>}
-          </ul>
-        </section>
+        <HighRiskTrend />
       </div>
 
-      {data.staff && (
-        <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <div className="text-sm text-gray-700">
-            <span className="font-semibold text-gray-900">{data.staff.doctors}</span> doctors registered for alerts and{' '}
-            <span className="font-semibold text-gray-900">{data.staff.nurses}</span> nurses.
-          </div>
-          {can(STAFF_ROLES) && (
-            <Link to="/staff" className="inline-flex items-center gap-1 text-sm font-semibold text-ns-navy hover:underline">
-              Staff and workload <ChevronRight size={15} />
-            </Link>
-          )}
-        </section>
-      )}
     </div>
   );
 }

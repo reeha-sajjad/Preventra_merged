@@ -182,22 +182,38 @@ export function filledFieldCount(form) {
 // Layout primitives
 // ---------------------------------------------------------------------------
 
-export function FormSection({ title, subtitle, aside, children, columns = 3 }) {
+export function FormSection({ title, subtitle, aside, children, columns = 3, collapsible = false, defaultOpen = true }) {
   const grid = columns === 2
     ? 'grid-cols-1 sm:grid-cols-2'
     : columns === 4
       ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
       : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
+  // An optional section folds away; what is in it still counts when closed.
+  if (collapsible) {
+    return (
+      <details className="group overflow-hidden rounded-xl border border-[#dfe7e9] bg-white shadow-[0_1px_3px_rgba(14,27,42,.06)]" open={defaultOpen}>
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-6 py-4 [&::-webkit-details-marker]:hidden">
+          <div className="flex items-center gap-2.5">
+            <span aria-hidden="true" className="text-[13px] text-[#5a6b78] transition-transform group-open:rotate-90">▸</span>
+            <h3 className="m-0 font-display text-[16px] font-semibold text-[#0e1b2a]">{title}</h3>
+            {subtitle && <span className="text-[13px] text-[#5a6b78]">{subtitle}</span>}
+          </div>
+          {aside}
+        </summary>
+        <div className={`grid border-t border-[#f0f4f8] px-6 pb-6 pt-5 ${grid} gap-5`}>{children}</div>
+      </details>
+    );
+  }
   return (
-    <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-      <div className="bg-gray-50 border-b border-gray-200 px-6 py-3 flex items-center justify-between gap-4">
+    <div className="overflow-hidden rounded-xl border border-[#dfe7e9] bg-white shadow-[0_1px_3px_rgba(14,27,42,.06)]">
+      <div className="flex items-center justify-between gap-4 px-6 pt-5">
         <div>
-          <h3 className="font-semibold text-gray-700 text-sm uppercase tracking-wide">{title}</h3>
-          {subtitle && <p className="text-xs text-gray-500 mt-0.5 normal-case">{subtitle}</p>}
+          <h3 className="m-0 font-display text-[16px] font-semibold text-[#0e1b2a]">{title}</h3>
+          {subtitle && <p className="m-0 mt-0.5 text-[13px] text-[#5a6b78]">{subtitle}</p>}
         </div>
         {aside}
       </div>
-      <div className={`p-6 grid ${grid} gap-5`}>{children}</div>
+      <div className={`grid px-6 pb-6 pt-4 ${grid} gap-5`}>{children}</div>
     </div>
   );
 }
@@ -414,8 +430,8 @@ export function identityPayload(identity) {
 export function IdentityFields({ identity, set, reference }) {
   return (
     <FormSection
-      title="Patient & Diagnosis"
-      subtitle="Needed to add the patient to the list. A risk score can be calculated without them."
+      title="Which patient is this for?"
+      subtitle="Leave the ID blank for a new patient."
     >
       {reference ? (
         <div className="sm:col-span-2 lg:col-span-3">
@@ -425,7 +441,7 @@ export function IdentityFields({ identity, set, reference }) {
               type="text"
               aria-label="Your reference"
               maxLength={200}
-              placeholder="e.g. a hospital record number, or a patient id such as PT-12345678"
+              placeholder="Hospital record number or patient ID"
               value={identity.external_ref ?? ''}
               onChange={(e) => set('external_ref')(e.target.value === '' ? null : e.target.value)}
               onBlur={(e) => reference.onLookup(e.target.value, false)}
@@ -444,7 +460,7 @@ export function IdentityFields({ identity, set, reference }) {
               disabled={reference.busy || !String(identity.external_ref ?? '').trim()}
               className="px-4 py-2 text-sm font-semibold border border-gray-300 rounded-lg text-gray-800 hover:bg-gray-50 disabled:opacity-60 disabled:cursor-not-allowed shrink-0"
             >
-              {reference.busy ? 'Looking up...' : 'Fill from patient list'}
+              {reference.busy ? 'Looking up...' : 'Fill from my list'}
             </button>
           </div>
           <p id="reference-status" aria-live="polite" className="text-xs text-gray-600 mt-1">
@@ -488,7 +504,10 @@ export function getScoreColor(band) {
 // cannot drift apart the way the inlined UCI copies did.
 // ---------------------------------------------------------------------------
 
-export function MimicPatientForm({ form, set, categoricals, showDischargeDate = true }) {
+// `step` shows one part of the form at a time (Check readmission risk's steps): 'stay', 'history'
+// or 'tests'. Left out, the whole form shows, as on Update patient.
+export function MimicPatientForm({ form, set, categoricals, showDischargeDate = true, step }) {
+  const show = (part) => !step || step === part;
   const cats = categoricals || FALLBACK_CATEGORICALS;
   const cci = charlsonScore(form);
   const destination = dischargeDestinationOf(form);
@@ -501,7 +520,8 @@ export function MimicPatientForm({ form, set, categoricals, showDischargeDate = 
 
   return (
     <>
-      <FormSection title="Patient & Admission">
+      {show('stay') && <>
+      <FormSection title="About the patient">
         {showDischargeDate && (
           <DateField label="Discharge Date" value={form.discharge_date} onChange={set('discharge_date')} />
         )}
@@ -531,7 +551,7 @@ export function MimicPatientForm({ form, set, categoricals, showDischargeDate = 
         />
       </FormSection>
 
-      <FormSection title="This Hospitalisation">
+      <FormSection title="This stay">
         {STAY_FIELDS.filter((f) => f.key !== 'anchor_age').map((f) => (
           <NumberField
             key={f.key}
@@ -546,7 +566,10 @@ export function MimicPatientForm({ form, set, categoricals, showDischargeDate = 
         ))}
       </FormSection>
 
-      <FormSection title="Utilisation History">
+      </>}
+
+      {show('history') && <>
+      <FormSection title="Previous stays">
         {UTILISATION_FIELDS.map((f) => (
           <NumberField
             key={f.key}
@@ -563,7 +586,7 @@ export function MimicPatientForm({ form, set, categoricals, showDischargeDate = 
         ))}
       </FormSection>
 
-      <FormSection title="Medications">
+      <FormSection title="Medicines" subtitle="Optional" collapsible defaultOpen={false}>
         {MEDICATION_COUNT_FIELDS.map((f) => (
           <NumberField
             key={f.key}
@@ -579,8 +602,8 @@ export function MimicPatientForm({ form, set, categoricals, showDischargeDate = 
       </FormSection>
 
       <FormSection
-        title="Comorbidities (Charlson)"
-        subtitle="Tick every condition on the problem list. The score is derived server-side, never typed."
+        title="Long-term conditions"
+        subtitle="Tick every condition on their problem list."
         columns={3}
         aside={
           <div className="text-right shrink-0">
@@ -600,15 +623,21 @@ export function MimicPatientForm({ form, set, categoricals, showDischargeDate = 
         ))}
       </FormSection>
 
+      </>}
+
+      {show('tests') && (
       <FormSection
-        title="Laboratory Results"
-        subtitle="Leave blank where a test was not run — the model handles a missing lab natively."
+        title="Tests"
+        subtitle="Optional. Leave blank if a test wasn’t done."
         columns={4}
+        collapsible={!step}
+        defaultOpen={false}
       >
         {LAB_FIELDS.map((f) => (
           <LabField key={f.key} field={f} value={form[f.key]} onChange={set(f.key)} />
         ))}
       </FormSection>
+      )}
     </>
   );
 }

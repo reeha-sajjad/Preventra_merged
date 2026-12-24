@@ -13,7 +13,7 @@
 // weekly trend (or their page, for the roles that give a reason first), or the
 // Patients worklist with its query parameters set.
 
-import { can, CONSOLE_ROLES, OVERVIEW_ROLES, REASON_ROLES, STAFF_ROLES } from '../roles';
+import { can, CONSOLE_ROLES, OUTCOME_ROLES, OVERVIEW_ROLES, REASON_ROLES, STAFF_ROLES } from '../roles';
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -54,7 +54,7 @@ const TREND_PATTERNS = [
 const PAGES = [
   [/\bPatients page\b/g, '/patients', () => true],
   [/\bStaff page\b/g, '/staff', () => can(STAFF_ROLES)],
-  [/\bAnalytics(?: page)?\b/g, '/analytics', () => true],
+  [/\bAnalytics(?: page)?\b/g, '/outcomes', () => can(OUTCOME_ROLES)],
   [/\bOverview(?: page)?\b/g, '/', () => can(OVERVIEW_ROLES)],
   [/\b(?:Clinician|Doctor) Console\b/gi, '/doctor', () => can(CONSOLE_ROLES)],
 ];

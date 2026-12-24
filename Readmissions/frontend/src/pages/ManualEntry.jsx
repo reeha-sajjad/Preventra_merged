@@ -8,14 +8,13 @@ import { can, ADD_PATIENT_ROLES, SOURCE_ROLES } from '../roles';
 import RiskBadge from '../components/shared/RiskBadge';
 import InsurerPicker from '../components/insurance/InsurerPicker';
 import PharmacySelect from '../components/pharmacy/PharmacySelect';
-import DriverCard from '../components/shared/DriverCard';
 import ClinicalGate from '../components/shared/ClinicalGate';
 import {
   MimicPatientForm, IdentityFields, emptyForm, emptyIdentity, identityPayload,
   ALL_FIELD_KEYS, CATEGORICAL_FIELDS, ENCOUNTER_FLAGS, MEDICATION_FLAGS, COMORBIDITIES,
 } from '../components/shared/PatientFormFields';
 import {
-  UserPlus, Loader2, AlertCircle, CheckCircle, Info, Download, Upload, ArrowRight,
+  Loader2, AlertCircle, CheckCircle, Info, Download, Upload,
 } from 'lucide-react';
 
 // A blank is unknown, not zero (see PatientFormFields): only supplied fields are sent.
@@ -101,21 +100,6 @@ function AddNote() {
   );
 }
 
-function Tab({ active, onClick, children }) {
-  return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={active}
-      onClick={onClick}
-      className={`px-4 py-2 text-sm font-semibold border-b-2 -mb-px transition-colors ${
-        active ? 'border-ns-navy text-ns-navy' : 'border-transparent text-gray-600 hover:text-gray-900'}`}
-    >
-      {children}
-    </button>
-  );
-}
-
 function ErrorBox({ title, children }) {
   return (
     <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-start space-x-3 text-red-800">
@@ -131,7 +115,9 @@ function ErrorBox({ title, children }) {
 // ---------------------------------------------------------------------------
 // Type the details in
 // ---------------------------------------------------------------------------
-function TypedPatient({ categoricals, canAdd }) {
+const STEPS = ['Patient', 'This stay', 'History', 'Tests (optional)'];
+
+function TypedPatient({ categoricals, canAdd, onUpload }) {
   const [form, setForm] = useState(blankForm);
   const [identity, setIdentity] = useState(emptyIdentity);
   const [calculating, setCalculating] = useState(false);
@@ -140,6 +126,7 @@ function TypedPatient({ categoricals, canAdd }) {
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState(null);
   const [added, setAdded] = useState(null);
+  const [step, setStep] = useState(0);              // 0 Patient, 1 This stay, 2 History, 3 Tests
 
   // The patient the reference names, when it is one on the caller's list.
   // { status: loading | found | missing | reason | dismissed | error, id, data?, reasons?, message? }
@@ -294,7 +281,7 @@ function TypedPatient({ categoricals, canAdd }) {
 
   const missing = result ? missingForAdd(result.sent) : [];
 
-  let status = 'Type a patient id from your list (such as PT-12345678) to fill in their details.';
+  let status = 'Enter an ID from your list and we’ll fill in what we already have.';
   if (lookup?.status === 'loading') status = `Looking up ${lookup.id}...`;
   else if (lookup?.status === 'found' && linked) {
     status = (
@@ -334,149 +321,152 @@ function TypedPatient({ categoricals, canAdd }) {
   const scoreGap = result?.linked && typeof result.linked.list?.risk_score === 'number'
     ? Math.abs(Number(result.risk_score) - result.linked.list.risk_score) : null;
 
+  const BAND = { high: '#c62828', medium: '#b45309', low: '#2e7d32' };
+  const bandInk = (b) => BAND[String(b || '').toLowerCase()] || '#0e1b2a';
+  const PRIMARY = 'flex h-12 w-full items-center justify-center gap-2 rounded-[10px] border-0 bg-[#0e1b2a] text-[15px] font-semibold text-white hover:bg-[#1d3046] disabled:cursor-not-allowed disabled:opacity-60';
+  const SECONDARY = 'flex h-12 w-full items-center justify-center gap-2 rounded-[10px] border border-[#789aa2] bg-white text-[15px] font-medium text-[#0e1b2a] hover:bg-[#f3f7f8]';
+  const last = STEPS.length - 1;
+  const goTo = (n) => { setStep(n); window.scrollTo?.({ top: 0, behavior: 'smooth' }); };
+  const submit = (e) => {
+    if (step < last) { e.preventDefault(); goTo(step + 1); return; }
+    calculate(e);
+  };
+  const review = () => { setResult(null); setAdded(null); setAddError(null); goTo(1); };
+  const startOver = () => { reset(); goTo(0); };
+
+  if (result) {
+    return (
+      <div className="grid items-start gap-5 text-[#0e1b2a] lg:grid-cols-3 animate-in fade-in duration-300">
+        <section className="flex flex-col gap-[22px] rounded-xl border border-[#dfe7e9] bg-white p-6 shadow-[0_1px_3px_rgba(14,27,42,.06)] lg:col-span-2">
+          <div className="flex items-start justify-between gap-5">
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[12px] font-semibold uppercase tracking-[.06em] text-[#5a6b78]">Risk of readmission within 30 days</span>
+              <div className="flex items-baseline gap-3">
+                <span className="font-display text-[56px] font-semibold leading-none" style={{ color: bandInk(result.risk_band) }}>
+                  {parseFloat(result.risk_score).toFixed(1)}%
+                </span>
+                <span className="text-[18px] font-semibold" style={{ color: bandInk(result.risk_band) }}>{result.risk_band} risk</span>
+              </div>
+            </div>
+            {scoreGap !== null && (
+              <span className="whitespace-nowrap rounded-[10px] bg-[#fff3e0] px-3 py-2 text-[13px] text-[#92400e]">
+                {scoreGap < 0.05 ? 'Same as at discharge' : `Was ${result.linked.list.risk_score.toFixed(1)}% at discharge`}
+              </span>
+            )}
+          </div>
+          <div className="flex flex-col">
+            <h2 className="m-0 mb-1 font-display text-[16px] font-semibold">Main reasons</h2>
+            {(result.drivers || []).map((d, i) => (
+              <div key={i} className="grid grid-cols-[28px_1fr] items-start gap-3.5 border-t border-[#f0f4f8] py-3.5">
+                <span className="grid h-7 w-7 place-items-center rounded-full bg-[#fdecea] text-[13px] font-semibold text-[#c62828]">{i + 1}</span>
+                <div className="flex flex-col gap-[3px]">
+                  <span className="text-[15px] font-semibold">{d.label}{d.value !== null && d.value !== undefined && d.value !== '' ? ` (${d.value})` : ''}</span>
+                  {d.explanation && <span className="text-[13px] text-[#5a6b78]">{d.explanation}</span>}
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-1 border-t border-[#f0f4f8] pt-3.5 text-[13px] text-[#5a6b78]">
+            <span>
+              {scoreGap !== null && scoreGap >= 0.05
+                ? (['none', 'feed'].includes(result.linked.basis)
+                  ? 'Their full details aren’t held here, so this can differ from their list score.'
+                  : result.linked.changed ? 'Differs from their list score because of the details you changed.' : 'Their list score used older details.')
+                : result.linked ? `Not saved. ${result.linked.id}'s score on your list is unchanged.` : 'Not saved yet.'}
+            </span>
+            <button type="button" onClick={review} className="ml-auto border-0 bg-transparent p-0 text-[13px] font-medium text-[#21836d] underline">Review details</button>
+          </div>
+        </section>
+
+        <aside className="flex flex-col gap-3 rounded-xl border border-[#dfe7e9] bg-white p-6 shadow-[0_1px_3px_rgba(14,27,42,.06)]">
+          <h2 className="m-0 mb-1 font-display text-[16px] font-semibold">What to do next</h2>
+          {result.onList ? (
+            <>
+              <p className="m-0 text-[13px] text-[#5a6b78]">{result.onList} is already on your list. To save a new score, open them and use Re-evaluate.</p>
+              <Link to={`/patients/${encodeURIComponent(result.onList)}`} className={`${PRIMARY} no-underline`}>Open their record</Link>
+            </>
+          ) : added ? (
+            <>
+              <p className="m-0 flex items-center gap-1 text-[13px] font-medium text-green-800"><CheckCircle size={14} /> Added as {added.patient_id}.</p>
+              <Link to={`/patients/${encodeURIComponent(added.patient_id)}`} className={`${PRIMARY} no-underline`}>Open their record</Link>
+            </>
+          ) : canAdd ? (
+            <>
+              <button type="button" onClick={add} disabled={adding || missing.length > 0}
+                title={missing.length ? `Needs ${missing.join(' and ')}` : undefined} className={PRIMARY}>
+                {adding ? <><Loader2 size={16} className="animate-spin" />Adding...</> : 'Add to your list'}
+              </button>
+              {missing.length > 0 && <p className="m-0 text-[13px] text-[#5a6b78]">To add them, fill in {missing.join(' and ')} and calculate again.</p>}
+            </>
+          ) : <AddNote />}
+          {addError && <p className="m-0 text-[13px] text-red-700">{addError}</p>}
+          <button type="button" onClick={startOver} className={SECONDARY}>Check another patient</button>
+        </aside>
+      </div>
+    );
+  }
+
   return (
-    <>
-      <IdentityFields identity={identity} set={setId}
-        reference={{ onLookup: runLookup, busy: lookup?.status === 'loading', status, below }} />
-      <form onSubmit={calculate} className="space-y-5">
-        {canAdd && !onList && (
-          <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-            <h3 className="mb-1 text-base font-semibold text-ns-navy">Insurance and pharmacy</h3>
-            <p className="mb-3 text-xs text-gray-500">
-              Who pays for this patient and where they fill prescriptions. Their insurer and pharmacy see them
-              once they’re added. This isn’t the “Insurance” type further down, which only feeds the risk score.
-            </p>
+    <div className="flex flex-col gap-5 text-[#0e1b2a]">
+      <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
+      <ol className="m-0 flex min-w-0 flex-1 list-none items-center gap-3 p-0" aria-label="Steps">
+        {STEPS.map((label, i) => {
+          const done = i < step;
+          const here = i === step;
+          return (
+            <li key={label} className="flex flex-1 items-center gap-2.5" aria-current={here ? 'step' : undefined}>
+              <button type="button" onClick={() => i < step && goTo(i)} disabled={i > step}
+                className="flex items-center gap-2 border-0 bg-transparent p-0 disabled:cursor-default">
+                <span className={`grid h-6 w-6 place-items-center rounded-full text-[12px] font-semibold ${
+                  done ? 'bg-[#21836d] text-white' : here ? 'bg-[#0e1b2a] text-white' : 'border border-[#dfe7e9] bg-white text-[#5a6b78]'}`}>
+                  {done ? '✓' : i + 1}
+                </span>
+                <span className={`whitespace-nowrap text-[13px] ${here ? 'font-semibold' : 'text-[#5a6b78]'}`}>{label}</span>
+              </button>
+              {i < last && <span className={`h-0.5 flex-1 rounded ${done ? 'bg-[#21836d]' : 'bg-[#dfe7e9]'}`} />}
+            </li>
+          );
+        })}
+      </ol>
+      <button type="button" onClick={onUpload}
+        className="border-0 bg-transparent p-0 text-[13px] font-medium text-[#21836d] underline">Upload a spreadsheet instead</button>
+      </div>
+
+      {step === 0 && (
+        <IdentityFields identity={identity} set={setId}
+          reference={{ onLookup: runLookup, busy: lookup?.status === 'loading', status, below }} />
+      )}
+      <form onSubmit={submit} className="space-y-5">
+        {step === 0 && canAdd && !onList && (
+          <section className="rounded-xl border border-[#dfe7e9] bg-white px-6 pb-6 pt-5 shadow-[0_1px_3px_rgba(14,27,42,.06)]">
+            <h3 className="m-0 font-display text-[16px] font-semibold text-[#0e1b2a]">Insurance and pharmacy</h3>
+            <p className="m-0 mb-4 mt-0.5 text-[13px] text-[#5a6b78]">Their insurer and pharmacy see them once they’re added.</p>
             <InsurerPicker value={payer} onChange={setPayer} idPrefix="add-payer" />
             <div className="mt-3 sm:w-1/2 sm:pr-1.5"><PharmacySelect value={pharmacyId} onChange={setPharmacyId} /></div>
           </section>
         )}
-        <MimicPatientForm form={form} set={set} categoricals={categoricals} showDischargeDate={false} />
+        {step > 0 && (
+          <MimicPatientForm form={form} set={set} categoricals={categoricals} showDischargeDate={false}
+            step={['stay', 'history', 'tests'][step - 1]} />
+        )}
 
         {error && <ErrorBox title="Could not calculate">{error}</ErrorBox>}
 
-        <div className="flex flex-wrap items-center justify-end gap-4">
-          {linked?.basis === 'stored' && (
-            <span className="text-sm text-gray-600">Filled from {lookup.id}. Nothing is saved.</span>
-          )}
-          <button
-            type="submit"
-            disabled={calculating}
-            className="px-8 py-3 bg-ns-navy text-white rounded-xl font-semibold hover:bg-blue-900 transition-colors shadow-sm focus:ring-2 focus:ring-offset-2 focus:ring-ns-navy disabled:opacity-60 disabled:cursor-not-allowed flex items-center space-x-2"
-          >
-            {calculating
-              ? <><Loader2 size={18} className="animate-spin" /><span>Calculating...</span></>
-              : <span>Calculate risk</span>}
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[#f0f4f8] pt-2">
+          {step > 0
+            ? <button type="button" onClick={() => goTo(step - 1)} className="rounded-[10px] border-0 bg-transparent px-[18px] py-3 text-[15px] font-medium text-[#0e1b2a] hover:bg-white">Back</button>
+            : <span />}
+          <div className="flex items-center gap-4">
+            {linked?.basis === 'stored' && <span className="text-[13px] text-[#5a6b78]">Filled from {lookup.id}.</span>}
+            <button type="submit" disabled={calculating}
+              className="flex items-center gap-2 rounded-[10px] border-0 bg-[#0e1b2a] px-[18px] py-3 text-[15px] font-semibold text-white hover:bg-[#1d3046] disabled:cursor-not-allowed disabled:opacity-60">
+              {calculating ? <><Loader2 size={18} className="animate-spin" />Calculating...</>
+                : step < last ? `Next: ${STEPS[step + 1].replace(' (optional)', '').toLowerCase()}` : 'Calculate risk'}
+            </button>
+          </div>
         </div>
       </form>
-
-      {result && (
-        <div className="space-y-5 animate-in slide-in-from-bottom-4 fade-in duration-500">
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
-            <h2 className="text-base font-semibold text-ns-navy mb-1">Risk result</h2>
-            <p className="text-xs text-gray-600 mb-4">
-              {result.linked
-                ? `Calculated only. Nothing is saved, and ${result.linked.id}'s score on the list is unchanged.`
-                : 'Calculated only. This patient is not on any list.'}
-            </p>
-            <div className="flex items-center justify-center space-x-10 py-2">
-              <div className="flex flex-col items-center">
-                <span className="text-sm text-gray-600 mb-1">Risk score</span>
-                <span className="text-6xl font-black text-ns-navy">{parseFloat(result.risk_score).toFixed(1)}%</span>
-              </div>
-              <div className="h-16 w-px bg-gray-200" />
-              <div className="flex flex-col items-center space-y-2">
-                <span className="text-sm text-gray-600">Risk band</span>
-                <RiskBadge riskBand={result.risk_band} size="md" />
-              </div>
-            </div>
-            {scoreGap !== null && (
-              <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm text-gray-700">
-                <span>On the list at discharge: {result.linked.list.risk_score.toFixed(1)}%</span>
-                <RiskBadge riskBand={result.linked.list.risk_band} size="sm" />
-                <span>
-                  {scoreGap < 0.05
-                    ? 'Same as their score on the list.'
-                    : ['none', 'feed'].includes(result.linked.basis)
-                      ? "Their model inputs aren't held here, so this can differ from the list."
-                      : result.linked.changed
-                        ? 'Differs from the list because of the values changed above.'
-                        : 'Differs from their score on the list, which came from an earlier scoring.'}
-                </span>
-              </div>
-            )}
-          </div>
-
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
-            <h3 className="text-base font-semibold text-ns-navy mb-4 border-b pb-2">Top 3 risk drivers</h3>
-            <div className="space-y-3">
-              {(result.drivers || []).map((d, i) => (
-                <DriverCard key={i} label={d.label} value={d.value} explanation={d.explanation}
-                  category={d.category} riskBand={result.risk_band} />
-              ))}
-            </div>
-          </div>
-
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            {result.onList ? (
-              <p className="text-sm text-gray-800">
-                <span className="font-medium">{result.onList} is already on your patient list, so they can&apos;t be added again.</span>
-                {' '}To save a new score, open them and use Re-evaluate or Update patient.
-              </p>
-            ) : (
-            <div>
-              <p className="font-medium text-gray-800">Add this patient to the patient list?</p>
-              {!canAdd && <AddNote />}
-              {canAdd && missing.length > 0 && (
-                <p className="text-sm text-gray-600 mt-0.5">
-                  To add them, fill in {missing.join(' and ')} above and calculate again.
-                </p>
-              )}
-              {canAdd && missing.length === 0 && !added && (
-                <p className="text-sm text-gray-600 mt-0.5">
-                  They are filed under your hospital, not yet assigned to a doctor, and scored again by the server.
-                </p>
-              )}
-              {addError && <p className="text-sm text-red-700 mt-1">{addError}</p>}
-              {added && (
-                <p className="text-sm text-green-800 font-medium mt-1 flex items-center gap-1">
-                  <CheckCircle size={14} /> Added as {added.patient_id}.
-                </p>
-              )}
-            </div>
-            )}
-            <div className="flex items-center space-x-3">
-              <button type="button" onClick={reset}
-                className="px-4 py-2 text-sm font-medium border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors">
-                New patient
-              </button>
-              {result.onList && (
-                <Link to={`/patients/${encodeURIComponent(result.onList)}`}
-                  className="group px-5 py-2 bg-ns-navy text-white rounded-lg text-sm font-semibold hover:bg-blue-900 transition-colors flex items-center space-x-2">
-                  <span>Open patient</span>
-                  <ArrowRight size={16} className="group-hover:translate-x-0.5 transition-transform" />
-                </Link>
-              )}
-              {!result.onList && canAdd && (added ? (
-                <Link to={`/patients/${encodeURIComponent(added.patient_id)}`}
-                  className="group px-5 py-2 bg-ns-navy text-white rounded-lg text-sm font-semibold hover:bg-blue-900 transition-colors flex items-center space-x-2">
-                  <span>Open patient</span>
-                  <ArrowRight size={16} className="group-hover:translate-x-0.5 transition-transform" />
-                </Link>
-              ) : (
-                <button type="button" onClick={add} disabled={adding || missing.length > 0}
-                  title={missing.length ? `Needs ${missing.join(' and ')}` : undefined}
-                  className="px-5 py-2 bg-ns-navy text-white rounded-lg text-sm font-semibold hover:bg-blue-900 transition-colors flex items-center space-x-2 disabled:opacity-60 disabled:cursor-not-allowed">
-                  {adding
-                    ? <><Loader2 size={16} className="animate-spin" /><span>Adding...</span></>
-                    : <span>Add to patient list</span>}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-    </>
+    </div>
   );
 }
 
@@ -548,8 +538,7 @@ function UploadedPatients({ canAdd }) {
     <div className="space-y-5">
       <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 space-y-4">
         <p className="text-sm text-gray-700">
-          Upload a CSV with one patient per row (1 to 500 rows). Each row is checked and scored; nothing is saved
-          until you choose to add them.
+          One patient per row, up to 500. Nothing is saved until you add them.
         </p>
         <div className="flex flex-wrap gap-3">
           <button type="button" onClick={downloadTemplate}
@@ -632,7 +621,7 @@ function UploadedPatients({ canAdd }) {
                 </div>
                 {!added && (
                   <button type="button" onClick={add} disabled={adding || bad.length > 0 || incomplete.length > 0}
-                    className="px-5 py-2 bg-ns-navy text-white rounded-lg text-sm font-semibold hover:bg-blue-900 transition-colors flex items-center space-x-2 disabled:opacity-60 disabled:cursor-not-allowed">
+                    className="px-5 py-2 bg-ns-navy text-white rounded-lg text-sm font-semibold hover:bg-blue-900 transition-colors flex items-center justify-center space-x-2 disabled:opacity-60 disabled:cursor-not-allowed">
                     {adding
                       ? <><Loader2 size={16} className="animate-spin" /><span>Adding...</span></>
                       : <span>Add {rows.length} patient{rows.length === 1 ? '' : 's'} to the list</span>}
@@ -669,28 +658,20 @@ export default function ManualEntry() {
   const canAdd = MANUAL_ENTRY_ENABLED && can(ADD_PATIENT_ROLES);
 
   return (
-    <div className="p-4 sm:p-6 max-w-5xl mx-auto space-y-6 pb-16 animate-in fade-in duration-500">
-      <div className="border-b border-gray-200 pb-4">
-        <div className="flex items-center space-x-3">
-          <UserPlus className="text-ns-navy" size={28} />
-          <div>
-            <h1 className="text-xl font-semibold text-ns-navy">Score a patient</h1>
-            <p className="text-gray-600 mt-0.5 text-sm">
-              Get a readmission risk score for a patient who is not on your list, by typing their details or
-              uploading a file. Calculating saves nothing.
-            </p>
-          </div>
-        </div>
+    <div className="px-4 pb-16 pt-6 text-[#0e1b2a] sm:px-8 animate-in fade-in duration-500">
+      <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-5">
+        {tab === 'type'
+          ? <TypedPatient categoricals={categoricals} canAdd={canAdd} onUpload={() => setTab('upload')} />
+          : (
+            <>
+              <div className="flex justify-end">
+                <button type="button" onClick={() => setTab('type')}
+                  className="border-0 bg-transparent p-0 text-[13px] font-medium text-[#21836d] underline">Check one patient instead</button>
+              </div>
+              <UploadedPatients canAdd={canAdd} />
+            </>
+          )}
       </div>
-
-      <div className="flex border-b border-gray-200" role="tablist">
-        <Tab active={tab === 'type'} onClick={() => setTab('type')}>Type details</Tab>
-        <Tab active={tab === 'upload'} onClick={() => setTab('upload')}>Upload a CSV</Tab>
-      </div>
-
-      {tab === 'type'
-        ? <TypedPatient categoricals={categoricals} canAdd={canAdd} />
-        : <UploadedPatients canAdd={canAdd} />}
     </div>
   );
 }

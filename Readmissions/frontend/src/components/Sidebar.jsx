@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { LayoutDashboard, HeartPulse, BarChart, UserPlus, Info, Stethoscope, UsersRound, ClipboardList, X,
-         FlaskConical, Settings, CalendarClock, Pill, List, Target, ChevronLeft, ChevronRight, Building2 } from 'lucide-react';
+         FlaskConical, Settings, CalendarClock, Pill, List, ChevronLeft, ChevronRight, Building2 } from 'lucide-react';
 import { getFollowUpsWaiting, FOLLOWUPS_CHANGED } from '../api';
 import { readClaims } from '../api/auth';
 import { can, INSURER_ROLES, OVERVIEW_ROLES, STAFF_ROLES, CONSOLE_ROLES, STUDIO_ROLES, MY_PATIENTS_ROLES, FOLLOWUP_HANDLE_ROLES,
@@ -57,28 +57,36 @@ export default function Sidebar({ open = false, onClose = () => {} }) {
     { name: role === 'caretaker' ? 'People I care for' : 'My health', path: '/', icon: <HeartPulse size={20} /> },
     { name: 'Settings', path: '/settings', icon: <Settings size={20} /> },
   ] : [
-    ...(can(INSURER_ROLES) ? [{ name: 'Members', path: '/', icon: <UsersRound size={20} /> },
-                              { name: 'All members', path: '/patients', icon: <List size={20} /> }]
-      : can(OVERVIEW_ROLES) ? [{ name: 'Overview', path: '/', icon: <LayoutDashboard size={20} /> }] : []),
-    ...(can(MY_PATIENTS_ROLES) ? [{ name: 'My patients', path: '/', icon: <LayoutDashboard size={20} /> }] : []),
+    // Overview, Analytics and System: the same headings, in the same places, as GLP-1's menu.
+    ...(can(INSURER_ROLES) ? [{ name: 'Members', path: '/', icon: <UsersRound size={20} />, group: 'Overview' },
+                              { name: 'All members', path: '/patients', icon: <List size={20} />, group: 'Overview' }]
+      : can(OVERVIEW_ROLES) ? [{ name: 'Overview', path: '/', icon: <LayoutDashboard size={20} />, group: 'Overview' }] : []),
+    ...(can(MY_PATIENTS_ROLES) ? [{ name: 'My patients', path: '/', icon: <LayoutDashboard size={20} />, group: 'Overview' }] : []),
     // A pharmacy's patient list is its home page.
-    ...(can(PHARMACY_ROLES) ? [{ name: 'Pharmacy', path: '/', icon: <Pill size={20} /> }]
+    ...(can(PHARMACY_ROLES) ? [{ name: 'Pharmacy', path: '/', icon: <Pill size={20} />, group: 'Overview' }]
       : can(INSURER_ROLES) ? []                              // "All members", above
-      : [{ name: 'Patients', path: '/patients', icon: <ClipboardList size={20} /> }]),
-    ...(can(STAFF_ROLES) ? [{ name: 'Staff', path: '/staff', icon: <UsersRound size={20} /> }] : []),
+      : [{ name: 'Patients', path: '/patients', icon: <ClipboardList size={20} />, group: 'Overview' }]),
+    ...(can(STAFF_ROLES) ? [{ name: 'Staff', path: '/staff', icon: <UsersRound size={20} />, group: 'Overview' }] : []),
     ...(can(FOLLOWUP_HANDLE_ROLES)
-      ? [{ name: 'Follow-ups', path: '/follow-ups', icon: <CalendarClock size={20} />, badge: waiting }] : []),
-    ...(can(OUTCOME_ROLES) ? [{ name: 'Outcomes', path: '/outcomes', icon: <Target size={20} /> }] : []),
+      ? [{ name: 'Follow-ups', path: '/follow-ups', icon: <CalendarClock size={20} />, badge: waiting, group: 'Overview' }] : []),
+    ...(can(CONSOLE_ROLES) ? [{ name: 'Clinician Console', path: '/doctor', icon: <Stethoscope size={20} />, group: 'Overview' }] : []),
     ...(can(SCORE_ROLES)
-      ? [{ name: 'Score a patient', path: '/manual-entry', icon: <UserPlus size={20} /> }]
+      ? [{ name: 'Check risk', path: '/manual-entry', icon: <UserPlus size={20} />, group: 'Overview' }]
       : []),
-    { name: 'Analytics', path: '/analytics', icon: <BarChart size={20} /> },
-    ...(can(STUDIO_ROLES) ? [{ name: 'Model Studio', path: '/model-studio', icon: <FlaskConical size={20} /> }] : []),
-    ...(can(CONSOLE_ROLES) ? [{ name: 'Clinician Console', path: '/doctor', icon: <Stethoscope size={20} /> }] : []),
-    ...(can(ABOUT_ROLES) ? [{ name: 'About Preventra', path: '/about', icon: <Info size={20} /> }] : []),
+    // Analytics is the Outcomes page (/outcomes); the old charts page was folded into it and the Overview.
+    ...(can(OUTCOME_ROLES) ? [{ name: 'Analytics', path: '/outcomes', icon: <BarChart size={20} />, group: 'Analytics' }] : []),
+    ...(can(STUDIO_ROLES) ? [{ name: 'Model Studio', path: '/model-studio', icon: <FlaskConical size={20} />, group: 'Analytics' }] : []),
+    ...(can(ABOUT_ROLES) ? [{ name: 'About Preventra', path: '/about', icon: <Info size={20} />, group: 'System' }] : []),
     // Everyone's own account and password; admins also manage users there.
-    { name: 'Settings', path: '/settings', icon: <Settings size={20} /> },
+    { name: 'Settings', path: '/settings', icon: <Settings size={20} />, group: 'System' },
   ];
+  // Consecutive items with the same group sit under one heading (none for patients and caretakers).
+  const groups = navItems.reduce((out, item) => {
+    const last = out[out.length - 1];
+    if (last && last.name === (item.group || null)) last.items.push(item);
+    else out.push({ name: item.group || null, items: [item] });
+    return out;
+  }, []);
 
   return (
     <>
@@ -132,8 +140,11 @@ export default function Sidebar({ open = false, onClose = () => {} }) {
           </div>
         )}
 
-        <nav className="flex-1 space-y-0.5 overflow-y-auto px-2 py-3">
-          {navItems.map((item) => (
+        <nav className="flex-1 space-y-0.5 overflow-y-auto px-2 py-2">
+          {groups.map((g, gi) => (
+          <React.Fragment key={g.name || gi}>
+            {g.name && !isCollapsed && <div className={`p-nav-section px-3 pb-1 ${gi ? 'pt-4' : 'pt-3'}`}>{g.name}</div>}
+          {g.items.map((item) => (
             <NavLink
               key={item.path}
               to={item.path}
@@ -156,11 +167,14 @@ export default function Sidebar({ open = false, onClose = () => {} }) {
               )}
             </NavLink>
           ))}
+          </React.Fragment>
+          ))}
         </nav>
 
         {/* Renders nothing unless the portal handed over a token; the Role card at the top still names the role. */}
         {/* Switch app, account and sign out: the shared footer, same as GLP-1's. */}
         <AppSwitcher onNavigate={onClose} collapsed={isCollapsed} />
+
 
         {/* Collapse toggle, desktop only (as in GLP-1). */}
         <div className="hidden border-t border-white/10 p-2 md:block">

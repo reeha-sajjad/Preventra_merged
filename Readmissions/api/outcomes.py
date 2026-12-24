@@ -96,7 +96,7 @@ from __future__ import annotations
 
 import math
 import statistics
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import HTTPException
@@ -451,6 +451,41 @@ def _observed_vs_expected(rows: list) -> dict:
                           if n and sum(r[2] for r in items) else None)}
     return {"overall": block(rows),
             "bands": [{"band": b, **block([r for r in rows if r[3] == b])} for b in BANDS]}
+
+
+TREND_DAYS = 30     # the Summary chart: the latest month of finished outcomes
+TREND_POINTS = 4    # one point a week, the last on the month's final day
+
+
+def _trend(rows: list, today) -> dict:
+    """Readmission rate over the latest month, for the chart on the Summary. Each discharge with a
+    known outcome is counted on the day its 30 days after discharge ENDED - when its outcome became
+    final - so every patient counted has a complete outcome. The month is the TREND_DAYS ending on
+    the latest such day (today at most). The points are running totals from the start of the month,
+    readmitted / patients, against the model's prediction (the mean discharge score) for the same
+    patients; the last point covers the whole month."""
+    ended = []
+    for r in rows:
+        d = _as_date(r[1])
+        if d is None:
+            continue
+        ends = d + timedelta(days=MONITORING_DAYS)
+        if ends <= today:
+            ended.append((ends, r))
+    if not ended:
+        return {"weekly": [], "since": None, "until": None}
+    last = max(e for e, _ in ended)
+    first = last - timedelta(days=TREND_DAYS - 1)
+    stops = [first + timedelta(days=7 * k - 1) for k in range(1, TREND_POINTS)] + [last]
+    points = []
+    for until in stops:
+        items = [r for e, r in ended if first <= e <= until]
+        n = len(items)
+        back = sum(1 for r in items if r[4])
+        points.append({"label": until.strftime("%d %b"), "until": until.isoformat(), "known": n, "readmitted": back,
+                       "observed_rate": round(100 * back / n, 1) if n else None,
+                       "expected_rate": round(sum(r[2] for r in items) / n, 1) if n else None})
+    return {"weekly": points, "since": first.isoformat(), "until": last.isoformat()}
 
 
 # ============================================================ who comes back
@@ -1100,6 +1135,7 @@ def page(db, view, user: dict, days: int = 30, today=None) -> dict:
                         "care_team": sum(1 for r in rows if r[5] == "care_team" and not r[6].get("demo"))},
             "demo": sum(1 for r in rows if r[6].get("demo")),
             "demo_effect": _demo_effect(rows),
+            "trend": _trend(rows, today),
         },
         "savings": savings(view, user, rows, batch, facts),
     }
