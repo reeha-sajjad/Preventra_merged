@@ -20,6 +20,8 @@ from bson.errors import InvalidId
 from fastapi import HTTPException
 
 from api import access, auth, doctor_service, risk_watch
+from api.worklist_summary import NEEDS_ATTENTION, is_monitored, needs_attention
+from ingestion import scheduler as hospital_clock
 
 OPEN_ALERT_STATUSES = list(doctor_service._STATUS_OPEN)
 HIGH = "High"
@@ -337,7 +339,6 @@ def me(db, user: dict, scope: Optional[list]) -> dict:
 
 
 # -------------------------------------------------------------- my patients
-NEEDS_ATTENTION = ("action_required", "deteriorating")
 ATTENTION_SHOWN = 8
 _MY_FIELDS = {"_id": 0, "patient_id": 1, "risk_score": 1, "risk_band": 1, "current_score": 1,
               "current_band": 1, "trend_delta": 1, "monitoring_status": 1, "primary_diagnosis": 1,
@@ -372,6 +373,7 @@ def my_patients(db, view, user: dict, batch_dates: list, driver_of) -> dict:
         return out
     rows = list(view["patient_worklist"].find({"batch_date": batch_dates[-1]}, _MY_FIELDS))
     conditions, reasons, attention = {}, {}, []
+    today = hospital_clock.today()
     for r in rows:
         pid = str(r.get("patient_id", "")).strip()
         if not pid:
@@ -385,9 +387,11 @@ def my_patients(db, view, user: dict, batch_dates: list, driver_of) -> dict:
         if reason:
             reasons[reason] = reasons.get(reason, 0) + 1
         status = r.get("monitoring_status") or ""
-        if status in NEEDS_ATTENTION:
+        # "Needs attention" is for patients still inside their 30 days.
+        active = is_monitored(r.get("discharge_date"), today)
+        if active and status in NEEDS_ATTENTION:
             out["needs_attention"] += 1
-        if status in NEEDS_ATTENTION or band == HIGH:
+        if active and (status in NEEDS_ATTENTION or band == HIGH):
             attention.append({"id": pid, "risk_score": _score(r), "risk_band": band,
                               "trend_delta": r.get("trend_delta"), "monitoring_status": status,
                               "primary_diagnosis": r.get("primary_diagnosis") or "",
@@ -462,6 +466,7 @@ def overview(db, view, user: dict, batch_dates: list) -> dict:
     except ValueError:
         cutoff = ""
     own = owners(db, pids)
+    today = hospital_clock.today()
     no_doctor = sum(1 for p in pids if not own.get(p, {}).get("assigned_doctor_id"))
     no_nurse = sum(1 for p in pids if not own.get(p, {}).get("assigned_nurse_ids"))
 
@@ -481,8 +486,7 @@ def overview(db, view, user: dict, batch_dates: list) -> dict:
         "total_patients": len(rows),
         "bands": bands,
         "high_delta": (bands["High"] - high_before) if high_before is not None else 0,
-        "needs_attention": sum(1 for r in rows if r.get("monitoring_status")
-                               in ("action_required", "deteriorating")),
+        "needs_attention": sum(needs_attention(r, today) for r in rows),
         "discharged_30d": sum(1 for r in rows if cutoff and str(r.get("discharge_date") or "") >= cutoff),
         "admissions_on_record": got["registry"],
         "open_alerts": got["alerts"] + got["clinical"],

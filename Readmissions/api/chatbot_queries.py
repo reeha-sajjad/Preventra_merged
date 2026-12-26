@@ -17,7 +17,7 @@ from typing import Optional
 
 from pymongo import DESCENDING
 
-from api import access
+from api import access, worklist_summary
 from api.db_utils import get_latest_batch_date
 # Collection names and the condition->specialty map live with the clinician
 # code. doctor_service imports this module only inside functions, so importing
@@ -690,7 +690,15 @@ FIELDS = {
     # Particular patients, by id - the ones an earlier answer listed. Without it
     # "which of those has changed most" could only look at one of them.
     "patient_id":        Field("string", "patient", groupable=False),
+    # Filters only, not worklist columns: the patient list's "Being monitored"
+    # and "Needs attention", worked out from the status and the discharge date
+    # (api/worklist_summary.py) so a count here matches that list.
+    "being_monitored":   Field("string", "being monitored", groupable=False, values=("Yes", "No"),
+                               stored=False),
+    "needs_attention":   Field("string", "needs attention", groupable=False, values=("Yes", "No"),
+                               stored=False),
 }
+YES_NO_FILTERS = ("being_monitored", "needs_attention")
 DOCTOR = "doctor"
 NO_DOCTOR = "No doctor assigned"
 
@@ -724,7 +732,7 @@ MAX_GROUPS = 25
 # strings, so there is no vocabulary to state and no useful way to validate one.
 
 ENUMERABLE_FIELDS = ("current_band", "risk_band", "gender", "monitoring_status",
-                     "group_label", "group_confidence", "clinical_groups")
+                     "group_label", "group_confidence", "clinical_groups") + YES_NO_FILTERS
 # Above this a "closed" set is not closed enough to be worth stating or
 # enforcing, and listing it would crowd the prompt.
 VOCABULARY_LIMIT = 30
@@ -826,6 +834,21 @@ def _resolve_categorical(db, field: str, value):
         f"'{value}' is not a value of '{field}'. Valid values: {', '.join(shown)}.")
 
 
+def _yes_no_condition(name: str, op: str, value) -> tuple:
+    """being_monitored or needs_attention as a worklist match, and Yes or No."""
+    if op not in ("eq", "ne"):
+        raise ValueError(f"'{name}' takes eq or ne, with the value Yes or No.")
+    word = str(value).strip().lower()
+    if word not in ("yes", "no", "true", "false"):
+        raise ValueError(f"'{value}' is not a value of '{name}'. Valid values: Yes, No.")
+    wanted = word in ("yes", "true")
+    match = ({"discharge_date": worklist_summary.monitored_dates()} if name == "being_monitored"
+             else worklist_summary.needs_attention_query())
+    if wanted == (op == "ne"):
+        match = {"$nor": [match]}
+    return match, "Yes" if wanted else "No"
+
+
 def _validate_filters(db, filters) -> tuple:
     """Turn a list of {field, op, value} into a Mongo match, rejecting anything unlisted."""
     conditions: list = []
@@ -845,6 +868,11 @@ def _validate_filters(db, filters) -> tuple:
 
         if name == DOCTOR:
             condition, named = _doctor_condition(db, op, value)
+            conditions.append(condition)
+            described.append(f"{spec.label} {op} {named}")
+            continue
+        if name in YES_NO_FILTERS:
+            condition, named = _yes_no_condition(name, op, value)
             conditions.append(condition)
             described.append(f"{spec.label} {op} {named}")
             continue
@@ -1170,8 +1198,10 @@ DRIVER_FIELDS = {
     "driver_3": "third risk driver",
 }
 # Everything queryable is also displayable, plus the three driver sentences,
-# which are explanations rather than columns and so are not in FIELDS.
-LISTABLE_FIELDS = {**{name: spec.label for name, spec in FIELDS.items()}, **DRIVER_FIELDS}
+# which are explanations rather than columns and so are not in FIELDS. The
+# Yes/No filters are left out: there is no column to show.
+LISTABLE_FIELDS = {**{name: spec.label for name, spec in FIELDS.items() if name not in YES_NO_FILTERS},
+                   **DRIVER_FIELDS}
 
 LIST_PATIENTS_DEFAULT = 5
 LIST_PATIENTS_MAX = 25

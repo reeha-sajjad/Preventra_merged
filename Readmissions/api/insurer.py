@@ -28,6 +28,8 @@ from fastapi import HTTPException
 from api import access, auth
 from api.db_utils import get_latest_batch_date
 from api.roi_model import INTERVENTION_EFFECTIVENESS, READMISSION_COST_TOTAL
+from api.worklist_summary import needs_attention
+from ingestion import scheduler as hospital_clock
 
 TOP_MEMBERS = 25
 
@@ -78,11 +80,12 @@ def home(db, user: dict, scope: Optional[list]) -> dict:
                 "risk_score": round(_score(r), 1), "discharge_date": r.get("discharge_date") or None}
                for r in top]
     # Risk bands now and the change since the previous weekly batch, members
-    # whose risk is rising since discharge, and recent discharges - what the
+    # getting worse inside their 30 days, and recent discharges - what the
     # hospital overview shows, for the insurer's own members only.
     def band(r):
         return str(r.get("current_band") or r.get("risk_band") or "").title()
     bands = {b: sum(1 for r in rows if band(r) == b) for b in ("High", "Medium", "Low")}
+    today = hospital_clock.today()
     earlier = sorted(d for d in db["patient_worklist"].distinct("batch_date") if batch and d < batch)
     high_delta = 0
     if earlier and ids:
@@ -101,7 +104,7 @@ def home(db, user: dict, scope: Optional[list]) -> dict:
         "batch_date": batch,
         "bands": bands,
         "high_delta": high_delta,
-        "rising": sum(1 for r in rows if r.get("monitoring_status") in ("action_required", "deteriorating")),
+        "rising": sum(needs_attention(r, today) for r in rows),
         "discharged_30d": sum(1 for r in rows if cutoff and str(r.get("discharge_date") or "") >= cutoff),
         "stats": {"members": len(rows), "hospitals": len([h for h in by_hospital if h]),
                   "high_risk": sum(h["high_risk"] for h in by_hospital.values()),

@@ -160,7 +160,9 @@ def _filters_schema(description: str) -> types.Schema:
 _COHORT_FILTERS = ("Optional. Any other conditions, all of which must hold - the same fields as "
                    "run_cohort_query, e.g. risk_band eq Low with current_band eq High for "
                    "'moved from Low to High', clinical_groups eq Heart disease, doctor eq "
-                   "Emily Carter, anchor_age gt 80.")
+                   "Emily Carter, anchor_age gt 80. 'Patients who need attention' is "
+                   "needs_attention eq Yes, never a monitoring_status filter; 'being monitored' or "
+                   "'within 30 days of discharge' is being_monitored eq Yes.")
 
 
 # The cohort functions all take the same optional filter. Declaring it once
@@ -280,6 +282,10 @@ FUNCTION_DECLARATIONS += [
             "(change in risk since discharge, negative means improved), anchor_age, los_days, "
             "n_prior_adm, n_diagnoses_coded, weeks_tracked, current_band, risk_band, gender, "
             "group_label, clinical_groups, primary_diagnosis, monitoring_status, doctor, patient_id.\n"
+            "Filters only (value Yes or No; they cannot be grouped, sorted or shown): being_monitored, "
+            "needs_attention. 'Patients who need attention' is needs_attention eq Yes, never a "
+            "monitoring_status filter; 'being monitored' or 'within 30 days of discharge' is "
+            "being_monitored eq Yes.\n"
             "patient_id narrows to particular patients - ones an earlier answer listed: op 'in' with "
             "their ids separated by commas. 'Which of those has the biggest change' is list_patients "
             "with that filter, sorted by trend_delta.\n"
@@ -357,6 +363,10 @@ FUNCTION_DECLARATIONS += [
             "assigned doctor, by name - 'Dr Carter's High-risk patients', 'the top 3 and their "
             "doctors'). Also displayable: driver_1, driver_2, driver_3 (the sentences "
             "explaining that patient\'s risk).\n"
+            "Filters only (value Yes or No; they cannot be sorted or shown): being_monitored, "
+            "needs_attention. 'Patients who need attention' is needs_attention eq Yes, never a "
+            "monitoring_status filter; 'being monitored' or 'within 30 days of discharge' is "
+            "being_monitored eq Yes.\n"
             "'High risk' means current_band, the risk the patient carries today. Use risk_band "
             "only when the user explicitly asks about risk at discharge.\n"
             "Conditions: clinical_groups is EVERY condition the patient has - use it for 'patients with heart disease' and anything about a condition; it is what the patient list's Condition filter matches. group_label is the one condition their weekly monitoring follows - use it only when asked what a patient is monitored as. A condition may be given by its name, e.g. 'Heart disease'.\n"

@@ -22,6 +22,9 @@ STATUS_RANK = {"action_required": 4, "deteriorating": 3, "stable": 2,
                "improving": 1, "insufficient_data": 0}
 BAND_RANK = {"High": 3, "Medium": 2, "Low": 1}
 
+# The trend statuses that call for follow-up, behind every "Needs attention" number.
+NEEDS_ATTENTION = ("action_required", "deteriorating")
+
 
 def summaries(db, patient_ids: Optional[list] = None, today=None) -> dict:
     """{patient_id: summary} from the weekly monitoring series. `today` (the
@@ -126,6 +129,40 @@ def in_window(db, today=None) -> list:
     today = today or hospital_today()
     since = (today - timedelta(days=MONITORING_DAYS + CONTACT_DUE_DAYS)).isoformat()
     return db[WEEKLY_COLLECTION].distinct("patient_id", {"week_number": 0, "week_date": {"$gte": since}})
+
+
+def monitored_dates(today=None) -> dict:
+    """The discharge_date condition for a patient still being monitored:
+    discharged 0 to 30 days ago on the hospital's clock. The 30 days alone,
+    for what the screens count and list; in_window above keeps the 9 grace days
+    after them for alerts. discharge_date is stored as "YYYY-MM-DD", so blank
+    and missing dates fall outside; "before tomorrow" keeps a value of today's
+    with a time on it."""
+    from datetime import timedelta
+    from ingestion.scheduler import today as hospital_today
+    from models.monitoring_rules import MONITORING_DAYS
+    today = today or hospital_today()
+    return {"$gte": (today - timedelta(days=MONITORING_DAYS)).isoformat(),
+            "$lt": (today + timedelta(days=1)).isoformat()}
+
+
+def is_monitored(discharge_date, today=None) -> bool:
+    """monitored_dates applied to one row's value."""
+    bounds = monitored_dates(today)
+    return isinstance(discharge_date, str) and bounds["$gte"] <= discharge_date < bounds["$lt"]
+
+
+def needs_attention_query(today=None) -> dict:
+    """Worklist rows that need attention: a status in NEEDS_ATTENTION, on a
+    patient still being monitored."""
+    return {"monitoring_status": {"$in": list(NEEDS_ATTENTION)},
+            "discharge_date": monitored_dates(today)}
+
+
+def needs_attention(row: dict, today=None) -> bool:
+    """needs_attention_query applied to one row."""
+    return (row.get("monitoring_status") in NEEDS_ATTENTION
+            and is_monitored(row.get("discharge_date"), today))
 
 
 def refresh_by_calendar(db, today=None) -> int:

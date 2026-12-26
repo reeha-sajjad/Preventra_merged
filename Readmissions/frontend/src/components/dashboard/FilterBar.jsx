@@ -25,6 +25,8 @@ export default function FilterBar() {
   const filter = searchParams.get('filter') || 'All';
   const trend = searchParams.get('trend') || 'All';
   const sort = searchParams.get('sort') || 'score-desc';
+  // Only patients still inside their 30 days; combines with every other filter.
+  const monitored = searchParams.get('monitored') === '1';
 
   // Helpers to update parameter state 
   const updateParam = (key, value) => {
@@ -66,6 +68,20 @@ export default function FilterBar() {
 
       {/* Filter and Sort Controls */}
       <div className="flex flex-wrap items-center gap-4 w-full md:w-auto">
+
+        {/* Its own group, apart from the trend pills, because it combines with them. */}
+        <div className="flex items-center border-r pr-4 border-gray-200">
+          <button
+            type="button"
+            aria-pressed={monitored}
+            onClick={() => updateParam('monitored', monitored ? '' : '1')}
+            className={`px-3 py-2 rounded-full text-sm font-medium border transition-colors focus:outline-none focus:ring-2 focus:ring-offset-1 focus:ring-gray-300 whitespace-nowrap ${monitored
+              ? 'bg-ns-navy text-white border-ns-navy'
+              : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50 hover:border-gray-300'}`}
+          >
+            Being monitored
+          </button>
+        </div>
 
         {/* Post-discharge trend pills */}
         <div className="flex items-center space-x-2 border-r pr-4 border-gray-200">

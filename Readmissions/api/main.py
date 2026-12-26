@@ -51,6 +51,7 @@ from api import patient_bell
 from api import checkins
 from api import discharge_plan
 from api import outcomes
+from api import worklist_summary
 from api import insurer as insurer_home_page
 from api.chatbot_service import answer_turn
 from api.chatbot_queries import _patient_id_filter
@@ -902,7 +903,8 @@ def get_patients(request: Request,
                  doctor: Optional[str] = Query(None, description="registry doctor_id"),
                  nurse: Optional[str] = Query(None, description="nurse account id"),
                  unassigned: Optional[str] = Query(None, description="doctor | nurse | case_manager"),
-                 case_manager: Optional[str] = Query(None, description='case manager account id, or "me"')):
+                 case_manager: Optional[str] = Query(None, description='case manager account id, or "me"'),
+                 monitored: bool = Query(False, description="only patients discharged 0-30 days ago")):
     """
     The patient worklist.
 
@@ -951,9 +953,15 @@ def get_patients(request: Request,
         # current_band where the refresh has run, risk_band where it has not.
         query["$or"] = [{"current_band": band},
                         {"current_band": {"$exists": False}, "risk_band": band}]
-    if status and status != "All":
-        query["monitoring_status"] = ({"$in": ["action_required", "deteriorating"]}
-                                      if status == "NeedsAttention" else status)
+    # The hospital's date, read once so both conditions agree on it.
+    day = hospital_clock.today()
+    if monitored:
+        query["discharge_date"] = worklist_summary.monitored_dates(day)
+    if status == "NeedsAttention":
+        # Only patients inside their 30 days, like every "Needs attention" number.
+        query.update(worklist_summary.needs_attention_query(day))
+    elif status and status != "All":
+        query["monitoring_status"] = status
     if q and redacted:
         query["$and"] = query.get("$and", []) + [
             {"patient_id": {"$regex": re.escape(q.strip()), "$options": "i"}}]

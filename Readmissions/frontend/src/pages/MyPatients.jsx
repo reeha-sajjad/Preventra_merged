@@ -162,7 +162,7 @@ export default function MyPatients() {
           ? 'Getting worse first, then the highest risk'
           : 'None of your patients is high risk or getting worse right now'}
         action={data.attention_total > data.attention.length && (
-          <Link to="/patients?filter=High" className="inline-flex items-center gap-1 text-sm font-semibold text-ns-navy hover:underline">
+          <Link to="/patients?monitored=1" className="inline-flex items-center gap-1 text-sm font-semibold text-ns-navy hover:underline">
             See all {data.attention_total.toLocaleString()} <ArrowRight size={14} />
           </Link>
         )}>

@@ -6,6 +6,7 @@ Run with:
   pytest tests/units/test_chatbot_queries.py -v
 """
 
+import datetime
 import sys
 from pathlib import Path
 
@@ -1143,3 +1144,73 @@ def test_a_follow_up_can_ask_about_the_patients_just_listed(scored_db):
                            sort_by="trend_delta", fields=["trend_delta"])
     assert [p["patient_id"] for p in result["patients"]] == ["HF-1", "HD-1"]
     assert result["count_matching"] == 2
+
+
+# ---------------------------------------------------------------------------
+# being_monitored and needs_attention: filters only, on the hospital's clock
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def clocked_db(db, monkeypatch):
+    """Discharges run 2026-04-20 to 04-25, so on 05-22 the 30 days reach back to
+    04-22: PT-1 and PT-2 are past them."""
+    from ingestion import scheduler
+    monkeypatch.setattr(scheduler, "today", lambda: datetime.date(2026, 5, 22))
+    for pid, status in (("PT-1", "deteriorating"), ("PT-3", "action_required"),
+                        ("PT-4", "stable"), ("PT-5", "deteriorating")):
+        db["patient_worklist"].update_many({"patient_id": pid}, {"$set": {"monitoring_status": status}})
+    return db
+
+
+MONITORED = {"PT-3", "PT-4", "PT-5", 999888}
+ATTENTION = {"PT-3", "PT-5"}
+EVERY_ID = {"PT-1", "PT-2", "PT-3", "PT-4", "PT-5", 999888}
+
+
+@pytest.mark.parametrize("field, inside", [("being_monitored", MONITORED), ("needs_attention", ATTENTION)])
+@pytest.mark.parametrize("op, value, wanted", [
+    ("eq", "Yes", True), ("eq", "no", False), ("ne", "Yes", False), ("ne", "NO", True),
+    ("eq", True, True), ("eq", "false", False),
+])
+def test_the_window_filters_take_yes_and_no(clocked_db, field, inside, op, value, wanted):
+    expected = inside if wanted else EVERY_ID - inside
+    filters = [{"field": field, "op": op, "value": value}]
+    listed = list_patients(clocked_db, filters=filters, limit=25)
+    assert {p["patient_id"] for p in listed["patients"]} == expected
+    assert count_patients(clocked_db, filters=filters)["count"] == len(expected)
+    label = field.replace("_", " ")
+    assert listed["filter"].startswith(f"{label} {op} ")
+
+
+def test_the_window_filters_combine_with_others(clocked_db):
+    filters = [{"field": "being_monitored", "value": "Yes"}, {"field": "current_band", "value": "medium"}]
+    assert run_cohort_query(clocked_db, filters=filters)["value"] == 3
+
+
+@pytest.mark.parametrize("field", ["being_monitored", "needs_attention"])
+def test_the_window_filters_refuse_bad_values_and_comparisons(clocked_db, field):
+    with pytest.raises(ValueError, match="Yes, No"):
+        count_patients(clocked_db, filters=[{"field": field, "op": "eq", "value": "maybe"}])
+    for op in ("in", "gt"):
+        with pytest.raises(ValueError, match="eq or ne"):
+            count_patients(clocked_db, filters=[{"field": field, "op": op, "value": "Yes"}])
+
+
+@pytest.mark.parametrize("field", ["being_monitored", "needs_attention"])
+def test_the_window_filters_are_not_columns(clocked_db, field):
+    with pytest.raises(ValueError, match="Cannot group"):
+        run_cohort_query(clocked_db, group_by=field)
+    with pytest.raises(ValueError, match="Cannot sort"):
+        list_patients(clocked_db, sort_by=field)
+    with pytest.raises(ValueError, match="not a field that can be shown"):
+        list_patients(clocked_db, fields=[field])
+
+
+def test_a_redacted_caller_may_filter_on_the_window():
+    from types import SimpleNamespace
+
+    from api.chatbot_service import guard
+
+    view = SimpleNamespace(redacted=True, opened=set())
+    guard("list_patients", {"filters": [{"field": "being_monitored", "value": "Yes"},
+                                        {"field": "needs_attention", "value": "No"}]}, view)

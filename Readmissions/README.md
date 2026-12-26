@@ -525,8 +525,11 @@ is set. There is no per-user sign-in; see [Access control](#access-control).
 
 ```
 GET /api/patients?group=heart_failure,diabetes&match=all&band=High&status=NeedsAttention
-                 &q=albumin&sort=score-desc&page=1&limit=25
+                 &q=albumin&sort=score-desc&page=1&limit=25&monitored=true
 ```
+
+`monitored=true` keeps only patients discharged 0-30 days ago on the hospital's date;
+`status=NeedsAttention` covers only patients inside those 30 days, with or without it.
 
 `group` accepts several condition keys; `match=any` is the union (default), `match=all` the
 intersection. 413 patients have heart failure and 302 have diabetes; **24 have both**, and that

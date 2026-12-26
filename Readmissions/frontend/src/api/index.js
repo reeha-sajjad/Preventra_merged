@@ -310,6 +310,7 @@ const RealAPI = {
     if (params.band && params.band !== 'All') qs.set('band', params.band);
     if (params.status && params.status !== 'All') qs.set('status', params.status);
     if (params.q) qs.set('q', params.q);
+    if (params.monitored) qs.set('monitored', 'true');
     // Care-team filters, from the Staff page and the Overview.
     for (const key of ['doctor', 'nurse', 'unassigned', 'case_manager']) {
       if (params[key]) qs.set(key, params[key]);

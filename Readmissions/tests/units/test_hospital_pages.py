@@ -11,11 +11,14 @@ Same two hospitals and nine accounts as test_isolation.py. Checked here:
   * the superadmin's hospital picker narrows everything to one hospital;
   * the chatbot keeps to the same layers.
 """
+import datetime as dt
+
 import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from api import access, access_log, auth, chatbot_service
+from ingestion import scheduler
 from tests.units.test_isolation import (A1, A2, A3, A4, ACCOUNTS, B1, B2, as_user,  # noqa: F401
                                         main, world)
 
@@ -395,7 +398,9 @@ def test_reading_your_account_is_not_an_opening(main, marked):
 
 
 # -------------------------------------------------------------- my patients
-def test_my_patients_counts_only_the_doctors_and_nurses_own(main, world):
+def test_my_patients_counts_only_the_doctors_and_nurses_own(main, world, monkeypatch):
+    # "Needs attention" is the 30 days after discharge; these left on 2026-04-10.
+    monkeypatch.setattr(scheduler, "today", lambda: dt.date(2026, 4, 20))
     world["db"]["patient_worklist"].update_many({"patient_id": A2}, {"$set": {"monitoring_status": "deteriorating"}})
     world["db"]["clinical_alerts"].update_many({}, {"$set": {"status": "pending"}})
     doctor = as_user(main, world, "doc.a@a.test").get("/api/my-patients").json()

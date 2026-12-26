@@ -421,6 +421,8 @@ export default function PatientWorklist({ onSelectPatient, refreshKey = 0 }) {
   const bandFilter   = searchParams.get('filter') || 'All';
   const trendFilter  = searchParams.get('trend')  || 'All';
   const search       = searchParams.get('search') || '';
+  // Only patients still inside their 30 days.
+  const monitored    = searchParams.get('monitored') === '1';
   // Care-team filters, from the Staff page's drill-down and the Overview.
   const care = { doctor: searchParams.get('doctor') || '', nurse: searchParams.get('nurse') || '',
                  unassigned: searchParams.get('unassigned') || '',
@@ -432,7 +434,7 @@ export default function PatientWorklist({ onSelectPatient, refreshKey = 0 }) {
     setError(null);
     setSelected([]);
     getPatients({ group: groupFilter, match: matchMode, band: bandFilter,
-                  status: trendFilter, q: search, sort, ...care,
+                  status: trendFilter, q: search, sort, monitored, ...care,
                   page: currentPage, limit: rowsPerPage })
       .then((resp) => {
         if (cancelled) return;
@@ -446,7 +448,7 @@ export default function PatientWorklist({ onSelectPatient, refreshKey = 0 }) {
     return () => { cancelled = true; };
     // groupFilter is a fresh array every render; keying the effect on its
     // joined form stops it refetching on every unrelated state change.
-  }, [groupFilter.join(','), matchMode, bandFilter, trendFilter, search, sort, currentPage, // eslint-disable-line react-hooks/exhaustive-deps
+  }, [groupFilter.join(','), matchMode, bandFilter, trendFilter, search, sort, monitored, currentPage, // eslint-disable-line react-hooks/exhaustive-deps
       care.doctor, care.nurse, care.unassigned, care.case_manager, reloadKey, refreshKey]);
 
   // The conditions actually present in this batch, with counts, so the filter
@@ -461,7 +463,7 @@ export default function PatientWorklist({ onSelectPatient, refreshKey = 0 }) {
   // not already there, otherwise this fires a second, identical fetch.
   useEffect(() => {
     setCurrentPage((p) => (p === 1 ? p : 1));
-  }, [groupFilter.join(','), matchMode, bandFilter, trendFilter, search, sort, // eslint-disable-line react-hooks/exhaustive-deps
+  }, [groupFilter.join(','), matchMode, bandFilter, trendFilter, search, sort, monitored, // eslint-disable-line react-hooks/exhaustive-deps
       care.doctor, care.nurse, care.unassigned, care.case_manager]);
 
   // The server has already filtered, sorted and paged. What arrives IS the page.
@@ -475,7 +477,7 @@ export default function PatientWorklist({ onSelectPatient, refreshKey = 0 }) {
     try {
       const resp = await getPatients({ group: groupFilter, match: matchMode,
                                        band: bandFilter, status: trendFilter,
-                                       q: search, sort, ...care, page: 1, limit: 5000 });
+                                       q: search, sort, monitored, ...care, page: 1, limit: 5000 });
       downloadWorklistCsv(resp?.data || [], Boolean(resp?.redacted));
       recordDownload('the patient worklist', (resp?.data || []).length).catch(() => {});
     } catch (err) {
